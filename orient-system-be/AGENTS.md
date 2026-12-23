@@ -1,16 +1,16 @@
 # Orient System — Backend
 
-Siga as diretrizes comuns de `../AGENTS.md` para o produto, a arquitetura e as ferramentas.
+Follow `../AGENTS.md` for product, architecture, language, and tooling guidelines. Write all files and artifacts in English regardless of the language of the request.
 
-O backend é a fonte de verdade para os dados e as regras de negócio. Implemente aqui os casos de uso, a persistência, a autenticação e autorização, as APIs públicas e administrativas, a validação de dados, os cálculos financeiros, a auditoria e as integrações externas.
+The backend is the source of truth for data and business rules. Implement use cases, persistence, authentication and authorization, public and administrative APIs, data validation, financial calculations, auditing, and external integrations here.
 
-## Tecnologias previstas
+## Planned technologies
 
-- Hono em Cloudflare Workers, com deploy via Wrangler.
-- Cloudflare D1 com Drizzle ORM e armazenamento de objetos no Cloudflare R2.
-- Better Auth para autenticação, Zod para validação e OpenAPI para documentar as APIs REST.
-- Vitest para testes automatizados.
+- Hono on Cloudflare Workers, deployed with Wrangler.
+- Cloudflare D1 with Drizzle ORM and Cloudflare R2 for object storage.
+- Better Auth for authentication, Zod for validation, and OpenAPI for REST API documentation.
+- Vitest for automated tests.
 
-Verifique a compatibilidade de cada dependência com Cloudflare Workers. Não presuma que APIs do Node.js ou a infraestrutura de um servidor tradicional estejam disponíveis.
+Check each dependency for compatibility with Cloudflare Workers. Do not assume that Node.js APIs or traditional server infrastructure are available.
 
-Para detalhes, consulte primeiro os arquivos relevantes deste backend. Se necessário, leia apenas a seção pertinente em `../documentation/<funcionalidade>/BE/` ou `../documentation/all/`.
+For details, start with the relevant backend files. If necessary, read only the applicable section of `../documentation/<feature>/BE/` or `../documentation/all/`.

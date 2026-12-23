@@ -1,26 +1,26 @@
-# 04 — Arquitetura e segurança
+# 04 — Architecture and security
 
-**Versão:** 0.3 · Backend inicial · 23/12/2026
+**Version 0.3** · Initial backend · December 23, 2026
 
-## Decisões recuperadas da documentação geral
+## Decisions from the general documentation
 
-| Área | Escolha |
+| Area | Choice |
 |---|---|
-| Linguagem | TypeScript strict |
-| Backend | Hono sobre Cloudflare Workers |
-| Auth | Better Auth |
-| Banco | Cloudflare D1 dedicado por instalação/ambiente |
-| ORM/migrations | Drizzle ORM + Drizzle Kit; aplicar migrations com Wrangler |
-| Contratos | Zod + OpenAPI 3.1 para endpoints próprios |
-| Workspace | pnpm + Workspaces |
-| Testes | Vitest, ambiente Workers/D1; Playwright quando houver Manager |
-| Qualidade/deploy | ESLint, Prettier, tsc, Wrangler e GitHub Actions |
+| Language | TypeScript in strict mode |
+| Backend | Hono on Cloudflare Workers |
+| Authentication | Better Auth |
+| Database | Dedicated Cloudflare D1 per installation and environment |
+| ORM and migrations | Drizzle ORM and Drizzle Kit. Apply migrations with Wrangler |
+| Contracts | Zod and OpenAPI 3.1 for application endpoints |
+| Workspace | pnpm and Workspaces |
+| Tests | Vitest with Workers/D1, then Playwright once the Manager is available |
+| Quality and deployment | ESLint, Prettier, tsc, Wrangler, and GitHub Actions |
 
-Stack proposta em Architecture.md v0.4, ainda sem versões pinadas ou compatibilidade executada. A arquitetura permanece monólito modular, código compartilhado e recursos dedicados por cliente. Sem microserviços, tenantId, integração de e-mail ou IA. Manager React/Vite é integração posterior; sua UI usará componentes próprios conforme decisões do projeto, não é objeto desta entrega.
+Architecture.md v0.4 proposes this stack. Versions have yet to be pinned and compatibility tested. Keep a modular monolith with common code and dedicated resources per customer. Exclude microservices, tenantId, email integration, and AI. The React/Vite Manager will use the project's own UI components. Integration is deferred.
 
-## Organização
+## Organization
 
-Preservar estrutura geral do workspace, adaptando o módulo `access` para ser o primeiro implementado. Pastas abaixo são proposta de organização interna, não árvore existente:
+Keep the general workspace structure and implement `access` first. The following directory structure is a proposal.
 
 ```text
 apps/
@@ -28,102 +28,104 @@ apps/
     src/
       modules/
         access/
-          presentation/     # rotas, DTOs, validação e mapeamento HTTP
-          application/      # consulta/edição, provisionamento, reset, políticas
-          domain/           # User, UserRole, regras e ports necessários
-          infrastructure/   # adapter Better Auth e repositórios
-      shared/               # errors, middleware, clock, ids
+          presentation/     # Routes, DTOs, validation, and HTTP mapping
+          application/      # Queries, editing, provisioning, reset, and policies
+          domain/           # User, UserRole, rules, and required ports
+          infrastructure/   # Better Auth adapter and repositories
+      shared/               # Errors, middleware, clock, and IDs
 packages/
-  contracts/                # schemas Zod, DTOs, enums e OpenAPI
-  database/                 # Drizzle schema, migrations e adapters
-  config/                   # tooling compartilhado
+  contracts/                # Zod schemas, DTOs, enums, and OpenAPI
+  database/                 # Drizzle schema, migrations, and adapters
+  config/                   # Shared tooling
 infrastructure/
-  cloudflare/               # configuração Wrangler por instância
-  scripts/                  # provisionamento e operações administrativas
-  instances/                # manifestos não sensíveis
-tests/                     # integração e contrato
+  cloudflare/               # Wrangler configuration per instance
+  scripts/                  # Provisioning and administrative operations
+  instances/                # Non-sensitive manifests
+tests/                      # Integration and contract tests
 ```
 
-Não criar abstrações sem uso. Composition root injeta dependências; domínio/application não dependem de Hono, Drizzle ou runtime Cloudflare diretamente. Better Auth controla credenciais e sessões, adapter resolve identidade para perfil de domínio. `ActorContext` validado no servidor e interface `AuthorizationPolicy` centralizam acesso. Não confiar em role/actor enviado pelo cliente.
+Avoid unused abstractions. Inject dependencies at the composition root. Keep the domain and application layers independent of Hono, Drizzle, and the Cloudflare runtime. Better Auth manages credentials and sessions. The adapter resolves identities to domain profiles. Centralize access through a server-validated `ActorContext` and the `AuthorizationPolicy` interface. Never trust client-supplied roles or actors.
 
-## Fluxo
+## Request flow
 
 ```mermaid
 flowchart TD
     M[Manager] --> W[Hono API Worker]
     W --> A[Better Auth adapter]
-    A --> D[(D1 da instalação)]
-    W --> G[Guard de sessão]
+    A --> D[(Installation D1 database)]
+    W --> G[Session guard]
     G --> A
-    G --> U[Perfil ativo e ActorContext]
+    G --> U[Active profile and ActorContext]
     U --> D
     U --> P[AuthorizationPolicy]
-    P --> R[Use case protegido]
+    P --> R[Protected use case]
     R --> D
 ```
 
-Topologia proposta nos documentos gerais: site `orientfood.com.py`, Manager `admin.orientfood.com.py`, API `api.orientfood.com.py`, domínios ilustrativos. Cookies da API host-only, sem compartilhamento entre clientes; Manager envia credenciais na requisição cross-origin e CORS permite exclusivamente origens configuradas. Validar domínios reais, HTTPS e comportamento no navegador. Não usar wildcard com credenciais.
+The general documents propose illustrative domains for the website (`orientfood.com.py`), Manager (`admin.orientfood.com.py`), and API (`api.orientfood.com.py`). Use host-only API cookies and never share them across customers. The Manager sends credentials on cross-origin requests. CORS allows only configured origins. Validate actual domains, HTTPS, and browser behavior. Never combine wildcards with credentials.
 
-## Sessões e Better Auth
+## Sessions and Better Auth
 
-Configuração pretendida conforme Architecture.md §4.1: `expiresIn: 604800`, `disableSessionRefresh: true`, sem cookie cache que atrase revogação (nomes e efeito a confirmar na versão pinada). O relógio do servidor é a fonte de verdade. Cada login bem-sucedido cria nova sessão; não remover sessões anteriores. Não configurar refresh, rotação automática que estenda prazo, armazenamento em localStorage ou token Bearer adicional para o Manager neste incremento.
+Architecture.md §4.1 proposes `expiresIn: 604800` and `disableSessionRefresh: true`. Avoid cookie caches that delay revocation. Confirm option names and behavior against the pinned version. Use the server clock as the source of truth. Create a new session on each successful login and preserve earlier sessions. This increment excludes refresh, automatic rotation that extends expiration, localStorage, and an additional Manager Bearer token.
 
-Validação de rota própria: validar credencial e expiração no servidor → carregar perfil atual e verificar ativo → criar ActorContext → autorização de ação/alvo → caso de uso. Não permitir que o cache bypass revogação. Conta inativa/sem perfil não pode criar sessão utilizável. Atualizar lastLoginAt somente após login bem-sucedido. Owner/Admin compartilham a mesma política; a única diferença futura é ativação/desativação de funcionalidades exclusiva de Owner. Guard deve negar por padrão, inclusive em falha de dependência; não tratar erro de banco como sessão expirada.
+For each application route, validate the credential and expiration on the server, load the current profile and confirm it is active, create ActorContext, authorize the action and target, then run the use case. Caching must never bypass revocation. Inactive accounts and accounts without profiles cannot obtain usable sessions. Update lastLoginAt only after successful login. Owner and Admin share the same policy. Only the Owner will control feature activation in the future. The guard must deny access by default, including when dependencies fail. Never report a database error as session expiration.
 
-### Classificação de expiração
+### Expiration classification
 
-Prova de conceito obrigatória: verificar se a versão/adapter Better Auth permite distinguir sessão expirada de sessão ausente/inválida antes da remoção automática de registros. Usar resultado suportado pela biblioteca quando disponível. Caso não exista distinção, avaliar lookup interno somente de credencial previamente validada conforme formato/assinatura Better Auth, antes de limpeza, ou metadado mínimo de expiração retido por tempo limitado, sem armazenar uma segunda credencial utilizável. Não confiar em token, timestamp ou alegação de expiração fornecidos pelo cliente sem validação; não fazer fallback de autenticação em registro expirado/revogado.
+A proof of concept must establish whether the Better Auth version and adapter distinguish expired sessions from missing or invalid sessions before automatic record removal. Prefer a library-supported result. If the library makes no distinction, evaluate an internal lookup before cleanup for credentials already validated against Better Auth's format and signature, or retain minimal expiration metadata for a limited time. Do not store a second usable credential. Never trust unvalidated client tokens, timestamps, or expiration claims. Never fall back to an expired or revoked record for authentication.
 
-A retenção/limpeza deve impedir crescimento indefinido e respeitar privacidade; prazo e estratégia são pendentes. Não exigir conservar tokens brutos expirados além do necessário pela biblioteca. Se cookie expirado foi removido pelo navegador ou registro já não é reconhecível, retornar 401 `UNAUTHENTICATED`, conforme contrato. Testar `SESSION_EXPIRED` para token reconhecido ainda apresentado. Não estender sessão para classificar erro. Se nenhuma estratégia suportada conseguir essa distinção, registrar bloqueio técnico e revisar contrato antes de declarar aceite, sem inventar capacidade do framework.
+Retention and cleanup must prevent unlimited growth and protect privacy. Duration and strategy remain open. Avoid retaining raw expired tokens longer than the library requires. If the browser removed the expired cookie or the record is no longer recognizable, return 401 `UNAUTHENTICATED`. Test `SESSION_EXPIRED` with a recognized token still presented after expiration. Never extend a session to classify an error. If no supported strategy can make this distinction, record the technical blocker and revisit the contract before acceptance. Do not assume unsupported framework capabilities.
 
-## Scripts administrativos obrigatórios
+## Required administrative scripts
 
-Entregar dois scripts reutilizáveis em `infrastructure/scripts/`, com documentação de execução local e remota autorizada. Nomes/comandos abaixo são propostas (não implementados):
+Deliver two reusable scripts in `infrastructure/scripts/` with instructions for local and authorized remote execution. The following commands are proposals awaiting implementation.
 
 ```bash
 pnpm user:create --instance orient-food --env local
 pnpm user:reset-password --instance orient-food --env local
 ```
 
-O primeiro coleta nome, e-mail, role (`owner`, `admin`, `user`) e senha protegida; cria identidade Better Auth e perfil de domínio vinculado, UUID automático, isActive=true, contador zero e lockedAt=null. O Owner inicial usa os valores do arquivo 02. Se o e-mail já existir, falhar sem duplicar ou sobrescrever dados. Não usar credenciais reais nas fixtures.
+The first script collects name, email, role (`owner`, `admin`, `user`), and a password through protected input. Create the Better Auth identity and linked domain profile with an automatic UUID, isActive=true, a zero counter, and lockedAt=null. Use the values in file 02 for the initial Owner. If the email exists, fail without duplicating or overwriting data. Keep real credentials out of fixtures.
 
-O segundo coleta e-mail e nova senha por entrada protegida; exige identificação/verificação do titular pelo operador fora do sistema. Deve funcionar mesmo quando todos os administradores estiverem bloqueados, sem depender de sessão do Manager. Validar senha mínima de seis caracteres, atualizar credencial por mecanismo suportado pelo Better Auth, revogar todas as sessões, zerar contador e remover bloqueio; se bloqueada por tentativas, restaurar isActive=true. Conta desativada administrativamente permanece desativada até reativação administrativa. Registrar auditoria sanitizada e só reportar sucesso após garantir todas as invariantes. Não recuperar senha antiga, não editar hashes por SQL improvisado, não criar reset público.
+The second script collects email and a new password through protected input. The operator must verify the account holder's identity outside the system. The script must work even when all administrators are locked out, independently of Manager sessions. Require at least six characters, update the credential through a supported Better Auth mechanism, revoke all sessions, reset the counter, and clear the lock. Restore isActive=true for accounts locked by failed attempts. Administratively deactivated accounts stay inactive until administrative reactivation. Write a sanitized audit record and report success only after verifying all invariants. Never recover the old password, edit hashes with ad hoc SQL, or create a public reset.
 
-Ambos exigem operador com acesso de infraestrutura restrito, seleção explícita de instância/ambiente, confirmação do binding D1 e confirmação adicional para produção. Senha via prompt sem eco ou secret seguro, jamais em argumentos de shell, logs ou Git. Validar modo de execução com D1 remoto (não presumir acesso direto de Node ao binding Worker). Se for necessário um mecanismo server-side protegido para a operação, ele não deve ser roteável publicamente nem reutilizável pelo Manager. Não adicionar serviço de e-mail. O fluxo de entrega segura da nova credencial e eventual credencial temporária/troca obrigatória devem ser validados antes de produção, sem ampliar o MVP automaticamente.
+Both scripts require an operator with restricted infrastructure access, explicit instance and environment selection, D1 binding confirmation, and additional production confirmation. Accept passwords through a hidden prompt or secure secret. Keep them out of shell arguments, logs, and Git. Validate remote D1 execution. Do not assume Node can access the Worker binding directly. Any required protected server-side mechanism must be inaccessible to the public and unavailable to the Manager. Do not add email services. Validate secure credential delivery and any temporary credential or mandatory password change before production without automatically expanding the MVP.
 
-## Política de senha e bloqueio
+## Password and lockout policy
 
-Configurar mínimo de 6 caracteres no Better Auth e nos scripts (interpretação de “dígitos” como comprimento, não somente números); nenhuma exigência adicional de composição. Confirmar opção de configuração, limite máximo técnico e compatibilidade na versão pinada. Não permitir que rotas nativas de alteração de senha burlem a regra. Senhas tão curtas têm risco elevado; não são uma recomendação para produção.
+Set the six-character minimum in Better Auth and the scripts. “Digits” refers to length. No further composition rules apply. Confirm the option, maximum supported length, and compatibility with the pinned version. Prevent native password-change routes from bypassing the rule. Such short passwords carry high risk and are inadvisable for production.
 
-O módulo access deve controlar persistentemente falhas consecutivas por identidade, usando `failedLoginAttempts` e `lockedAt` (representação proposta), junto a `isActive`. Validar integração/hook Better Auth para contar exclusivamente falhas reais de senha sem enumerar contas ou criar sessões utilizáveis antes de confirmar perfil ativo. Operações concorrentes precisam ser serializáveis no efeito por conta: incremento sem perda, bloqueio na décima falha, nenhuma sessão utilizável após bloqueio, reset ou desativação, inclusive login em andamento. Login válido só zera contador se a conta ainda estiver ativa; reset concorrente não pode permitir credencial anterior ou reaplicar falhas de uma credencial já substituída. Evitar pré-check isolado seguido de escrita sem proteção.
+The access module must persist consecutive failures per identity using the proposed `failedLoginAttempts` and `lockedAt` fields alongside `isActive`. Validate the Better Auth hook or integration so it counts only genuine password failures, prevents enumeration, and issues no usable session before confirming an active profile.
 
-Rate limiting por origem e proteção contra automação complementam o contador global por conta; definir parâmetros operacionais após testes sem substituir o limite de 10. Bloquear após falhas pode permitir negação de serviço direcionada; registrar alertas/auditoria e manter recuperação protegida. Não criar auto-unlock por tempo, nem endpoint de desbloqueio independente da redefinição.
+Concurrent operations must have serializable effects per account. Preserve every increment, lock on failure ten, and prevent usable sessions after lockout, reset, or deactivation, including logins in progress. Valid login clears the counter only while the account remains active. A concurrent reset must prevent use of the previous credential and discard failures associated with the replaced credential. Avoid isolated prechecks followed by unprotected writes.
 
-## Consistência em D1 e último Owner
+Origin-based rate limiting and automation controls supplement the global account counter. Choose operating parameters after testing and retain the limit of 10. Lockout can enable targeted denial of service. Record alerts and audit events and maintain protected recovery. Never add timed unlocking or an unlock endpoint independent of password reset.
 
-Bloqueio, desativação e reset devem invalidar sessões e impedir novas sessões utilizáveis durante mutações. Em falha parcial, falhar fechado, não informar sucesso e prever reconciliação. D1 não oferece transação interativa tradicional; `batch()` é atômico para statements suportados, mas UPDATE com zero linhas não é erro automático (Architecture.md §4.2). Validar estratégia em testes reais Workers/D1; não presumir atomicidade de múltiplas chamadas da biblioteca.
+## D1 consistency and the last Owner
 
-Preservar proteção contra remoção administrativa voluntária do último Owner ativo, por desativação ou mudança de role, com mesma regra para Owner e Admin. Bloqueio automático deve alcançar também o último Owner; pode não haver Owner ativo até recuperação protegida. Não usar essa proteção para ignorar a décima falha. Mudança de role deve ser lida da fonte atual em toda autorização.
+Lockout, deactivation, and reset must invalidate sessions and block new usable sessions during mutations. On partial failure, deny access, report failure, and plan reconciliation. D1 lacks traditional interactive transactions. `batch()` is atomic for supported statements, but an UPDATE affecting zero rows does not automatically fail (Architecture.md §4.2). Test the strategy against real Workers/D1 behavior. Do not assume multiple library calls are atomic.
 
-## Segurança mínima
+Prevent both Owner and Admin from intentionally removing the last active Owner through deactivation or a role change. Automatic lockout applies even to the last Owner, potentially leaving no active Owner until protected recovery. Never ignore the tenth failure to preserve an Owner. Read the current role on every authorization check.
 
-- HTTPS, secrets Better Auth independentes por ambiente/instância, bindings D1 isolados, nunca dados reais em teste ou secrets no Git.
-- Hashing e token delegados à biblioteca; nenhum password, token, cookie ou hash em logs/respostas de perfil.
-- Cookies HttpOnly, Secure, SameSite=Lax host-only; CORS allow-list, Origin/CSRF, rate limit e validação de entrada. Mínimo de 6 caracteres e bloqueio após 10 falhas consecutivas por conta; limites adicionais por origem pendentes.
-- Desabilitar cadastro público e rotas nativas não autorizadas, incluindo caminhos que contornem edição de usuário, reset ou verificação de conta ativa.
-- Autorização no backend; prevenir mass assignment, escalada e IDOR. Não permitir retirada administrativa voluntária do último Owner ativo; bloqueio automático é exceção com recuperação via script.
-- Logs estruturados com requestId, ação, status e contexto mínimo; auditoria crítica de edição/desativação/reset sem segredos. Modelo geral AuditLog permanece referência; mecanismo mínimo desta etapa a definir, sem exigir módulo completo de consulta.
-- Sem cache público de dados administrativos; impedir cache de sessão que atrase revogação. Adaptador de ator de teste apenas em ambiente não produtivo; negar em produção.
-- Não implantar manager/API administrativa publicamente antes de passar os testes de autenticação e segurança.
+## Minimum security requirements
 
-## Ordem de implementação proposta
+- Require HTTPS, separate Better Auth secrets per instance and environment, and isolated D1 bindings. Keep real data out of tests and secrets out of Git.
+- Delegate hashing and tokens to the library. Exclude passwords, tokens, cookies, and hashes from logs and profile responses.
+- Use host-only HttpOnly, Secure, SameSite=Lax cookies, a CORS allowlist, Origin/CSRF checks, rate limiting, and input validation. Require six characters and lock after ten consecutive failures per account. Additional origin limits remain open.
+- Disable public registration and unauthorized native routes, including paths that bypass user editing, reset, or active account checks.
+- Authorize on the backend. Prevent mass assignment, privilege escalation, and IDOR. Protect the last active Owner against intentional administrative removal. Automatic lockout allows scripted recovery.
+- Structure logs around requestId, action, status, and minimal context. Audit critical edits, deactivations, and resets without secrets. Use the general AuditLog model as a reference. Define a minimal mechanism for this phase without requiring a full query module.
+- Prevent public caching of administrative data and session caching that delays revocation. Allow the test actor adapter only outside production. Deny it in production.
+- Keep the Manager and administrative API private until authentication and security tests pass.
 
-1. Configurar workspace, Hono Worker, D1/Drizzle e testes. Pinar Better Auth e verificar compatibilidade real, schema, migrations, sessão fixa, classificação de expiração e revogação.
-2. Criar schema de identidade/perfil e script de criação reutilizável e provisionamento manual do Owner; fixtures fictícias para ambientes de teste.
-3. Montar Better Auth e implementar login, guard, consulta de sessão e logout; proteger uma rota de teste.
-4. Implementar edição de perfil/usuários (incluindo role), autorização igual de Owner/Admin, contador e bloqueio na décima falha, desativação e script de reset; testar concorrência e recuperação do último Owner bloqueado.
-5. Executar testes de contrato, segurança e isolamento com duas instâncias; registrar decisões técnicas. Somente depois integrar o Manager.
+## Proposed implementation order
 
-## Referências
+1. Set up the workspace, Hono Worker, D1/Drizzle, and tests. Pin Better Auth and verify compatibility, schema, migrations, fixed sessions, expiration classification, and revocation.
+2. Create the identity and profile schema, reusable creation script, and manual Owner provisioning. Use fictional fixtures for tests.
+3. Mount Better Auth and implement login, the guard, session lookup, and logout. Protect a test route.
+4. Implement profile and user editing including roles, equal Owner and Admin authorization, the counter and tenth-failure lockout, deactivation, and reset script. Test concurrency and recovery of a locked last Owner.
+5. Run contract, security, and isolation tests with two instances. Record technical decisions before integrating the Manager.
 
-Architecture.md geral §§2–5, 8–9 e 11; Models.md §7; API.md §§1.2 e 3. Referências técnicas herdadas: [Better Auth sessions](https://better-auth.com/docs/concepts/session-management), [Options](https://better-auth.com/docs/reference/options), [Email & Password](https://better-auth.com/docs/authentication/email-password), [Cloudflare D1 API](https://developers.cloudflare.com/d1/worker-api/d1-database/), [Drizzle D1](https://orm.drizzle.team/docs/sqlite/connect-cloudflare-d1). Links para validação posterior; nenhuma versão foi testada nesta revisão.
+## References
+
+See general Architecture.md §§2–5, 8–9, and 11, Models.md §7, and API.md §§1.2 and 3. Earlier technical references include [Better Auth sessions](https://better-auth.com/docs/concepts/session-management), [Options](https://better-auth.com/docs/reference/options), [Email & Password](https://better-auth.com/docs/authentication/email-password), [Cloudflare D1 API](https://developers.cloudflare.com/d1/worker-api/d1-database/), and [Drizzle D1](https://orm.drizzle.team/docs/sqlite/connect-cloudflare-d1). These links await validation. No version was tested in this revision.

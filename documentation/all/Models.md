@@ -1,14 +1,14 @@
 # Restaurant Management System — Models
 
-**Versão:** 0.4 · Modelo lógico proposto · [Functionalities](Functionalities.md) · [API](API.md)
+**Version 0.4** · Proposed logical model · [Functionalities](Functionalities.md) · [API](API.md)
 
-## 1. Convenções
+## 1. Conventions
 
-Uma instância, um banco, um restaurante físico. Não há `Tenant`, `tenantId`, `ProductVariant`, `variantId`, produto pai, nem entidades WhatsApp/IA. `Restaurant` e configurações são singletons com chave fixa `1`; os demais IDs são UUIDs gerados no servidor. `?` indica nullable. Datas de evento são RFC 3339 em UTC (`2026-12-22T15:00:00Z`); datas de calendário `YYYY-MM-DD` e horários `HH:mm` são locais ao restaurante, cujo fuso IANA é armazenado. Dias ISO 8601 (1–7). D1 é SQLite: `TEXT` para UUID, data e enum; `INTEGER` para bool (0/1), dinheiro e versão; `REAL` para coordenadas. Usar checks, FKs, índices e validação na fronteira. Dinheiro é inteiro não negativo em unidades mínimas ISO 4217 (PYG sem centavos). Validar safe integer no JS e limites de negócio; não usar ponto flutuante para cálculo monetário. Nomes de propriedades em camelCase na API e snake_case no SQL. Todos os campos de servidor são read-only no contrato de escrita, salvo indicação explícita.
+Each instance has one database and one physical restaurant. There is no `Tenant`, `tenantId`, `ProductVariant`, `variantId`, parent product, or WhatsApp or AI entity. `Restaurant` and settings are singletons with fixed key `1`. The server generates UUIDs for other IDs. `?` marks a nullable field. Event timestamps use RFC 3339 in UTC (`2026-12-22T15:00:00Z`). Calendar dates (`YYYY-MM-DD`) and times (`HH:mm`) use the restaurant's stored IANA time zone. Weekdays follow ISO 8601 (1–7). D1 uses SQLite. Store UUIDs, dates, and enums as `TEXT`, booleans (0/1), money, and versions as `INTEGER`, and coordinates as `REAL`. Use checks, foreign keys, indexes, and boundary validation. Represent money as nonnegative integers in ISO 4217 minor units (whole PYG). Validate JavaScript safe integers and business limits. Never use floating-point monetary calculations. Use camelCase in the API and snake_case in SQL. Server fields are read-only in write contracts unless explicitly stated otherwise.
 
-![Diagrama de relacionamento](assets/erd.svg)
+![Entity relationship diagram](assets/erd.svg)
 
-## 2. Tipos e enums
+## 2. Types and enums
 
 ```ts
 type UserRole = 'OWNER' | 'ADMIN' | 'USER';
@@ -22,79 +22,79 @@ type TimeInterval = { opensAt: string; closesAt: string; closesNextDay: boolean 
 type Weekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 ```
 
-Enums serializados como strings (exceto Weekday). O frontend pode mapear Weekday para labels localizadas. Não incluir AI como ator até implementação.
+Serialize enums as strings except Weekday. The frontend may map Weekday to localized labels. Defer the AI actor until implementation.
 
 ## 3. Restaurant (restaurant)
 
-| Campo | Tipo | Regra |
+| Field | Type | Rule |
 |---|---|---|
 | id | 1 | Singleton |
-| name | string | Obrigatório |
-| phoneNumber, email, address | string? | Contato público |
-| latitude, longitude | number? | Par válido ou ambos nulos |
-| timezone | string | IANA; ex. America/Asuncion |
-| currency | string | ISO 4217; ex. PYG |
-| locale | string | BCP 47; ex. es-PY |
-| createdAt, updatedAt | datetime | Gerados pelo servidor |
+| name | string | Required |
+| phoneNumber, email, address | string? | Public contact details |
+| latitude, longitude | number? | Valid pair or both null |
+| timezone | string | IANA, e.g. America/Asuncion |
+| currency | string | ISO 4217, e.g. PYG |
+| locale | string | BCP 47, e.g. es-PY |
+| createdAt, updatedAt | datetime | Server-generated |
 
-Moeda imutável após primeiro pedido. Validar longitude [-180,180] e latitude [-90,90].
+Currency is immutable after the first order. Validate longitude in [-180,180] and latitude in [-90,90].
 
 ## 4. RestaurantSettings (restaurant_settings)
 
-| Campo | Tipo | Regra |
+| Field | Type | Rule |
 |---|---|---|
 | id | 1 | Singleton |
-| acceptsOrders | boolean | Pausa novos pedidos |
-| minimumOrderAmount | integer? | Nulo = sem mínimo; aplicado ao subtotal menos desconto, sem entrega |
-| defaultPreparationTimeMinutes | integer | Positivo |
-| deliveryFee | integer | Taxa padrão de entrega |
-| acceptedPaymentMethods | PaymentMethod[] | Não vazio; JSON validado |
-| updatedAt | datetime | Servidor |
+| acceptsOrders | boolean | Pauses new orders |
+| minimumOrderAmount | integer? | Null means no minimum. Apply to subtotal less discount, excluding delivery |
+| defaultPreparationTimeMinutes | integer | Positive |
+| deliveryFee | integer | Default delivery fee |
+| acceptedPaymentMethods | PaymentMethod[] | Nonempty, validated JSON |
+| updatedAt | datetime | Server-generated |
 
-Modalidades e agendamento são definidos pelas flags, evitando duplicar fontes de verdade. Taxa zero para modalidades não DELIVERY; ajuste por pedido é proposta. Política de prazo de pagamento ainda a definir.
+Flags define fulfillment options and scheduling to keep a single source of truth. Apply zero fees outside DELIVERY. Per-order adjustments are proposed. The payment deadline policy remains open.
 
-## 5. FeatureFlag (feature_flags) — fase de acesso
+## 5. FeatureFlag (feature_flags) — access phase
 
-| Campo | Tipo | Regra |
+| Field | Type | Rule |
 |---|---|---|
-| key | string | PK, conjunto fechado do código |
-| enabled | boolean | Alterável apenas por Owner |
-| updatedByUserId | UUID? | FK User (null para seed) |
-| updatedAt | datetime | Servidor |
+| key | string | PK, fixed set defined in code |
+| enabled | boolean | Editable only by Owner |
+| updatedByUserId | UUID? | FK User (null for seed) |
+| updatedAt | datetime | Server-generated |
 
-Keys/defaults em [Functionalities](Functionalities.md#12-feature-flags-owner). `directWebOrders` só habilitável quando implementado. Flags não substituem permissões nem regras do domínio. Seed idempotente sem sobrescrever valores existentes.
+See [Functionalities](Functionalities.md#12-feature-flags-owner--later-phase) for keys and defaults. Enable `directWebOrders` only after implementation. Enforce permissions and domain rules independently of flags. Seed idempotently without overwriting existing values.
 
-## 6. Site público (sem entidade de configuração visual)
+## 6. Public website (no visual configuration entity)
 
-Sem `WebsiteSettings` ou campos de identidade visual no banco. Layout, logo, capa institucional, textos e redes sociais pertencem ao repositório do site de cada cliente. Apenas perfil operacional, menu, imagens de produto e horários são disponibilizados por contratos públicos. Integração adiada.
+Keep `WebsiteSettings` and branding fields out of the database. Each customer's website repository owns layout, logo, cover image, copy, and social links. Public contracts expose only the operational profile, menu, product images, and hours. Integration is deferred.
 
-## 7. User e UserPermission — fase de acesso
+## 7. User and UserPermission — access phase
 
-| User (`users`) | Tipo | Regra |
+| User (`users`) | Type | Rule |
 |---|---|---|
 | id | UUID | PK |
-| authSubject | string | Único; ID do sistema de autenticação |
-| name | string | Obrigatório |
-| email | string | Único, normalizado |
+| authSubject | string | Unique authentication system ID |
+| name | string | Required |
+| email | string | Unique, normalized |
 | role | UserRole | OWNER/ADMIN/USER |
-| isActive | boolean | Desativação lógica |
-| lastLoginAt | datetime? | Servidor |
-| createdAt, updatedAt | datetime | Servidor |
+| isActive | boolean | Logical deactivation |
+| lastLoginAt | datetime? | Server-generated |
+| createdAt, updatedAt | datetime | Server-generated |
 
-Better Auth gerencia identidades, credenciais e sessões em tabelas próprias (user/account/session/verification conforme versão). `User` é perfil de autorização do domínio, vinculado por authSubject; evitar colisão de nomes físicos (ex.: `staff_users`). Confirmar schema/adapter D1 antes de migration. Não duplicar credenciais. Cada token tem expiração de 7 dias; login cria sessão independente, logout revoga sessão atual; desativação/reset revogam todas. Na fase operacional sem módulo de usuários, ator SYSTEM em ambiente privado, autoria humana nula ou referência de operador autenticado no perímetro; não simular USER autenticado em produção. Não retornar `authSubject` nos DTOs públicos de usuários. Nenhuma senha/token em texto claro. Não desativar o último Owner, inclusive sob concorrência. Não permitir que Admin altere Owner/Admin ou amplie acesso.
+Better Auth manages identities, credentials, and sessions in its own tables (user/account/session/verification, depending on version). `User` is the domain authorization profile linked by authSubject. Avoid physical table name collisions by using a name such as `staff_users`. Confirm the D1 schema and adapter before migration. Never duplicate credentials. Each token expires after seven days. Login creates an independent session, logout revokes the current one, and deactivation or reset revokes all sessions. Before the user module is available, use a SYSTEM actor in the private environment with null human authorship or a reference to an operator authenticated at the perimeter. Never simulate an authenticated USER in production. Exclude `authSubject` from public user DTOs. Never store plaintext passwords or tokens. Prevent deactivation of the last Owner, including under concurrency. Admin cannot change Owner or Admin accounts or expand access.
 
-| UserPermission (`user_permissions`) | Tipo | Regra |
+| UserPermission (`user_permissions`) | Type | Rule |
 |---|---|---|
 | userId | UUID | FK User |
-| permissionKey | string | Conjunto permitido para USER |
-| grantedByUserId | UUID | FK User, Owner autorizado |
-| createdAt | datetime | Servidor |
+| permissionKey | string | Allowed set for USER |
+| grantedByUserId | UUID | FK User, authorized Owner |
+| createdAt | datetime | Server-generated |
 
-PK composta (`userId`,`permissionKey`). Somente concessões adicionais a USER; a matriz de direitos de papel fica no código. Revogar concessões quando papel mudar. Não armazenar permissões efetivas duplicadas. Logs de concessão/revogação em AuditLog.
+Use a composite primary key (`userId`, `permissionKey`). Store only additional USER grants. Keep role rights in code. Revoke grants when roles change. Avoid duplicating effective permissions. Record grants and revocations in AuditLog.
 
 ## 8. Category (categories)
 
-| Campo | Tipo |
+| Field | Type |
 |---|---|
 | id | UUID |
 | name | string |
@@ -103,42 +103,42 @@ PK composta (`userId`,`permissionKey`). Somente concessões adicionais a USER; a
 | createdAt, updatedAt | datetime |
 | deletedAt | datetime? |
 
-Ordenar por sortOrder e ID como desempate. Arquivar categoria apenas se nenhum produto ativo a referencia. Categorias arquivadas ficam fora do site. Unicidade de nome ativo por comparação normalizada é proposta.
+Sort by sortOrder with ID as the tiebreaker. Archive a category only when no active product references it. Hide archived categories from the website. Normalized uniqueness for active names is proposed.
 
 ## 9. Product (products)
 
-| Campo | Tipo | Regra |
+| Field | Type | Rule |
 |---|---|---|
 | id | UUID | PK |
-| categoryId | UUID? | FK Category ativa |
-| name | string | Obrigatório |
-| subtitle | string? | Ex.: 5 unidades |
-| description | string? | Texto simples |
+| categoryId | UUID? | FK to active Category |
+| name | string | Required |
+| subtitle | string? | For example, 5 units |
+| description | string? | Plain text |
 | imageKey | string? | FK MediaAsset |
-| price | integer | >= 0, moeda do restaurante |
-| unitsPerServing | integer? | > 0 ou null |
-| isAvailable | boolean | Disponibilidade manual |
+| price | integer | >= 0 in restaurant currency |
+| unitsPerServing | integer? | > 0 or null |
+| isAvailable | boolean | Manual availability |
 | sortOrder | integer | >= 0 |
-| createdAt, updatedAt | datetime | Servidor |
+| createdAt, updatedAt | datetime | Server-generated |
 | deletedAt | datetime? | Soft delete |
 
-Sem `amount` genérico: preço = `price`, unidades por porção = `unitsPerServing`, quantidade solicitada = `OrderItem.quantity`. Estoque não é modelado no MVP. Nomes semelhantes são permitidos. Combo é produto independente. Não existe relacionamento entre opções de um mesmo prato.
+Avoid a generic `amount`. Use `price` for price, `unitsPerServing` for serving size, and `OrderItem.quantity` for the requested quantity. The MVP excludes inventory. Similar names are allowed. A combo is an independent product. Options for the same dish have no relationship.
 
-![Produtos sem variantes](assets/products.svg)
+![Products without variants](assets/products.svg)
 
 ```json
 [
-  {"id":"dc341a56-2e47-4f2c-b118-08bbd59bb501","name":"Harumaki — 2 unidades","price":15000,"unitsPerServing":2,"isAvailable":true},
-  {"id":"dc341a56-2e47-4f2c-b118-08bbd59bb502","name":"Harumaki — 4 unidades","price":28000,"unitsPerServing":4,"isAvailable":true},
-  {"id":"dc341a56-2e47-4f2c-b118-08bbd59bb503","name":"Harumaki — 6 unidades","price":40000,"unitsPerServing":6,"isAvailable":true}
+  {"id":"dc341a56-2e47-4f2c-b118-08bbd59bb501","name":"Harumaki — 2 units","price":15000,"unitsPerServing":2,"isAvailable":true},
+  {"id":"dc341a56-2e47-4f2c-b118-08bbd59bb502","name":"Harumaki — 4 units","price":28000,"unitsPerServing":4,"isAvailable":true},
+  {"id":"dc341a56-2e47-4f2c-b118-08bbd59bb503","name":"Harumaki — 6 units","price":40000,"unitsPerServing":6,"isAvailable":true}
 ]
 ```
 
-Amostra parcial para ilustração, não DTO completo. `quantity: 2` do produto Harumaki 4u significa duas porções, totalizando oito unidades. O cliente paga duas vezes o preço cadastrado.
+This partial example omits some DTO fields. Ordering `quantity: 2` of the four-unit Harumaki product gives two servings, eight units in total. The customer pays twice the listed price.
 
 ## 10. MediaAsset (media_assets)
 
-| Campo | Tipo |
+| Field | Type |
 |---|---|
 | key | string (PK) |
 | contentType | string |
@@ -146,39 +146,39 @@ Amostra parcial para ilustração, não DTO completo. `quantity: 2` do produto H
 | createdByUserId | UUID? |
 | createdAt | datetime |
 
-Metadados no D1; bytes no R2. FKs de produto para key. Chaves aleatórias, sem caminho fornecido pelo cliente. Remover objeto somente após verificação de referências; compensar falhas parciais D1/R2 e limpar órfãos em tarefa segura. Não persistir URL pública como fonte de verdade.
+Store metadata in D1 and bytes in R2. Products reference key through foreign keys. Generate random keys without client-supplied paths. Check references before deleting objects, compensate for partial D1/R2 failures, and clean up orphans in a safe task. Do not persist public URLs as the source of truth.
 
-## 11. BusinessHours e BusinessHourException
+## 11. BusinessHours and BusinessHourException
 
-| BusinessHourInterval (`business_hour_intervals`) | Tipo |
+| BusinessHourInterval (`business_hour_intervals`) | Type |
 |---|---|
 | id | UUID |
 | dayOfWeek | Weekday |
 | opensAt, closesAt | HH:mm |
 | closesNextDay | boolean |
 
-Zero intervalos representa fechado. Horários iguais não são aceitos nesta versão; se fecha no mesmo dia, `closesAt > opensAt`; se cruza meia-noite, `closesAt < opensAt`. Validar sobreposições no conjunto semanal, incluindo virada domingo/segunda.
+Zero intervals means closed. This version rejects identical opening and closing times. Require `closesAt > opensAt` for same-day closing and `closesAt < opensAt` for overnight hours. Check the weekly schedule for overlaps, including the Sunday-to-Monday boundary.
 
-| BusinessHourException (`business_hour_exceptions`) | Tipo |
+| BusinessHourException (`business_hour_exceptions`) | Type |
 |---|---|
 | id | UUID |
-| date | LocalDate (único) |
+| date | LocalDate (unique) |
 | isClosed | boolean |
 | reason | string? |
 | createdAt, updatedAt | datetime |
 
-| ExceptionInterval (`business_hour_exception_intervals`) | Tipo |
+| ExceptionInterval (`business_hour_exception_intervals`) | Type |
 |---|---|
 | id | UUID |
 | exceptionId | UUID (FK) |
 | opensAt, closesAt | HH:mm |
 | closesNextDay | boolean |
 
-Exceção fechada não tem intervalos; exceção aberta tem pelo menos um. Exceção substitui horário da data local, inclusive intervalo herdado da véspera. Se não houver exceção, o trecho noturno da data anterior entra na resolução. Validar possíveis sobreposições. Resposta de API agrupa intervalos em sete objetos; tabela relacional usa uma linha por intervalo. Atualização de conjunto é atômica. Slots/capacidade para agendamentos são evolução.
+A closed exception has no intervals. An open exception has at least one. Exceptions replace the local date's schedule, including intervals carried over from the previous day. Without an exception, include the previous night's spillover. Validate overlaps. The API groups intervals into seven objects. The relational table uses one row per interval. Update the set atomically. Scheduling slots and capacity come later.
 
 ## 12. Customer (customers)
 
-| Campo | Tipo |
+| Field | Type |
 |---|---|
 | id | UUID |
 | name | string |
@@ -187,59 +187,59 @@ Exceção fechada não tem intervalos; exceção aberta tem pelo menos um. Exce�
 | notes | string? |
 | createdAt, updatedAt | datetime |
 
-Índice único parcial de telefone não nulo normalizado. Não excluir fisicamente registros com pedidos até política de anonimização. API não expõe dados de clientes para visitantes. Customer é opcional em Order.
+Create a partial unique index on normalized non-null phone numbers. Preserve records linked to orders until an anonymization policy exists. The API never exposes customer data to visitors. Customer is optional on Order.
 
 ## 13. Order (orders)
 
-| Campo | Tipo | Regra |
+| Field | Type | Rule |
 |---|---|---|
 | id | UUID | PK |
-| orderNumber | string | Único e imutável por instância |
+| orderNumber | string | Unique and immutable per instance |
 | customerId | UUID? | FK Customer |
-| customerName | string | Snapshot obrigatório |
+| customerName | string | Required snapshot |
 | customerPhone | string? | Snapshot |
-| deliveryAddress | string? | Obrigatório para DELIVERY |
+| deliveryAddress | string? | Required for DELIVERY |
 | status | OrderStatus | State machine |
-| fulfillmentType | FulfillmentType | Modalidade |
-| source | OrderSource | Origem declarada |
-| subtotal | integer | Soma de itens |
+| fulfillmentType | FulfillmentType | Fulfillment option |
+| source | OrderSource | Declared source |
+| subtotal | integer | Sum of line totals |
 | discount | integer | 0..subtotal |
-| deliveryFee | integer | Zero para não DELIVERY |
+| deliveryFee | integer | Zero unless DELIVERY |
 | total | integer | subtotal - discount + deliveryFee |
-| currency | string | Snapshot ISO 4217 |
-| paymentMethod | PaymentMethod? | Nulo até informado |
-| paymentDueAt | datetime? | Prazo; nulo não atrasa |
-| paidAt | datetime? | Data de recebimento registrado |
-| paidAmount | integer | Default 0; snapshot de recebimento real, proposta para edição de pedido pago |
-| notes | string? | Observações |
-| orderedAt | datetime | Data de negócio; dia anterior somente Admin/Owner + motivo |
-| scheduledAt | datetime? | Agendamento |
-| completedAt | datetime? | Última conclusão ativa; nulo após reabertura |
-| cancelledAt | datetime? | Cancelamento |
-| createdByUserId | UUID? | FK User quando existir; nulo para SYSTEM |
-| version | integer | Começa em 1; incrementa em mutações |
-| createdAt, updatedAt | datetime | Servidor; não retrodatáveis |
+| currency | string | ISO 4217 snapshot |
+| paymentMethod | PaymentMethod? | Null until supplied |
+| paymentDueAt | datetime? | Deadline. Null never becomes overdue |
+| paidAt | datetime? | Recorded collection date |
+| paidAmount | integer | Default 0. Proposed snapshot of actual collections for paid order edits |
+| notes | string? | Notes |
+| orderedAt | datetime | Business date. Earlier days require Admin or Owner and a reason |
+| scheduledAt | datetime? | Scheduled time |
+| completedAt | datetime? | Latest active completion, null after reopening |
+| cancelledAt | datetime? | Cancellation |
+| createdByUserId | UUID? | FK User when available, null for SYSTEM |
+| version | integer | Starts at 1 and increments on mutations |
+| createdAt, updatedAt | datetime | Server-generated, cannot be backdated |
 
-`items`, `paymentStatus` e `paymentReviewRequired` são projeções de API, não colunas duplicadas. Não há tabela Payment. Número gerado atomicamente; não usar MAX()+1 sem proteção. Criação diretamente RECEIVED. Pedido ativo editável em qualquer etapa; COMPLETED só Admin/Owner, inclusive reabertura para RECEIVED com motivo e limpeza de completedAt. CANCELLED terminal. `orderedAt` default agora, não pode ser futuro; datas anteriores respeitam fuso do restaurante. Agendamento retroativo pode representar evento já ocorrido; não alterar timestamps de auditoria. Datas de conclusão/pagamento históricas exigem fluxo próprio (não inferir a partir de orderedAt).
+`items`, `paymentStatus`, and `paymentReviewRequired` are API projections. Do not duplicate them as columns or create a Payment table. Generate order numbers atomically. Avoid unprotected MAX()+1. Create orders in RECEIVED. Active orders are editable at any stage. Only Admin and Owner may edit COMPLETED orders or reopen them to RECEIVED with a reason, clearing completedAt. CANCELLED is terminal. `orderedAt` defaults to now and cannot be in the future. Interpret past dates in the restaurant's time zone. A backdated schedule can represent a past event. Preserve audit timestamps. Historical completion and payment dates require a dedicated workflow. Never infer them from orderedAt.
 
 ## 14. OrderItem (order_items)
 
-| Campo | Tipo |
+| Field | Type |
 |---|---|
 | id | UUID |
 | orderId | UUID (FK Order) |
-| productId | UUID (FK Product, soft-deleted permitido no histórico) |
+| productId | UUID (FK Product, soft-deleted products allowed in history) |
 | productName | string (snapshot) |
-| quantity | integer > 0 (porções) |
+| quantity | integer > 0 (servings) |
 | unitPrice | integer >= 0 (snapshot) |
 | total | integer (quantity × unitPrice) |
 | notes | string? |
 
-Nome e preço preservados mesmo após edição/arquivamento de produto. Em qualquer edição permitida, quantidade de linha existente usa preço original; nova linha usa preço atual e produto ativo/disponível, salvo exceção histórica auditada. Totais calculados exclusivamente no backend. Mudanças em pedidos pagos não apagam o snapshot financeiro; divergências exigem revisão. Pedido finalizado só Admin/Owner pode editar.
+Preserve names and prices after product edits or archiving. In permitted edits, quantity changes on existing lines use the original price. New lines require the current price and an active, available product unless an audited historical exception applies. Only the backend calculates totals. Changes to paid orders preserve the financial snapshot. Discrepancies require review. Only Admin and Owner may edit completed orders.
 
 ## 14.1. OrderTotalHistory (order_total_history)
 
-| Campo | Tipo |
+| Field | Type |
 |---|---|
 | id | UUID |
 | orderId | UUID (FK) |
@@ -248,28 +248,28 @@ Nome e preço preservados mesmo após edição/arquivamento de produto. Em qualq
 | effectiveAt | datetime |
 | changedByUserId | UUID? |
 
-Append-only, snapshot inicial na criação e em cada alteração posterior do total; incluir no mesmo commit da alteração. Índice (order_id,effective_at,order_version). Preserva evolução dos valores para auditoria; não implica relatório histórico completo. Não substitui o histórico de status nem o log de auditoria.
+Append a snapshot at creation and whenever the total changes, in the same commit as the change. Use the index (order_id,effective_at,order_version). This append-only history supports auditing but does not provide complete historical reports. Keep status history and the audit log separately.
 
 ## 15. OrderStatusHistory (order_status_history)
 
-| Campo | Tipo |
+| Field | Type |
 |---|---|
 | id | UUID |
 | orderId | UUID (FK) |
-| previousStatus | OrderStatus? (null na criação) |
+| previousStatus | OrderStatus? (null on creation) |
 | newStatus | OrderStatus |
 | changedByUserId | UUID? (FK) |
 | actorType | ActorType |
 | reason | string? |
 | createdAt | datetime |
 
-Append-only; transição e histórico na mesma operação atômica. Motivo obrigatório para cancelamento, reabertura e correção de modalidade/estado.
+Append only. Commit the transition and history atomically. Require a reason for cancellation, reopening, and fulfillment or status corrections.
 
-## 16. Pagamento no Order (sem entidade separada)
+## 16. Payment on Order (no separate entity)
 
-`paymentMethod` e `paymentStatus` são os dois campos funcionais principais. `paymentDueAt`, `paidAt` e `paidAmount` permitem calcular situação e preservar o recebimento real. O snapshot financeiro deve obedecer: paidAmount >= 0; valor positivo exige método e paidAt; paidAt não futuro; total zero pode estar PAID sem recebimento.
+`paymentMethod` and `paymentStatus` are the primary business fields. `paymentDueAt`, `paidAt`, and `paidAmount` support status calculation and preserve actual collections. Require paidAmount >= 0. Positive amounts require a method and paidAt. Reject future paidAt values. A zero total may be PAID without a receipt.
 
-Status derivado (relógio do servidor): recebimento superior ao total continua PAID, com revisão obrigatória de excedente.
+Derive status using the server clock. Overpayment remains PAID and requires review of the excess.
 
 ```ts
 function paymentStatus(order: Order, now: Date): PaymentStatus {
@@ -279,11 +279,11 @@ function paymentStatus(order: Order, now: Date): PaymentStatus {
 }
 ```
 
-`paymentReviewRequired` = (paidAt != null e paidAmount != total) ou (status CANCELLED e paidAmount > 0). Cancelados excluídos do saldo a receber. Saldo pendente = max(total - paidAmount, 0), para não cancelados. Pagamento confirmado uma única vez; não substituir recebimento já registrado com nova confirmação. Ajustes manualmente reconciliados por Admin/Owner, com motivo e snapshot anterior/posterior no AuditLog; devoluções reais ocorrem fora do sistema. Se reconciliação zera valor recebido, limpar paidAt; se valor permanece positivo, registrar data efetiva informada (não futura). Não implementar transações parciais ou estornos automáticos. Relatórios por snapshot atual, não livro-caixa histórico; política sujeita a aprovação.
+Set `paymentReviewRequired` when (paidAt != null and paidAmount != total) or (status is CANCELLED and paidAmount > 0). Exclude canceled orders from receivables. For all others, the outstanding balance is max(total - paidAmount, 0). Confirm payment only once. Never overwrite a receipt with another confirmation. Admin or Owner manually reconciles adjustments with a reason and before/after snapshots in AuditLog. Actual refunds occur outside the system. Clear paidAt if reconciliation reduces collections to zero. If the amount stays positive, record the supplied effective date, which cannot be in the future. Exclude partial transactions and automatic refunds. Reports use current snapshots without a historical cash ledger. This policy awaits approval.
 
 ## 17. AuditLog (audit_logs)
 
-| Campo | Tipo |
+| Field | Type |
 |---|---|
 | id | UUID |
 | actorType | ActorType |
@@ -291,35 +291,35 @@ function paymentStatus(order: Order, now: Date): PaymentStatus {
 | action | string |
 | resourceType | string |
 | resourceId | string? |
-| changes | JSON? (campos permitidos, redigidos) |
+| changes | JSON? (allowlisted fields with redactions) |
 | reason | string? |
 | requestId | string |
 | createdAt | datetime |
 
-Append-only, não registrar credenciais, tokens, dados de cartão ou PII desnecessária. Mutação crítica e auditoria atomicamente consistentes. Retenção a definir.
+Append only. Never log credentials, tokens, card data, or unnecessary personal information. Commit critical mutations and audit records atomically. Retention remains open.
 
-## 18. IdempotencyRecord e OrderCounter
+## 18. IdempotencyRecord and OrderCounter
 
-| IdempotencyRecord (`idempotency_records`) | Tipo |
+| IdempotencyRecord (`idempotency_records`) | Type |
 |---|---|
-| scope | string (ação + ator/identidade do canal) |
-| key | string (chave do cliente) |
-| requestHash | string (payload canônico) |
+| scope | string (action + actor or channel identity) |
+| key | string (client key) |
+| requestHash | string (canonical payload) |
 | resourceId | string? |
 | responseStatus | integer |
-| responseBody | JSON (resposta mínima protegida) |
+| responseBody | JSON (minimal protected response) |
 | createdAt, expiresAt | datetime |
 
-PK (scope,key). Repetição com payload igual retorna resultado original; payload diferente = 409. TTL proposto 24h, com retenção maior para pagamentos se necessário. Revalidar autorização atual antes de replay. Nunca gravar resposta com secrets. Limpeza planejada. Registro de idempotência, escrita e histórico devem compartilhar garantia atômica.
+Use primary key (scope,key). Repeating the same payload returns the original result. A different payload returns 409. The proposed TTL is 24 hours, with longer retention for payments if necessary. Recheck current authorization before replay. Never store responses containing secrets. Plan cleanup. Commit the idempotency record, write, and history atomically.
 
-`order_counters`: chave fixa (1), `next_number` inteiro positivo. Definir geração atômica com SQL e unicidade de `orderNumber`; lacunas são aceitáveis.
+`order_counters` uses a fixed key (1) and a positive integer `next_number`. Implement atomic SQL generation and enforce `orderNumber` uniqueness. Gaps are acceptable.
 
-## 19. Relacionamentos e índices
+## 19. Relationships and indexes
 
-- Category 1:N Product; Customer 0/1:N Order; Order 1:N OrderItem, OrderTotalHistory e OrderStatusHistory; Product 1:N OrderItem; User 1:N UserPermission e registros de autoria (fase de acesso); Exception 1:N ExceptionInterval; MediaAsset 1:N Product.
-- Índices: produtos (category_id, deleted_at, sort_order), pedidos (status, ordered_at), (created_at), (scheduled_at), (completed_at), (paid_at), (payment_due_at), (customer_id, ordered_at), históricos (order_id, created_at/effective_at), audit (created_at, action), idempotency (expires_at). Indexar FKs.
-- FKs restritivas para histórico; cascade apenas em filhos descartáveis de configurações. Validar constraints e migrations em D1 real. Testar atomicidade de edição versionada, reabertura, pagamento/reconciliação e idempotência; não presumir transações interativas.
+- Category 1:N Product, Customer 0/1:N Order, Order 1:N OrderItem, OrderTotalHistory, and OrderStatusHistory, Product 1:N OrderItem, User 1:N UserPermission and authorship records (access phase), Exception 1:N ExceptionInterval, and MediaAsset 1:N Product.
+- Index products on (category_id, deleted_at, sort_order), orders on (status, ordered_at), (created_at), (scheduled_at), (completed_at), (paid_at), (payment_due_at), and (customer_id, ordered_at), history on (order_id, created_at/effective_at), audit on (created_at, action), and idempotency on (expires_at). Index foreign keys.
+- Use restrictive foreign keys for history. Cascade only to disposable configuration children. Validate constraints and migrations in real D1. Test atomicity of versioned edits, reopening, payment and reconciliation, and idempotency. Do not assume interactive transactions.
 
-## 20. DTOs e armazenamento
+## 20. DTOs and storage
 
-DTOs públicos são projeções do domínio, não serialização direta de tabelas. `ProductPublic` expõe imagem como `imageUrl`, não `imageKey`; não expõe dados arquivados. `OrderSummary` é projeção para Kanban; `OrderDetail` inclui itens e status financeiro derivado apenas conforme autorização; detalhes de pagamentos exigem permissão própria na fase de acesso. Contratos e exemplos em [API](API.md). Modelos futuros (WhatsApp, IA, estoque, filiais) não fazem parte do schema inicial.
+Public DTOs project domain data without serializing tables directly. `ProductPublic` exposes `imageUrl` instead of `imageKey` and excludes archived data. `OrderSummary` serves the Kanban view. `OrderDetail` includes items and derived financial status according to authorization. Payment details require separate permission in the access phase. See [API](API.md) for contracts and examples. Future WhatsApp, AI, inventory, and branch models fall outside the initial schema.

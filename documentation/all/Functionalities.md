@@ -1,134 +1,144 @@
 # Restaurant Management System — Functionalities
 
-**Versão:** 0.4 · Requisitos propostos · [Visão do produto](Product.md)
+**Version 0.4** · Proposed requirements · [Product overview](Product.md)
 
-Legenda: **MVP** = primeira versão operacional; **Evolução** = posterior; **Futuro** = fora do escopo inicial. Os requisitos abaixo definem comportamento, não telas finais.
+**MVP** denotes the first operational release. **Later** indicates a subsequent increment. **Future** falls outside the initial scope. These requirements describe behavior. Screen designs remain open.
 
-## 1. Autenticação e controle de acesso — fase posterior
+## 1. Authentication and access control — later phase
 
-Implementar funcionalidades primeiro em ambiente local/staging privado. Desde a fundação, toda ação recebe um contexto de ator e passa por uma interface de política de autorização; não confiar em role enviado pelo cliente. Um adaptador de desenvolvimento com ator fixo só pode existir em ambiente explicitamente não produtivo. Piloto remoto sem Better Auth exige perímetro privado (por exemplo Cloudflare Access) protegendo manager e API administrativa; caso contrário, não publicar. A fase de acesso é condição para liberação pública administrativa.
+Develop features locally or in private staging first. From the start, pass an actor context to every action and check it through an authorization policy interface. Never trust client-supplied roles. Allow a fixed-actor development adapter only in explicitly nonproduction environments. A remote pilot without Better Auth requires a private perimeter such as Cloudflare Access protecting both the Manager and administrative API. Otherwise, keep it offline. Complete the access phase before public administrative release.
 
-Better Auth para e-mail/senha, cadastro público desabilitado, Owner inicial provisionado de forma segura. Sessão opaca de 7 dias a partir do login (proposta: sem extensão automática no MVP); cada novo login cria token novo, sessões de outros dispositivos permanecem válidas salvo revogação explícita. Logout revoga a sessão atual no servidor; desativação de usuário e recuperação revogam todas. Cookies seguros HttpOnly, Secure; não armazenar tokens no localStorage. MFA e envio automático de e-mail adiados. Recuperação manual: identidade verificada fora do sistema, mecanismo de redefinição de uso único ou credencial temporária com troca obrigatória, expiração curta, auditoria e revogação; nunca recuperar a senha antiga. Procedimento protegido para recuperar último Owner. Não criar fluxo inseguro temporário.
+Use Better Auth for email and password login. Disable public registration and provision the initial Owner securely. Opaque sessions last seven days from login, with no automatic extension proposed for the MVP. Each login creates a new token. Sessions on other devices stay valid until expiration or explicit revocation. Logout revokes the current session on the server. Deactivation and recovery revoke all sessions. Use HttpOnly, Secure cookies. Never store tokens in localStorage. Defer MFA and automated email.
 
-### 1.1. Roles e permissões (alvo)
+For manual recovery, verify identity outside the system. Use a single-use reset or temporary credential with a mandatory change, short expiration, auditing, and revocation. Never retrieve the previous password. Provide a protected procedure for recovering the last Owner. Avoid insecure interim flows.
 
-![Hierarquia de acesso](assets/access-control.svg)
+### 1.1. Target roles and permissions
 
-Owner: tudo, inclusive flags, administradores e permissões. Admin: operação completa, gerencia somente Users, sem controles exclusivos do Owner. User: direitos básicos de pedidos ativos e permissões adicionais concedidas pelo Owner. A matriz é proposta, exceto as restrições de pedidos finalizados, reabertura e cadastro retroativo, confirmadas pelo proprietário.
+![Access hierarchy](assets/access-control.svg)
 
-| Permission key | Owner | Admin | User padrão | Concessão a User |
+The Owner has full access, including flags, administrators, and permissions. An Admin runs all operations and manages only Users, with no Owner-only controls. A User has basic active-order rights and additional permissions granted by the Owner. The matrix is proposed except for the owner-confirmed restrictions on completed orders, reopening, and backdating.
+
+| Permission key | Owner | Admin | Default User | Grantable to User |
 |---|:---:|:---:|:---:|:---:|
-| `features.manage`, `access.manage`, `admins.manage` | ✓ | — | — | Não |
-| `users.manage` | ✓ | ✓ | — | Não |
-| `restaurant.manage`, `hours.manage` | ✓ | ✓ | — | Sim |
-| `catalog.read` | ✓ | ✓ | ✓ | Sim |
-| `catalog.manage`, `catalog.availability` | ✓ | ✓ | — | Sim |
-| `orders.read`, `orders.create`, `orders.update`, `orders.transition` | ✓ | ✓ | ✓ | Sim |
-| `orders.editCompleted`, `orders.reopen`, `orders.backdate` | ✓ | ✓ | — | **Não** |
-| `orders.cancel`, `orders.discount` | ✓ | ✓ | — | Sim (proposta) |
-| `customers.read`, `customers.manage` | ✓ | ✓ | — | Sim |
-| `payments.read`, `payments.record` | ✓ | ✓ | — | Sim |
-| `finance.read`, `audit.read`, `reports.export` | ✓ | ✓ | — | Sim (exportação futura) |
+| `features.manage`, `access.manage`, `admins.manage` | ✓ | — | — | No |
+| `users.manage` | ✓ | ✓ | — | No |
+| `restaurant.manage`, `hours.manage` | ✓ | ✓ | — | Yes |
+| `catalog.read` | ✓ | ✓ | ✓ | Yes |
+| `catalog.manage`, `catalog.availability` | ✓ | ✓ | — | Yes |
+| `orders.read`, `orders.create`, `orders.update`, `orders.transition` | ✓ | ✓ | ✓ | Yes |
+| `orders.editCompleted`, `orders.reopen`, `orders.backdate` | ✓ | ✓ | — | **No** |
+| `orders.cancel`, `orders.discount` | ✓ | ✓ | — | Yes (proposed) |
+| `customers.read`, `customers.manage` | ✓ | ✓ | — | Yes |
+| `payments.read`, `payments.record` | ✓ | ✓ | — | Yes |
+| `finance.read`, `audit.read`, `reports.export` | ✓ | ✓ | — | Yes (export deferred) |
 
-Permissões aditivas a User, sem deny individual nem papéis personalizados agora. Leitura é pré-requisito para mutações. `orders.read` inclui dados necessários ao atendimento, mas não diretório completo de clientes nem detalhes financeiros protegidos. Edição operacional não concede autorização para confirmar pagamentos ou editar descontos; essas ações continuam separadas. Nunca permitir escalada de papéis, alteração de admins pelo Admin ou remoção do último Owner. Mudanças de acesso refletem na próxima requisição; autorização sempre no servidor.
+User grants are additive. Individual denials and custom roles are out of scope. Mutations require read access. `orders.read` includes data needed to fulfill orders but excludes the full customer directory and protected financial details. Payment confirmation and discount editing require separate permissions from operational editing. Prevent privilege escalation, Admin changes to administrators, and removal of the last Owner. Enforce authorization on the server. Access changes apply on the next request.
 
-### 1.2. Feature Flags (Owner) — fase posterior
+### 1.2. Feature flags (Owner) — later phase
 
-Somente Owner altera flags; desabilitar módulo não apaga dados. Até existir painel de flags, defaults internos não editáveis e configuração operacional simples. Flags não substituem permissões.
+Only the Owner can change flags. Disabling a module preserves its data. Until a flag dashboard exists, use fixed internal defaults and simple operational settings. Enforce permissions independently of flags.
 
-| Flag | Default proposto | Efeito |
+| Flag | Proposed default | Effect |
 |---|---|---|
-| `storefrontOrdering` | true | Link/carrinho quando o site adotar o contrato |
-| `delivery`, `pickup` | true | Modalidades de novos pedidos |
-| `dineIn` | false | Consumo local |
-| `scheduledOrders` | true | Novos agendamentos |
-| `financeReports` | true | Relatórios financeiros |
-| `directWebOrders` | false | Só habilitar após implementação futura |
+| `storefrontOrdering` | true | Link and cart once the website adopts the contract |
+| `delivery`, `pickup` | true | Fulfillment options for new orders |
+| `dineIn` | false | On-site dining |
+| `scheduledOrders` | true | New scheduled orders |
+| `financeReports` | true | Financial reports |
+| `directWebOrders` | false | Enable only after future implementation |
 
-`acceptsOrders` pausa recebimento, não impede concluir pedidos existentes. Não desabilitar login, auditoria ou funções essenciais. Não impedir acesso do Owner à configuração de flags.
+`acceptsOrders` pauses new orders while allowing existing ones to finish. Keep login, auditing, and essential functions enabled. Preserve the Owner's access to flag settings.
 
-## 2. Painel administrativo e dashboard (MVP)
+## 2. Administrative panel and dashboard (MVP)
 
-![Conceito visual do painel](assets/dashboard.svg)
+![Dashboard concept](assets/dashboard.svg)
 
-Visão inicial: pedidos ativos, pedidos recebidos hoje, vendas finalizadas e valores recebidos (indicadores financeiros apenas com `finance.read` e flag). Navegação de acordo com permissões: Dashboard, Pedidos, Productos, Categorías, Clientes, Finanzas, Horarios, Usuarios, Configuración. Preferência inicial de espanhol no Orient Food; responsivo, suporte a teclado, foco visível, contraste e mensagens de erro compreensíveis.
+Show active orders, orders received today, completed sales, and amounts collected. Financial indicators require `finance.read` and the flag. Navigation follows permissions and includes Dashboard, Orders, Products, Categories, Customers, Finance, Hours, Users, and Settings. Orient Food initially prefers Spanish. Support responsive layouts, keyboard navigation, visible focus, adequate contrast, and clear error messages.
 
-## 3. Produtos e categorias (MVP)
+## 3. Products and categories (MVP)
 
-FR-CAT-01: listar, buscar, ordenar, criar, editar, arquivar categorias; não excluir categoria com produtos ativos sem reatribuir ou remover a associação. Categoria configurável, não enum.
+**FR-CAT-01** — List, search, sort, create, edit, and archive categories. Before deleting a category with active products, reassign them or remove the association. Categories are configurable records rather than enum values.
 
-FR-PROD-01: CRUD (novo produto começa indisponível até publicação explícita) com nome, subtítulo opcional, descrição opcional, imagem, preço, unidades por porção opcionais, categoria opcional, ordenação, disponibilidade e timestamps. Soft delete para preservar históricos.
+**FR-PROD-01** — Support CRUD with name, optional subtitle, optional description, image, price, optional units per serving, optional category, sort order, availability, and timestamps. New products remain unavailable until explicitly published. Use soft deletion to preserve history.
 
-FR-PROD-02: disponibilizar/indisponibilizar rapidamente, inclusive sem alterar demais campos; menu público distingue indisponível de arquivado. Produto indisponível aparece como indisponível (sem botão de pedido); produto arquivado não aparece. Preço e disponibilidade são validados no backend em criação/edição de pedido.
+**FR-PROD-02** — Toggle availability quickly without changing other fields. The public menu shows unavailable products without an order button and hides archived products. The backend validates prices and availability when orders are created or edited.
 
-FR-PROD-03: cada opção vendida é um produto independente. Harumaki 2u/4u/6u são três registros, sem variantId, sem produto pai. Combos são produtos comuns com nome/descrição e preço próprios. Não haverá estoque automático nem decomposição de combos no MVP.
+**FR-PROD-03** — Each sale option is a separate product. Harumaki portions of 2, 4, and 6 units are three records without variantId or a parent product. Combos are regular products with their own names, descriptions, and prices. The MVP excludes automatic inventory and combo breakdown.
 
-FR-PROD-04: upload de JPEG/PNG/WebP validado pelo servidor (limite inicial proposto 5 MiB), chave gerada pelo backend, bucket R2 por instância. Não remover arquivo ainda referenciado. Preview e substituição sem perder referência anterior até salvar. URLs públicas de imagem geradas pelo backend.
+**FR-PROD-04** — Validate JPEG, PNG, and WebP uploads on the server with a proposed initial limit of 5 MiB. Generate keys and public image URLs in the backend. Use a dedicated R2 bucket per instance. Preserve referenced files. Allow previews and replacements while retaining the previous reference until save.
 
-![Exemplo de cadastro de produtos independentes](assets/products.svg)
+![Example of independent product records](assets/products.svg)
 
-## 4. Horários e operação (MVP)
+## 4. Hours and operations (MVP)
 
-![Conceito de edição dos horários](assets/hours.svg)
+![Business hours editor concept](assets/hours.svg)
 
-- Definir zero ou múltiplos intervalos por dia da semana; ISO 8601: 1=segunda, 7=domingo. Sem intervalos = fechado. Suportar intervalo após meia-noite via `closesNextDay`. Rejeitar sobreposições, inclusive entre dias adjacentes.
-- Exceções por data local (feriados, folgas, abertura especial), que substituem a programação daquela data, inclusive trechos de madrugada originados no dia anterior. Exceções com horários também podem atravessar a meia-noite; uma exceção explícita na data seguinte prevalece.
-- Configurar pausa de novos pedidos, retirada, delivery, consumo local e agendamento; taxa de entrega padrão com ajuste por pedido proposto (zonas/distância em evolução), mínimo do pedido e tempo estimado de preparo.
-- Separar horário de funcionamento de disponibilidade de agendamento. O site pode apresentar informações e montar pedido fora do horário; pedido imediato só é aceito dentro da janela autorizada. No fluxo inicial via WhatsApp, a confirmação é sempre humana. Pedido agendado exige data futura e horário permitido. Slots específicos com capacidade (como eventos de Natal) ficam para evolução; no MVP o funcionário pode confirmar agendamentos manualmente dentro das janelas configuradas, sem capacidade automática.
+- Configure zero or more intervals per weekday using ISO 8601 numbering from Monday (1) to Sunday (7). No intervals means closed. Support overnight hours via `closesNextDay`. Reject overlaps, including across adjacent days.
+- Local date exceptions for holidays, days off, or special openings replace the entire schedule for that date, including early hours carried over from the previous day. Exception intervals may cross midnight. An explicit exception on the next date takes precedence.
+- Configure pauses on new orders, pickup, delivery, dine-in, scheduling, a default delivery fee, a minimum order amount, and estimated preparation time. Per-order fee adjustments are proposed. Zone and distance pricing come later.
+- Separate business hours from scheduling availability. Outside business hours, visitors may browse and build an order. Accept immediate orders only during authorized windows. A person always confirms orders in the initial WhatsApp workflow. Scheduled orders require a future date and an allowed time. Capacity-limited slots such as Christmas events come later. In the MVP, staff can manually confirm bookings within configured windows without automatic capacity management.
 
-## 5. Perfil operacional e site público
+## 5. Operational profile and public website
 
-Manager administra nome, contatos, endereço, fuso, idioma, moeda inicial e regras operacionais do restaurante. Logo, capa institucional, cores, layout, textos, redes sociais e SEO são definidos no código/assets do site de cada cliente, não no manager. Sem WebsiteSettings, editor visual ou template obrigatório. Imagem de produto continua dinâmica no R2. Moeda imutável depois do primeiro pedido sem migração explícita.
+The Manager controls the restaurant's name, contact details, address, time zone, language, initial currency, and operating rules. Each customer's website code and assets define its logo, cover image, colors, layout, copy, social links, and SEO. There is no WebsiteSettings, visual editor, or mandatory template. Product images remain dynamic in R2. Currency changes after the first order require an explicit migration.
 
-![Sites sob medida](assets/storefront.svg)
+![Custom websites](assets/storefront.svg)
 
-Integração do site está adiada. Contrato público permitirá consultar catálogo, disponibilidade, horários e dados operacionais. O site atual permanece independente; seu link WhatsApp existente não cria pedido automaticamente. O contrato não impõe layout, checkout ou stack a outros sites.
+Website integration is deferred. The public contract will expose the catalog, availability, hours, and operational data. The current website remains independent. Its existing WhatsApp link does not create an order automatically. Other sites can choose their own layout, checkout, and stack.
 
-## 6. Pedidos — operação inicial
+## 6. Orders — initial operations
 
-FR-ORD-01: criação manual diretamente em RECEIVED. Produtos ativos, quantidades positivas, nome do cliente, modalidade, origem, notas e agendamento opcional. Backend calcula valores; valida novas linhas, disponibilidade, regras operacionais e mínimo. Sem preço arbitrário ou estoque automático. Desconto e taxa variável por pedido são propostas; desconto exige permissão própria. Pedidos anteriores: somente Admin/Owner podem fornecer `orderedAt` de dia local anterior, com motivo. `createdAt` permanece instante real de registro. Horário/pausa/disponibilidade atuais não devem invalidar um pedido histórico já aceito; registrar exceção auditada, usar preços atuais por padrão e não inventar preços históricos. Correções de preço histórico explícitas ficam para especificação posterior.
+**FR-ORD-01** — Create manual orders directly in RECEIVED. Include active products, positive quantities, customer name, fulfillment type, source, notes, and optional scheduling. The backend computes amounts and validates new lines, availability, operating rules, and the minimum. Arbitrary prices and automatic inventory are excluded. Per-order discounts and variable fees are proposed. Discounts require separate permission.
 
-FR-ORD-02: todos os papéis podem editar pedidos ativos em qualquer etapa (inclusive PREPARING, READY e OUT_FOR_DELIVERY). COMPLETED só Admin/Owner, sem necessidade de reabrir para corrigir dados. CANCELLED permanece terminal (proposta). Dados históricos: conservar snapshot de nome/preço das linhas existentes; novas linhas usam catálogo atual e precisam estar disponíveis. Mudança de quantidade em linha existente preserva preço e não exige disponibilidade atual; mudança de modalidade/endereço deve manter consistência. Se pedido pago mudar de total, manter o valor recebido e sinalizar divergência financeira, sem apagar pagamento ou exigir permissão financeira para editar itens (ver seção 8). Status, número, pagamento e timestamps de sistema não são alterados por PATCH genérico. Histórico de alterações e motivo obrigatório em edição de COMPLETED. Não deletar pedidos.
+Only Admin and Owner can supply `orderedAt` for a previous local day and must provide a reason. Keep `createdAt` at the actual entry time. Current hours, pauses, and availability must not invalidate a previously accepted historical order. Audit the exception and use current prices by default. Never invent past prices. Explicit historical price corrections require a later specification.
 
-FR-ORD-03: Kanban: Recibidos, En preparación, Listos, En delivery, Finalizados. Cancelados em filtro próprio. Arrastar ou botões acessíveis. Validação de transições no servidor.
+**FR-ORD-02** — All roles may edit active orders at any stage, including PREPARING, READY, and OUT_FOR_DELIVERY. Only Admin and Owner may correct COMPLETED orders without reopening them. CANCELLED is proposed as terminal. Preserve name and price snapshots on existing lines. New lines use the current catalog and require availability. Quantity changes on existing lines retain the price and do not require current availability. Keep fulfillment type and address consistent.
 
-![Estados e reabertura](assets/order-status.svg)
+If a paid order's total changes, retain the amount collected and flag the discrepancy. Keep the payment and allow item editing without financial permission (section 8). A generic PATCH cannot change status, number, payment, or system timestamps. Record change history and require a reason when editing COMPLETED orders. Never delete orders.
 
-| Estado atual | Destinos permitidos |
+**FR-ORD-03** — The Kanban columns are Received, Preparing, Ready, Out for delivery, and Completed. Provide a separate filter for canceled orders. Support dragging and accessible buttons. Validate transitions on the server.
+
+![Order states and reopening](assets/order-status.svg)
+
+| Current state | Allowed destinations |
 |---|---|
 | RECEIVED | PREPARING, CANCELLED |
 | PREPARING | READY, CANCELLED |
 | READY | OUT_FOR_DELIVERY (DELIVERY), COMPLETED (PICKUP/DINE_IN), CANCELLED |
 | OUT_FOR_DELIVERY | COMPLETED, CANCELLED |
-| COMPLETED | RECEIVED (reabertura explícita, somente Admin/Owner, com motivo) |
-| CANCELLED | Nenhum |
+| COMPLETED | RECEIVED (explicit reopening by Admin or Owner only, with a reason) |
+| CANCELLED | None |
 
-Reabertura proposta retorna para RECEIVED, mantém itens/pagamento e limpa `completedAt` atual; histórico preserva conclusão anterior e nova conclusão tem nova data. Reabertura não é cancelamento nem estorno. Cancelar exige permissão e motivo; pago cancelado fica sinalizado para revisão financeira. Sem retrocesso comum entre estados. Se modalidade mudar de DELIVERY para PICKUP durante OUT_FOR_DELIVERY, operação explícita auditada deve retornar ao estado READY (proposta; não deixar combinação inválida). Conclusão pode ocorrer sem pagamento.
+The proposed reopening action returns the order to RECEIVED, preserves items and payment, and clears the current `completedAt`. History retains the previous completion. The next completion gets a new timestamp. Reopening neither cancels nor refunds the order. Cancellation requires permission and a reason. Flag paid cancellations for financial review. Ordinary backward transitions are prohibited. If fulfillment changes from DELIVERY to PICKUP during OUT_FOR_DELIVERY, a proposed explicit audited operation must return the order to READY to avoid an invalid combination. Completion is allowed before payment.
 
-FR-ORD-04: filtros por data local de pedido (`orderedAt`), registro (`createdAt`), agendamento, conclusão, estado, modalidade e busca. Polling inicialmente; optimistic locking via `version`, número único por instância, idempotência e histórico de mutações críticas.
+**FR-ORD-04** — Support filtering by local order date (`orderedAt`), entry date (`createdAt`), scheduled date, completion, status, fulfillment type, and search. Start with polling. Use optimistic locking via `version`, unique numbering per instance, idempotency, and history for critical mutations.
 
-## 7. Clientes (MVP)
+## 7. Customers (MVP)
 
-Cadastro e busca de clientes com nome e telefone normalizado (E.164 quando possível), e-mail opcional, histórico e observações. Pedido pode existir sem cadastro persistente; snapshot de nome/telefone/endereço preserva histórico. Não exigir conta do visitante. Evitar duplicatas por telefone e permitir correções com auditoria. Exclusão/anonimização de dados pessoais exige fluxo de retenção específico, a definir conforme obrigações aplicáveis.
+Register and search customers by name and normalized phone number (E.164 when possible). Support optional email, history, and notes. Orders may exist without a permanent customer record. Preserve historical snapshots of name, phone, and address. Visitors need no account. Avoid phone duplicates and audit corrections. Deleting or anonymizing personal data requires a dedicated retention workflow to be defined under applicable obligations.
 
-## 8. Pagamentos e finanças — operação inicial
+## 8. Payments and finance — initial operations
 
-Registro manual no próprio pedido, sem entidade Payment, múltiplos meios, processamento de cartão ou pagamentos parciais. Campos principais: `paymentMethod` (CASH, BANK_TRANSFER, CREDIT_CARD, DEBIT_CARD, OTHER; nulo até informado) e `paymentStatus` (PENDING, OVERDUE, PAID). Auxiliares: `paymentDueAt` e `paidAt`; proposta adicional `paidAmount` para preservar dinheiro efetivamente recebido quando o total do pedido muda. Prazo nulo não gera atraso; política de prazo padrão ainda a definir. Status calculado no backend, não editável diretamente; PAID quando recebimento cobre o total (excesso exige revisão), OVERDUE quando não integral e prazo passou, PENDING caso contrário. Total zero pode ser PAID sem recebimento. Métodos aceitos configuráveis. Não guardar dados de cartão.
+Record payment manually on the order. Exclude a separate Payment entity, multiple methods per order, card processing, and partial payments. The main fields are `paymentMethod` (CASH, BANK_TRANSFER, CREDIT_CARD, DEBIT_CARD, OTHER, or null until specified) and `paymentStatus` (PENDING, OVERDUE, PAID). Supporting fields are `paymentDueAt` and `paidAt`. The proposed `paidAmount` preserves actual collections when totals change.
 
-Confirmação de pagamento registra método, valor integral atual e data efetiva; operação idempotente e auditada. Após alteração de pedido pago, manter paidAmount/paidAt e sinalizar `paymentReviewRequired` quando valor recebido difere do total, ou quando cancelado com recebimento. Isso não implementa pagamentos parciais: é uma exceção operacional a resolver manualmente; não sobrescrever o recebimento anterior com uma segunda confirmação. Owner/Admin registram correção/reconciliação manual com motivo e valor efetivamente retido, após verificar pagamento adicional/devolução fora do sistema. Não há estorno automático, livro-caixa de transações nem relatórios de estornos detalhados no MVP. Reconciliação auditada pode alterar o snapshot financeiro; histórico preserva valores anteriores. Esta política é proposta para validação.
+A null deadline never causes overdue status. The default deadline policy is open. The backend calculates status and prevents direct editing. Use PAID when collections cover the total, with review for excess amounts. Use OVERDUE for an outstanding balance past its deadline and PENDING otherwise. Zero-total orders may be PAID without a receipt. Configure accepted methods. Never store card data.
 
-![Relatório financeiro](assets/finance.svg)
+Payment confirmation records the method, current full amount, and effective date. Audit it and make it idempotent. After editing a paid order, preserve paidAmount and paidAt. Set `paymentReviewRequired` when collections differ from the total or when an order with collections is canceled. Handle this as a manual exception. Partial payments remain unsupported. Never overwrite a previous receipt with a second confirmation.
 
-Relatório simples: vendas finalizadas por completedAt, recebimentos registrados por paidAt e paidAmount, pedidos por orderedAt, saldo pendente e atrasado atuais de pedidos não cancelados, ticket médio e distribuição por método. Divergências e cancelados pagos em revisão separada. Valores históricos refletem correções ao snapshot atual; não oferecer saldo histórico na data de corte nem livro-caixa líquido sem modelar eventos financeiros completos. Reabertura retira pedido de vendas finalizadas até nova conclusão; histórico mantém eventos anteriores. Não confundir vendas e dinheiro recebido. Exportação, despesas e lucro são evolução.
+After verifying extra payment or reimbursement outside the system, Owner or Admin records a manual correction or reconciliation with a reason and the amount actually retained. The MVP excludes automatic refunds, a transaction ledger, and detailed refund reporting. Audited reconciliation can change the financial snapshot while preserving earlier values in history. This policy awaits validation.
 
-## 9. Auditoria e administração (MVP)
+![Financial report](assets/finance.svg)
 
-Registrar ações críticas desde a operação inicial: produtos, disponibilidade, horários, pedidos, pagamentos e correções; papéis/permissões/flags quando entregues. Guardar ator, ação, objeto, horário, contexto mínimo e motivo se necessário. Não guardar senhas, tokens ou conversas em logs de auditoria. Consulta administrativa com `audit.read` quando controle de acesso for entregue. O operador da plataforma usa ferramentas de infraestrutura separadas, não conta Owner global.
+Basic reports show completed sales by completedAt, collections by paidAt and paidAmount, orders by orderedAt, current outstanding and overdue balances on noncanceled orders, average order value, and payment method distribution. Review discrepancies and paid cancellations separately. Historical figures reflect corrections to the current snapshot. Historical balances at a cutoff date and a net cash ledger require a complete financial event model. Reopening removes an order from completed sales until completion recurs. History preserves earlier events. Keep sales and cash collected distinct. Exports, expenses, and profit come later.
 
-## 10. Evolução e integrações adiadas
+## 9. Auditing and administration (MVP)
 
-Pedido direto do site: validação integral no backend, idempotência, proteção contra spam, pedido inicialmente PENDING_CONFIRMATION, confirmação humana; nenhum pagamento online na primeira evolução. API de status público não expõe pedidos por IDs enumeráveis; eventual token de consulta será projetado separadamente.
+Audit critical actions from the start, including products, availability, hours, orders, payments, and corrections. Add roles, permissions, and flags when delivered. Record actor, action, object, time, minimal context, and reason when required. Keep passwords, tokens, and conversations out of audit logs. Once access control ships, require `audit.read` for administrative queries. Platform operators use separate infrastructure tools without a global Owner account.
 
-WhatsApp + IA: não implementar Meta API, webhooks, filas, conversas, modelos de IA, credenciais, flags ou automação no MVP. Preservar a origem WHATSAPP para pedidos manuais e interfaces de casos de uso internas para futura integração. Futura IA deverá consultar menu/horário, criar rascunho e solicitar aprovação, sem decidir valores ou disponibilidade por conta própria. Avaliar políticas Meta, elegibilidade, consentimento, custos, deduplicação e transferência para humano em especificação posterior. Não se garante integração sem mudanças: prevê-se adicionar adaptadores, entidades e endpoints, mantendo as regras centrais.
+## 10. Later work and deferred integrations
+
+Direct website orders will require full backend validation, idempotency, spam protection, an initial PENDING_CONFIRMATION state, and human confirmation. The first extension excludes online payment. A public status API must never expose orders through enumerable IDs. Design any lookup token separately.
+
+Defer the WhatsApp and AI integration, including the Meta API, webhooks, queues, conversations, AI models, credentials, flags, and automation. Preserve WHATSAPP as a manual order source and internal use case interfaces for future integration. Future AI should query the menu and hours, create a draft, and request approval. It must never decide prices or availability independently. A later specification should address Meta policies, eligibility, consent, costs, deduplication, and human handoff. Integration will likely require new adapters, entities, and endpoints while preserving core rules.
 
 [Product](Product.md) · [Models](Models.md) · [API](API.md) · [Architecture](Architecture.md)

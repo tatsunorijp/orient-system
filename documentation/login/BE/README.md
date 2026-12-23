@@ -1,37 +1,37 @@
-# Orient System — Login e usuários
+# Orient System — Login and users
 
-**Versão:** 0.3 · 23/12/2026 · Especificação revisada para implementação do backend. Nenhum código implementado.
+**Version 0.3** · December 23, 2026 · Revised specification for backend implementation. No code has been implemented.
 
-## Objetivo
+## Objective
 
-Entregar primeiro a autenticação do Manager, sessões persistentes, identidade do usuário e edição básica de dados. Preparar o sistema para gestão completa de usuários, autorização granular e feature flags em incrementos posteriores.
+Deliver Manager authentication, persistent sessions, user identity, and basic profile editing first. Prepare for full user management, granular authorization, and feature flags in later increments.
 
-## Documentos
+## Documents
 
-| Arquivo | Conteúdo |
+| File | Contents |
 |---|---|
-| [01-Requirements.md](01-Requirements.md) | Requisitos, fluxos e escopo |
-| [02-User-Model.md](02-User-Model.md) | Modelo de usuário, credenciais, sessões e Owner inicial |
-| [03-API.md](03-API.md) | Contratos HTTP e erros |
-| [04-Architecture.md](04-Architecture.md) | Stack, estrutura, segurança e implementação incremental |
-| [05-Acceptance-Criteria.md](05-Acceptance-Criteria.md) | Critérios de aceite e decisões pendentes |
+| [01-Requirements.md](01-Requirements.md) | Requirements, workflows, and scope |
+| [02-User-Model.md](02-User-Model.md) | User model, credentials, sessions, and initial Owner |
+| [03-API.md](03-API.md) | HTTP contracts and errors |
+| [04-Architecture.md](04-Architecture.md) | Stack, structure, security, and incremental implementation |
+| [05-Acceptance-Criteria.md](05-Acceptance-Criteria.md) | Acceptance criteria and open decisions |
 
-## Fonte e precedência
+## Sources and precedence
 
-Revisado contra os cinco arquivos gerais v0.4 enviados em 23/12/2026: [Product](../all/Product.md), [Functionalities](../all/Functionalities.md), [Models](../all/Models.md), [API](../all/API.md) e [Architecture](../all/Architecture.md), os seis documentos anteriores de login e as anotações `edit:` e decisões adicionais do responsável.
+This revision draws on the five general v0.4 documents supplied on December 23, 2026 ([Product](../../all/Product.md), [Functionalities](../../all/Functionalities.md), [Models](../../all/Models.md), [API](../../all/API.md), and [Architecture](../../all/Architecture.md)), the six earlier login documents, the `edit:` annotations, and additional decisions by the project lead.
 
-Para esta funcionalidade, as decisões explícitas mais recentes prevalecem sobre as propostas anteriores. Os documentos gerais permanecem intactos. Em particular, o login passa a ser a primeira funcionalidade do BE, e `UserRole` passa a usar valores minúsculos (`owner`, `admin`, `user`), em vez dos valores maiúsculos do Models.md v0.4. As referências gerais a uma fase posterior de login e aos enums antigos deverão ser sincronizadas futuramente.
+For this feature, the latest explicit decisions take precedence over earlier proposals. The general documents retain their original proposals. Login is now the first backend feature, and `UserRole` uses lowercase values (`owner`, `admin`, `user`), superseding the uppercase values in Models.md v0.4. References to a later login phase and the old enums in the general documents will need to be updated.
 
-- **Definido:** decisão expressa ou requisito recuperado dos documentos gerais e não substituído.
-- **Proposto:** detalhe novo para revisão; não confundir com decisão do responsável.
-- **Pendente:** ponto que requer confirmação ou validação técnica.
+- **Confirmed** means an explicit decision or a requirement from the general documents that still applies.
+- **Proposed** marks a new detail awaiting review by the project lead.
+- **Pending** marks an issue that needs confirmation or technical validation.
 
-## Escopo e limites
+## Scope and limits
 
-Backend primeiro; sem implementar o Manager, cadastro público, painel completo de usuários, grants, flags, MFA ou e-mail automático. A edição administrativa de nome, papel e estado da conta, os scripts de criação/recuperação, o bloqueio após 10 falhas e a revogação de sessões entram nesta entrega. Owner e Admin têm permissões idênticas; futuramente, apenas Owner poderá ativar/desativar funcionalidades. Essas decisões substituem as restrições de papéis da documentação geral v0.4. IDs, vínculos técnicos, timestamps e controles de segurança são gerados pelo servidor e não são campos editáveis de perfil. E-mail é imutável.
+Start with the backend. This increment excludes Manager implementation, public registration, a full user dashboard, grants, flags, MFA, and automated email. It includes administrative editing of names, roles, and account status, creation and recovery scripts, lockout after 10 failures, and session revocation. Owner and Admin have identical permissions. In the future, only the Owner will be able to enable or disable features. These decisions supersede the role restrictions in the general v0.4 documentation. The server generates IDs, technical links, timestamps, and security controls. These fields are read-only. Email is immutable.
 
-A recuperação manual, inclusive para desbloqueio do último Owner, será uma operação protegida, não uma rota pública. Nenhuma senha real deve constar nesta documentação. Os dados pessoais do Owner inicial são para provisionamento local/privado; não publicar o arquivo de seed com esses dados em repositório público.
+Manual recovery, including unlocking the last Owner, must be a protected operation with no public route. Never include real passwords in this documentation. The initial Owner's personal data is for local or private provisioning only. Do not publish the seed file containing those details in a public repository.
 
-## Revisão 0.3
+## Revision 0.3
 
-Senha mínima de seis caracteres (interpretação de “6 dígitos”, sem exigir composição numérica); bloqueio persistente após dez senhas incorretas consecutivas por conta, sem desbloqueio por tempo. As decisões de implementação sobre contador, motivo de bloqueio, proteção do último Owner e comandos CLI estão explicitadas nos arquivos 01–05. Nenhum código ou teste foi executado.
+The minimum password length is six characters. The phrase “six digits” refers to length and does not require a numeric password. Ten consecutive incorrect passwords trigger a persistent account lock with no timed unlock. Files 01–05 explain the counter, lock reason, last Owner protection, and CLI commands. No code or tests were run for this revision.

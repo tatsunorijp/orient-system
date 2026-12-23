@@ -1,47 +1,47 @@
 # Restaurant Management System — Architecture
 
-**Versão:** 0.4 · Arquitetura proposta · [Product](Product.md) · [Models](Models.md) · [API](API.md)
+**Version 0.4** · Proposed architecture · [Product](Product.md) · [Models](Models.md) · [API](API.md)
 
-## 1. Decisões fundamentais
+## 1. Core decisions
 
-Single-tenant, uma instância por cliente, uma base de código de gestão compartilhada e um repositório de site por cliente (dois no piloto), domínio próprio, recursos Cloudflare dedicados. Backend como monólito modular (não microserviços). REST versionado. Banco relacional por instância. Sites com design e código próprios; gestão comum sem forks. Sem dependências WhatsApp API/IA, ProductVariant ou entidade Payment no MVP. Entrega incremental, com acesso completo em etapa posterior e proteção obrigatória de qualquer ambiente remoto administrativo. Integrações futuras devem reutilizar casos de uso, não acessar tabelas diretamente.
+Use a single-tenant architecture with one instance per customer, a common management codebase, and a website repository per customer. The pilot uses two repositories. Each instance has its own domain, dedicated Cloudflare resources, and relational database. Build the backend as a modular monolith with versioned REST. Each website has its own design and code. Avoid customer forks of the management system. The MVP excludes WhatsApp API and AI dependencies, ProductVariant, and a Payment entity. Deliver incrementally, with full access management in a later phase. Protect all remote administrative environments. Future integrations must reuse use cases and avoid direct table access.
 
-![Arquitetura Cloudflare de uma instância](assets/cloudflare.svg)
+![Cloudflare architecture for one instance](assets/cloudflare.svg)
 
-## 2. Stack proposta
+## 2. Proposed stack
 
-| Área | Ferramenta | Motivo |
+| Area | Tool | Rationale |
 |---|---|---|
-| Linguagem | TypeScript (strict) | Tipos, async/await, ecossistema Workers, mesma linguagem para web/backend |
-| Site público | Independente por cliente | Integração visual e escolha de stack adiadas |
-| Manager | React + Vite | SPA responsiva e componentes reutilizáveis |
-| UI Manager | Tailwind CSS + shadcn/ui | Componentes acessíveis e personalização |
-| Navegação | React Router | Rotas administrativas protegidas no cliente |
-| Estado remoto | TanStack Query | Cache, invalidação, polling e estados de erro |
-| Backend | Hono sobre Workers | Runtime Web Standards, rotas e middleware |
-| Validação/contratos | Zod + OpenAPI 3.1 (Hono Zod OpenAPI ou equivalente) | Validação em runtime e contrato versionado |
-| Persistência | Drizzle ORM + Drizzle Kit | Schema tipado, geração de migrations SQL D1 |
-| Banco | Cloudflare D1 | SQLite relacional, binding independente |
-| Mídia | Cloudflare R2 | Bucket independente por instância |
-| Build/dependências | pnpm + Workspaces no repo de gestão | Lockfile, projetos internos, ferramentas compartilhadas |
-| Deploy | Wrangler + Cloudflare API + GitHub Actions | Provisionamento e CI/CD reproduzíveis |
-| Testes | Vitest, ambiente de teste Workers e Playwright | Unitários, integração realista e E2E |
-| Qualidade | ESLint, Prettier, tsc | Consistência, análise estática |
-| Autenticação | Better Auth (fase posterior) | E-mail/senha, sessão revogável, compatibilidade D1 a testar |
+| Language | TypeScript (strict) | Types, async/await, Workers ecosystem, and one language across web and backend |
+| Public website | Independent per customer | Visual integration and stack selection deferred |
+| Manager | React + Vite | Responsive SPA and reusable components |
+| Manager UI | Tailwind CSS + shadcn/ui | Accessible components and customization |
+| Navigation | React Router | Protected client-side administrative routes |
+| Remote state | TanStack Query | Caching, invalidation, polling, and error states |
+| Backend | Hono on Workers | Web standards runtime, routes, and middleware |
+| Validation and contracts | Zod + OpenAPI 3.1 (Hono Zod OpenAPI or equivalent) | Runtime validation and versioned contract |
+| Persistence | Drizzle ORM + Drizzle Kit | Typed schema and D1 SQL migration generation |
+| Database | Cloudflare D1 | Relational SQLite with an independent binding |
+| Media | Cloudflare R2 | Separate bucket per instance |
+| Build and dependencies | pnpm + Workspaces in the management repository | Lockfile, internal projects, and shared tooling |
+| Deployment | Wrangler + Cloudflare API + GitHub Actions | Reproducible provisioning and CI/CD |
+| Tests | Vitest, Workers test environment, and Playwright | Unit, realistic integration, and E2E tests |
+| Quality | ESLint, Prettier, tsc | Consistency and static analysis |
+| Authentication | Better Auth (later phase) | Email and password login, revocable sessions, D1 compatibility pending testing |
 
-Python é alternativa viável, mas não precisamos dele para consumir IA por API no futuro. TypeScript é a escolha proposta, ainda não versão de dependência congelada. Validar compatibilidade de bibliotecas com Workers (não presumir Node completo). Não instalar frameworks/serviços de IA ou Meta nesta fase.
+Python is a viable alternative. Future AI API calls do not require it. TypeScript is the proposed choice. Dependency versions remain open. Validate library compatibility with Workers without assuming full Node support. Do not install AI or Meta frameworks or services in this phase.
 
-## 3. Dois repositórios e fronteiras
+## 3. Two repositories and their boundaries
 
-![Organização dos dois repositórios](assets/repositories.svg)
+![Organization of the two repositories](assets/repositories.svg)
 
-### 3.1. Site público — `OrientFoodSPA` (existente)
+### 3.1. Public website — `OrientFoodSPA` (existing)
 
-O design, identidade, logo, capa, layout, textos, redes sociais e SEO de cada cliente serão desenvolvidos sob medida no repositório do seu site. Sem template visual obrigatório, editor de páginas, design tokens configuráveis por backend ou WebsiteSettings. Não alterar o site existente nesta etapa. Para outros clientes, criar sites independentes; a decisão de stack e organização interna fica a cargo de cada projeto. Os dois repositórios do piloto são o site atual e a gestão compartilhada; não há obrigação de manter exatamente dois repositórios globalmente quando surgirem outros clientes.
+Customize each customer's design, branding, logo, cover image, layout, copy, social links, and SEO in their website repository. Exclude mandatory visual templates, page editors, backend-configurable design tokens, and WebsiteSettings. Leave the existing website unchanged in this phase. Build independent websites for other customers. Each project chooses its stack and internal structure. The pilot uses the existing website and the common management repository. Additional customers can increase the total repository count.
 
-O site consome apenas endpoints públicos documentados, com base URL da API configurada por deploy. Produtos, preços, disponibilidade e horários são dados dinâmicos possíveis. Não acessar schema diretamente, não incluir secrets de admin ou consultar endpoints privados. OpenAPI versionado e testes de consumidor quando a integração ocorrer. O link WhatsApp existente permanece sem integração Meta.
+The website consumes only documented public endpoints, using an API base URL configured per deployment. Products, prices, availability, and hours can be dynamic. Never access the schema directly, include administrative secrets, or call private endpoints. Use versioned OpenAPI and consumer tests at integration time. The existing WhatsApp link remains independent of Meta integration.
 
-### 3.2. Gestão, backend e database — `restaurant-management-system` (proposto)
+### 3.2. Management, backend, and database — `restaurant-management-system` (proposed)
 
 ```text
 restaurant-management-system/
@@ -56,82 +56,82 @@ restaurant-management-system/
 │           │   ├── hours/
 │           │   ├── customers/
 │           │   ├── orders/
-│           │   ├── payments/      # casos de uso no Order, sem tabela própria
+│           │   ├── payments/      # Order use cases without a separate table
 │           │   ├── reporting/
 │           │   └── audit/
 │           └── shared/      # errors, middleware, clock, ids
 ├── packages/
-│   ├── contracts/           # schemas Zod, DTOs, enums, OpenAPI
+│   ├── contracts/           # Zod schemas, DTOs, enums, OpenAPI
 │   ├── database/            # Drizzle schema, migrations, adapters
-│   └── config/              # tooling comum
+│   └── config/              # Shared tooling
 ├── infrastructure/
-│   ├── cloudflare/          # templates Wrangler
+│   ├── cloudflare/          # Wrangler templates
 │   ├── scripts/             # provision, migrate, deploy, backup
-│   └── instances/           # manifestos privados não sensíveis
-├── docs/                    # estes cinco arquivos + assets/
+│   └── instances/           # Private manifests without sensitive data
+├── docs/                    # These five files and assets/
 ├── tests/                   # contract/integration/E2E
 ├── pnpm-workspace.yaml
 └── .github/workflows/
 ```
 
-Manager e API compartilham contracts (não entidades de persistência ou segredos). Publicar OpenAPI JSON versionado como artefato de release, usar versão pinada no site. Mudança de contrato: API compatível primeiro, site depois; testes de consumidor nos dois repositórios. Se necessário, publicar pacote de contratos privado depois, não criar repositório adicional de contratos agora. Não guardar dump de produção no Git.
+The Manager and API share contracts. Keep persistence entities and secrets separate. Publish versioned OpenAPI JSON as a release artifact and pin a version on the website. For contract changes, release a compatible API first and update the website afterward. Run consumer tests in both repositories. A private contracts package can follow if needed. Avoid an extra contracts repository for now. Keep production dumps out of Git.
 
-## 4. Arquitetura interna do backend
+## 4. Internal backend architecture
 
-![Fluxo de camadas](assets/backend-layers.svg)
+![Backend layers](assets/backend-layers.svg)
 
-Organizar por módulo, com separação pragmática de responsabilidades:
+Organize by module and separate responsibilities as follows.
 
-- Presentation/HTTP: Hono, validação Zod, DTOs, middleware, auth, mapeamento de erros.
-- Application: use cases (CreateOrder, UpdateOrder, ReopenOrder, ChangeAvailability, RecordPayment), autorização de ação, coordenação da unidade de trabalho e ports.
-- Domain: regras de pedido, preço, estado, horário, permissões, sem dependência de Hono/Drizzle/Cloudflare.
-- Infrastructure: D1/Drizzle, R2, auth adapter, clock, UUID, log. Implementa interfaces usadas pelos casos de uso.
+- **Presentation/HTTP** handles Hono, Zod validation, DTOs, middleware, authentication, and error mapping.
+- **Application** owns use cases (CreateOrder, UpdateOrder, ReopenOrder, ChangeAvailability, RecordPayment), action authorization, unit-of-work coordination, and ports.
+- **Domain** defines order, pricing, state, hours, and permission rules independently of Hono, Drizzle, and Cloudflare.
+- **Infrastructure** implements the interfaces used by the application with D1/Drizzle, R2, an authentication adapter, a clock, UUIDs, and logging.
 
-Dependências voltadas para o domínio; composition root injeta implementações através de factories simples. Não criar interfaces/classes para tudo: use abstrações onde isolam I/O ou facilitam testes. Módulos comunicam por casos de uso/ports; evitar acesso direto a tabelas de outro módulo sem contrato. Um backend Worker por cliente; não há servidor Node permanente. Domínio e application são testáveis com fakes e relógio injetado.
+Direct dependencies toward the domain. The composition root injects implementations through simple factories. Introduce interfaces and classes where they isolate I/O or simplify testing. Modules communicate through use cases and ports. Avoid accessing another module's tables without a contract. Run one backend Worker per customer without a permanent Node server. Test domain and application logic with fakes and an injected clock.
 
-### 4.1. Acesso incremental: Better Auth + autorização
+### 4.1. Incremental access with Better Auth and authorization
 
-Desde a fundação, use cases recebem `ActorContext` validado pelo adaptador (actorId opcional, actorType, role/permissões quando disponíveis) e dependem de uma interface `AuthorizationPolicy`. Não receber role ou ator em payload. Regras de domínio, incluindo ações exclusivas em pedidos finalizados, reabertura e cadastro retroativo, ficam centralizadas; controllers não implementam regras duplicadas. Testar políticas com atores fictícios. O módulo completo access, telas de usuários, grants e flags entra posteriormente; não criar todos os fluxos antes do catálogo/pedidos.
+From the start, use cases receive an adapter-validated `ActorContext` (optional actorId, actorType, and role or permissions when available) and depend on an `AuthorizationPolicy` interface. Reject roles and actors in payloads. Centralize domain rules, including privileged actions on completed orders, reopening, and backdating. Avoid duplicate rules in controllers. Test policies with fictional actors. Defer the full access module, user screens, grants, and flags until after the catalog and orders.
 
-Ambiente local pode injetar ator SYSTEM de teste; produção nunca pode ativar esse adaptador. Se piloto privado remoto precisar ser acessível antes do login próprio, proteger manager e API administrativa com Cloudflare Access ou perímetro equivalente, validar identidade no servidor e mapear operador confiável, limitar a equipe autorizada; não alegar granularidade ainda inexistente. Antes de disponibilizar acesso a funcionários fora desse perímetro, entregar autenticação, autorização e testes de segurança.
+The local environment may inject a test SYSTEM actor. Production must never activate this adapter. If a private remote pilot needs access before the product has login, protect the Manager and administrative API with Cloudflare Access or an equivalent perimeter. Validate identity on the server, map a trusted operator, and restrict access to authorized staff. Do not claim unsupported granularity. Complete authentication, authorization, and security tests before granting staff access outside that perimeter.
 
-Better Auth escolhido para e-mail/senha, persistência das sessões e credenciais em D1 por instância. Configurar expiração de 604800 s (7 dias), proposta `disableSessionRefresh: true` para prazo fixo; novo login cria token independente com novo prazo, sem revogar automaticamente outros dispositivos. Logout atual revoga sessão no servidor; desativação/reset revogam todas. Cookie host-only HttpOnly/Secure/SameSite=Lax, CORS estrito, Origin/CSRF; sem token no localStorage; evitar cookie cache que permita sessão revogada. Sem cadastro público, MFA ou integração de e-mail inicialmente. Ativação/recuperação manual com verificação de identidade, credencial temporária ou token de uso único, expiração e auditoria. Validar fluxo de reset e revogação em D1, pois não há transação interativa tradicional. Não implementar hashing/sessões por conta própria.
+Use Better Auth for email and password login with sessions and credentials persisted in each instance's D1 database. Set expiration to 604800 seconds (7 days). The proposed `disableSessionRefresh: true` keeps a fixed deadline. New logins create independent tokens with new deadlines and preserve other devices' sessions. Logout revokes the current server session. Deactivation and reset revoke all sessions. Use host-only HttpOnly/Secure/SameSite=Lax cookies, strict CORS, and Origin/CSRF checks. Keep tokens out of localStorage and avoid cookie caching that permits revoked sessions. Initially exclude public registration, MFA, and email integration. Manual activation and recovery require identity verification, a temporary credential or single-use token, expiration, and auditing. Validate reset and revocation on D1 given its lack of traditional interactive transactions. Delegate hashing and session management to the library.
 
-Pipeline final: autenticação → usuário ativo/role/grants atuais → permissão/feature → regra de domínio → persistência e auditoria. Negar por padrão. Owner exclusivo para flags e grants; Admin não promove/administra pares; editCompleted/reopen/backdate são Admin/Owner e nunca grantable para User. Ver Functionalities.md. MFA posterior. E-mail transacional não é necessariamente pago: Resend Free anuncia 3.000 e-mails/mês, 100/dia, 3 domínios (consulta 22/12/2026); pode ser avaliado depois, não é dependência nem provedor escolhido. Referências ao final.
+Authenticate, load the active user and current role and grants, check permission and feature availability, apply the domain rule, then persist and audit. Deny by default. Only the Owner manages flags and grants. Admin cannot promote or manage peers. Reserve editCompleted, reopen, and backdate for Admin and Owner. Never grant them to User. See Functionalities.md. Defer MFA. Transactional email may have a free tier. The December 22, 2026 review recorded Resend Free limits of 3,000 emails per month, 100 per day, and 3 domains. This is a future option with no provider commitment or dependency. See the references below.
 
-### 4.2. D1, concorrência e consistência
+### 4.2. D1, concurrency, and consistency
 
-D1 não oferece transações interativas `BEGIN/COMMIT` através da binding. `batch()` executa statements em uma transação; um erro faz rollback. **Um UPDATE com zero linhas afetadas não é um erro automaticamente.** Logo não basta agrupar UPDATE condicional e INSERT de histórico: assegurar via SQL/constraints/triggers apropriados que falha de precondição aborta toda a mutação, ou usar statements que condicionem todos os efeitos e verifiquem resultado. Escolher padrão após prova de conceito. Nunca fazer read → check → write sem proteção concorrente.
+The D1 binding lacks interactive `BEGIN/COMMIT` transactions. `batch()` runs statements in a transaction and rolls back on error. **An UPDATE affecting zero rows does not automatically raise an error.** Grouping a conditional UPDATE with a history INSERT alone is insufficient. Use SQL, constraints, or triggers to abort the entire mutation on a failed precondition, or condition every effect and verify the result. Choose a pattern after a proof of concept. Never read, check, and write without concurrency protection.
 
-Operações que exigem garantia atômica: contador de número de pedido, pedido + itens + histórico + idempotência, alteração com expectedVersion, reabertura, pagamento/reconciliação + atualização de versão, auditoria crítica, último Owner, substituição de horários/permissões. Implementar SQL parametrizado, índices e checks; provar concorrência em testes D1. Usar migrations geradas por Drizzle Kit e aplicadas via Wrangler D1 migrations (uma estratégia de execução, sem reaplicar via outra ferramenta).
+Require atomicity for order numbering, order creation with items, history and idempotency, expectedVersion updates, reopening, payments or reconciliation with version updates, critical auditing, last Owner protection, and replacement of hours or permissions. Use parameterized SQL, indexes, and checks. Verify concurrency in D1 tests. Generate migrations with Drizzle Kit and apply them with Wrangler D1 migrations. Use one execution strategy to avoid applying them again with another tool.
 
-Registrar valores versionados desde a criação e em cada alteração do total (`OrderTotalHistory`), além de auditoria de pagamento/reconciliação. Relatório inicial usa snapshots atuais agrupados por datas, não reconstrução histórica de caixa ou saldo na data de corte. Preservar paidAmount mesmo após editar total; mudanças financeiras excepcionais são auditadas. Para estoque futuro, capacidade e operações mais complexas, reavaliar D1, Durable Objects para coordenação ou PostgreSQL externo com Hyperdrive. Não introduzir essa complexidade agora. R2 e D1 não são uma única transação; tratar uploads com compensação e limpeza de órfãos.
+Record versioned amounts at creation and on every total change (`OrderTotalHistory`). Audit payments and reconciliation. Initial reports group current snapshots by date. They cannot reconstruct past cash flows or balances at a cutoff. Preserve paidAmount when totals change and audit exceptional financial changes. For future inventory, capacity, or complex operations, reassess D1, Durable Objects for coordination, or external PostgreSQL with Hyperdrive. Defer that complexity. R2 and D1 lack a shared transaction. Compensate for upload failures and clean up orphans.
 
-## 5. Cloudflare e ambientes
+## 5. Cloudflare and environments
 
-| Recurso | MVP | Escopo |
+| Resource | MVP | Scope |
 |---|---|---|
-| Workers Static Assets — storefront | Existente / integração posterior | Um Worker por instância |
-| Workers Static Assets — manager | Sim | Um Worker por instância |
-| Workers — API | Sim | Um Worker por instância |
-| D1 | Sim | Banco dedicado |
-| R2 | Sim | Bucket dedicado |
-| DNS/Custom Domains/HTTPS | Sim | Zona/domínios próprios |
-| Secrets | Sim | Por Worker/instância, nunca frontend |
-| Observability | Sim | Logs estruturados e métricas por instância |
-| Rate limiting/WAF | Sim, conforme plano | Proteger APIs, login e uploads |
-| Cron | Se necessário | Limpeza/rotinas programadas |
-| Queues / Durable Objects | Futuro | Jobs e tempo real após necessidade comprovada |
+| Workers Static Assets — storefront | Existing, integration deferred | One Worker per instance |
+| Workers Static Assets — manager | Yes | One Worker per instance |
+| Workers — API | Yes | One Worker per instance |
+| D1 | Yes | Dedicated database |
+| R2 | Yes | Dedicated bucket |
+| DNS/Custom Domains/HTTPS | Yes | Dedicated zone and domains |
+| Secrets | Yes | Per Worker and instance, never in the frontend |
+| Observability | Yes | Structured logs and metrics per instance |
+| Rate limiting/WAF | Yes, subject to plan | Protect APIs, login, and uploads |
+| Cron | As needed | Cleanup and scheduled tasks |
+| Queues / Durable Objects | Future | Background jobs and real-time features once justified |
 
-Exemplo ilustrativo: `orientfood.com.py`, `admin.orientfood.com.py`, `api.orientfood.com.py`. Cloudflare Custom Domains requer zona acessível à conta apropriada; confirmar DNS/transferência/registrador antes de provisionar. Autenticação e cookies entre subdomínios conforme API.md. Todos os bindings D1/R2 apontam para recursos daquela instância e ambiente. Desativar workers.dev públicos se não necessários. Impedir credenciais de administração Cloudflare dentro do backend de runtime.
+Example domains include `orientfood.com.py`, `admin.orientfood.com.py`, and `api.orientfood.com.py`. Cloudflare Custom Domains requires a zone accessible to the appropriate account. Confirm DNS, transfers, and registrar details before provisioning. Follow API.md for authentication and cookies across subdomains. All D1/R2 bindings must point to resources for that instance and environment. Disable unnecessary public workers.dev endpoints. Keep Cloudflare administrative credentials out of the backend runtime.
 
-Ambientes: local (Wrangler/isolados, sem banco produção), staging (recursos separados), production (por cliente). Criar duas instâncias fictícias já na fundação. CI usa credenciais de menor privilégio; nunca confiar apenas em prefixo de nome, verificar account ID, database ID, bucket e domínio esperados antes de alterações. Conta Cloudflare centralizada inicialmente é proposta; limites/faturamento/risco administrativo compartilhados exigem monitoramento. Domínio do cliente preferencialmente de propriedade do cliente. Custos dependem de planos, recursos e consumo; não fixados neste documento.
+Isolate local Wrangler environments from production databases. Give staging separate resources and each customer a dedicated production environment. Create two fictional instances from the start. CI uses least-privilege credentials. Verify the expected account ID, database ID, bucket, and domain before changes. Name prefixes alone are insufficient. The initial centralized Cloudflare account proposal requires monitoring shared limits, billing, and administrative risk. Customers should preferably own their domains. Costs depend on plans, resources, and usage and are outside this document.
 
-## 6. Provisionamento e configuração
+## 6. Provisioning and configuration
 
-![Provisionamento de instâncias](assets/provisioning.svg)
+![Instance provisioning](assets/provisioning.svg)
 
-Manifesto não sensível no repositório privado de gestão, fonte de verdade de infraestrutura (não catálogo ou pedidos):
+A manifest without sensitive data in the private management repository defines infrastructure. Catalog and order data stay outside the manifest.
 
 ```json
 {
@@ -154,9 +154,9 @@ Manifesto não sensível no repositório privado de gestão, fonte de verdade de
 }
 ```
 
-Identificadores reais dos recursos gerados e validados por automação; manter mapeamento protegido. `instanceId` é operacional, não campo nas tabelas de negócio. O repo de gestão coordena provisionamento e aciona pipeline do site com manifesto mínimo/artefato, usando autorização específica; evitar credencial ampla cross-repo. Manifestos e arquivos gerados não contêm tokens. Configurações do restaurante e, quando implementadas, flags ficam em D1; não são sobrescritas em deploy. Secrets por instância ficam em Cloudflare e CI secrets conforme uso.
+Automation generates and validates actual resource identifiers. Protect the mapping. Keep `instanceId` operational and out of business tables. The management repository coordinates provisioning and triggers the website pipeline with a minimal manifest or artifact using narrowly scoped authorization. Avoid broad cross-repository credentials. Keep tokens out of manifests and generated files. Restaurant settings and future flags reside in D1. Deployments preserve them. Store per-instance secrets in Cloudflare and CI secret stores as appropriate.
 
-Scripts próprios planejados (não comandos existentes):
+The following custom scripts are planned and have yet to be implemented.
 
 ```bash
 pnpm instance:create --client orient-food --env staging
@@ -166,64 +166,64 @@ pnpm instance:status --client orient-food --env staging
 pnpm instance:backup --client orient-food --env staging
 ```
 
-Fluxo: validar manifesto e domínio → criar/reutilizar recursos idempotentemente → registrar bindings → aplicar migrations → seed padrão somente se ausente → configurar secrets e perímetro privado; provisionar Owner quando fase de acesso entregue → deploy API/manager e site → smoke tests → registrar versão/estado. Domínio/credenciais podem exigir intervenção humana. Evitar recriar recursos existentes. Modo dry-run e aprovação para produção. Terraform ou outro IaC declarativo pode ser avaliado depois; inicialmente Wrangler + scripts TS + Cloudflare API.
+Validate the manifest and domain, create or reuse resources idempotently, register bindings, apply migrations, seed missing defaults only, and configure secrets and the private perimeter. Provision the Owner once the access phase ships. Deploy the API, Manager, and website, run smoke tests, and record the version and state. Domains and credentials may require human intervention. Reuse existing resources. Support dry runs and production approval. Start with Wrangler, TypeScript scripts, and the Cloudflare API. Evaluate Terraform or other declarative infrastructure tools later.
 
-## 7. CI/CD, versões e recuperação
+## 7. CI/CD, versions, and recovery
 
-![Fluxo de releases](assets/releases.svg)
+![Release workflow](assets/releases.svg)
 
-Pull request: lint, typecheck, unit, integração, build, contrato; branch protegida; artefatos imutáveis por release. Deploy staging, smoke/E2E, piloto Orient Food, rollout gradual por instância. Cada repo tem versão independente; manifesto registra par compatível. Usar mudanças aditivas e migrations expand/contract; aplicar por banco com registro de versão. Não executar migrations em runtime de requisição. Verificar capacidade/custo antes de rollout; erros de um cliente não devem interromper outros inadvertidamente. Pause rollout em falhas.
+Run linting, type checks, unit and integration tests, builds, and contract checks on pull requests. Protect the branch and produce immutable release artifacts. Deploy to staging, run smoke and E2E tests, pilot at Orient Food, then roll out gradually per instance. Version repositories independently and record a compatible pair in the manifest. Use additive changes and expand/contract migrations. Apply migrations per database with version tracking, never during requests. Check capacity and cost before rollout. Isolate customer failures to avoid unintended disruption to others. Pause rollout on failures.
 
-Rollback do Worker não reverte schema ou dados. Preferir correção forward em migrations destrutivas, backup antes de mudanças críticas e procedimento testado de restauração. D1 Time Travel conforme limites do plano; exportações periódicas para armazenamento de backup segregado, backup de R2 e manifestos, criptografia e controle de acesso. Definir RPO/RTO/retenção com cliente; não prometer disponibilidade ou retenção sem contrato. Testar restauração em ambiente isolado. Offboarding: exportar dados/arquivos conforme contrato, transferir domínio e revogar credenciais; exclusão com confirmação e retenção aplicável.
+Rolling back a Worker leaves schemas and data unchanged. Prefer forward fixes for destructive migrations, back up before critical changes, and test restoration. Use D1 Time Travel within plan limits, periodic exports to segregated backup storage, R2 and manifest backups, encryption, and access controls. Agree on RPO, RTO, and retention with each customer. Avoid availability or retention promises without a contract. Test restores in isolation. During offboarding, export data and files under the contract, transfer the domain, and revoke credentials. Confirm deletion and apply retention requirements.
 
-## 8. Segurança e observabilidade
+## 8. Security and observability
 
-- TLS, CORS estrito, CSRF, cookies seguros, rate limiting, validação Zod e SQL parametrizado. Password hashing/sessão delegados a solução confiável, MFA adiada. Limitar tentativas, sessões e uploads. Rejeitar campos extras.
-- Acesso granular no servidor, menor privilégio, proteger último Owner e alvos administrativos. Não expor lista de funcionários, clientes ou pagamentos na API pública. Segredos e tokens em secrets; não em manifestos, banco de catálogo ou logs.
-- R2 privado por padrão e mídia pública servida via API apenas quando publicada. Cache curto e invalidação/versionamento de imagens. Sem segredos em build SPA. CSP e proteção de conteúdo/URLs. Isolamento runtime e teste com duas instâncias.
-- Logs estruturados (requestId, instanceId operacional, rota, status, duração, erro redigido), métricas de latência/erro/volume e custos; alertas para falha de deploy, DB, backups e disponibilidade. Auditoria de negócio separada de logs técnicos. Privacidade e política de retenção a definir antes de produção.
+- Require TLS, strict CORS, CSRF protection, secure cookies, rate limiting, Zod validation, and parameterized SQL. Delegate password hashing and sessions to a trusted solution. Defer MFA. Limit attempts, sessions, and uploads. Reject extra fields.
+- Enforce granular server-side access and least privilege. Protect the last Owner and administrative targets. Exclude employee lists, customer data, and payments from the public API. Keep secrets and tokens in secret stores and out of manifests, catalog databases, and logs.
+- Keep R2 private by default. Serve public media through the API only after publication. Use short caches and image invalidation or versioning. Keep secrets out of SPA builds. Apply CSP and protect content and URLs. Test runtime isolation with two instances.
+- Structure logs with requestId, operational instanceId, route, status, duration, and redacted errors. Track latency, errors, volume, and costs. Alert on deployment, database, backup, and availability failures. Separate business audits from technical logs. Define privacy and retention policies before production.
 
-## 9. Estratégia de testes e critérios de aceite
+## 9. Test strategy and acceptance criteria
 
-| Tipo | Casos essenciais |
+| Type | Essential cases |
 |---|---|
-| Unitário | Totais, snapshot, state machine, pagamento/reconciliação, regras de edição/reabertura/retroativo, RBAC e flags quando entregues, horários e virada de dia |
-| Integração (Workers/D1/R2) | Migrations, FKs, atomicidade, conflitos versionados, duplicações, upload e limpeza, último Owner concorrente (fase de acesso) |
-| Contrato | Zod/OpenAPI, DTO público sem campos privados, códigos de erro, compatibilidade site/manager |
-| Segurança | Matriz role × permissão × flag × alvo; IDOR, CSRF, CORS, escalada de privilégio, mass assignment |
-| E2E | CRUD, pedidos ativos, edição após preparo, pagamento, divergência, reabertura e retroativo; fase de acesso: Owner habilita flag e User tenta ação proibida; site: quando integrado |
-| Deploy/recuperação | Duas instâncias, bindings corretos, smoke, migrations, rollback e restore |
+| Unit | Totals, snapshots, state machine, payment and reconciliation, editing, reopening, backdating, RBAC and flags when delivered, hours, and overnight boundaries |
+| Integration (Workers/D1/R2) | Migrations, foreign keys, atomicity, version conflicts, duplicates, uploads, cleanup, and concurrent last Owner protection in the access phase |
+| Contract | Zod/OpenAPI, public DTOs without private fields, error codes, and website and Manager compatibility |
+| Security | Role × permission × flag × target matrix, IDOR, CSRF, CORS, privilege escalation, and mass assignment |
+| E2E | CRUD, active orders, editing after preparation, payment, discrepancies, reopening, and backdating. During the access phase, Owner enables a flag and User attempts a prohibited action. Test the website after integration |
+| Deployment and recovery | Two instances, correct bindings, smoke tests, migrations, rollback, and restore |
 
-Não usar dados reais em staging; fixtures fictícias, relógio controlado. Testes concorrentes com mesma versão/idempotency key e operações de pagamento. Testar falha intermediária (histórico não deve persistir se mutação rejeitada). Testar feriados, horários noturnos e fuso. Responsividade, teclado e estados loading/empty/error.
+Use fictional staging fixtures and a controlled clock. Test concurrent requests with the same version or idempotency key and concurrent payment operations. Simulate intermediate failures and verify that rejected mutations leave no history. Test holidays, overnight hours, time zones, responsive layouts, keyboard navigation, and loading, empty, and error states.
 
-## 10. Extensões futuras (sem implementação agora)
+## 10. Future extensions (deferred)
 
-O módulo Orders não depende de WhatsApp/IA. Futuramente um adaptador de webhook autenticado chamará os mesmos casos de uso de criação/confirmação, usando idempotência, identidade de sistema e políticas de autonomia explícitas. Adicionar módulos e entidades de conversas, mensagens e configuração de IA quando especificados, sem usar IA como fonte da verdade de preço. Queues para processamento assíncrono, assinatura/deduplicação de eventos, handoff humano, limites de custo e retenção serão requisitos futuros. Uma aplicação Meta compartilhada pode exigir roteador de webhooks por número, mesmo mantendo backends single-tenant. Avaliar separadamente; não criar esse serviço hoje.
+Keep Orders independent of WhatsApp and AI. A future authenticated webhook adapter will call the same creation and confirmation use cases with idempotency, system identity, and explicit autonomy policies. Add conversation, message, and AI configuration modules and entities when specified. Never let AI determine authoritative prices. Future requirements include asynchronous queues, event signing and deduplication, human handoff, cost limits, and retention. A shared Meta application may require a per-number webhook router even with single-tenant backends. Evaluate separately and defer that service.
 
-Control Plane futuro gerencia versões, clientes, recursos, custos e assinaturas, em banco próprio; não armazena pedidos nem faz parte do caminho crítico. Inicialmente scripts e manifestos bastam. Não introduzir fila, microserviços, event sourcing ou plataforma central antes de necessidade comprovada.
+A future Control Plane will manage versions, customers, resources, costs, and subscriptions in its own database. Keep orders out of it and keep it off the critical path. Scripts and manifests suffice initially. Defer queues, microservices, event sourcing, and a central platform until the need is established.
 
-## 11. Roadmap e pendências técnicas
+## 11. Roadmap and open technical issues
 
-1. Fundação e catálogo/horários em ambiente privado; contratos, casos de uso, migrations, testes e interface de autorização desde o início.
-2. Pedidos manuais, edição em todas as etapas ativas, reabertura/retroativo privilegiados, pagamentos simples, relatórios e auditoria. Validar concorrência D1 e regras financeiras de correção.
-3. Better Auth, prova de compatibilidade Workers/D1, recuperação manual, usuários, RBAC e flags; teste de revogação, controle de acesso e último Owner. Gate de segurança antes de liberar manager administrativo na internet fora de perímetro privado.
-4. Sites sob medida: análise OrientFoodSPA e integração somente quando priorizada; confirmar contratos e domínio, sem migração visual obrigatória.
-5. Confirmar provisionamento, limites, custos, backup, privacidade, segunda instância e operação comercial. OpenAPI e migrations executáveis ainda não gerados.
+1. Build the foundation, catalog, and hours in a private environment. Include contracts, use cases, migrations, tests, and an authorization interface from the start.
+2. Add manual orders, editing at every active stage, privileged reopening and backdating, simple payments, reports, and auditing. Validate D1 concurrency and financial correction rules.
+3. Add Better Auth, a Workers/D1 compatibility proof, manual recovery, users, RBAC, and flags. Test revocation, access control, and last Owner protection. Require security checks before making the administrative Manager available online outside a private perimeter.
+4. Analyze OrientFoodSPA and integrate custom websites only when prioritized. Confirm contracts and domains without mandatory visual migration.
+5. Confirm provisioning, limits, costs, backups, privacy, a second instance, and commercial operations. Executable OpenAPI and migrations have yet to be generated.
 
-A política de sessões concorrentes e prazo fixo, permissões detalhadas, divergências financeiras, prazo padrão de pagamento e tratamento de cancelados pagos são propostas a validar. O provedor de e-mail e MFA ficam para depois. Nenhum código ou infraestrutura foi alterado nesta revisão.
+Concurrent sessions and fixed deadlines, detailed permissions, financial discrepancies, default payment deadlines, and handling of paid cancellations are proposals awaiting validation. Defer email provider selection and MFA. This revision changed no code or infrastructure.
 
-## 12. Referências técnicas oficiais
+## 12. Official technical references
 
 - [Cloudflare Workers — Static Assets](https://developers.cloudflare.com/workers/static-assets/)
-- [Wrangler — configuração](https://developers.cloudflare.com/workers/wrangler/configuration/) e [environments](https://developers.cloudflare.com/workers/wrangler/environments/)
+- [Wrangler — configuration](https://developers.cloudflare.com/workers/wrangler/configuration/) and [environments](https://developers.cloudflare.com/workers/wrangler/environments/)
 - [Cloudflare — bindings](https://developers.cloudflare.com/workers/runtime-apis/bindings/)
-- [D1 — Database API e batch](https://developers.cloudflare.com/d1/worker-api/d1-database/) e [SQL statements](https://developers.cloudflare.com/d1/sql-api/sql-statements/)
-- [D1 — Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) e [limites](https://developers.cloudflare.com/d1/platform/limits/)
+- [D1 — Database API and batch](https://developers.cloudflare.com/d1/worker-api/d1-database/) and [SQL statements](https://developers.cloudflare.com/d1/sql-api/sql-statements/)
+- [D1 — Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) and [limits](https://developers.cloudflare.com/d1/platform/limits/)
 - [R2 — Workers API](https://developers.cloudflare.com/r2/api/workers/workers-api-usage/)
-- [Hono — Cloudflare Workers](https://hono.dev/docs/getting-started/cloudflare-workers) e [Zod OpenAPI](https://hono.dev/examples/zod-openapi)
-- [Drizzle — D1](https://orm.drizzle.team/docs/sqlite/connect-cloudflare-d1) e [migrations](https://orm.drizzle.team/docs/migrations)
+- [Hono — Cloudflare Workers](https://hono.dev/docs/getting-started/cloudflare-workers) and [Zod OpenAPI](https://hono.dev/examples/zod-openapi)
+- [Drizzle — D1](https://orm.drizzle.team/docs/sqlite/connect-cloudflare-d1) and [migrations](https://orm.drizzle.team/docs/migrations)
 
 - [Better Auth — Session management](https://better-auth.com/docs/concepts/session-management), [Options](https://better-auth.com/docs/reference/options), [Email & Password](https://better-auth.com/docs/authentication/email-password)
-- [Resend — preços](https://resend.com/pricing) (consulta 22/12/2026; opção futura, limites sujeitos a mudança).
+- [Resend — pricing](https://resend.com/pricing) (reviewed December 22, 2026 as a future option, limits subject to change).
 
-Documentação de referência; versões finais, compatibilidade e custos serão confirmados antes da implementação.
+These documents are references. Confirm final versions, compatibility, and costs before implementation.

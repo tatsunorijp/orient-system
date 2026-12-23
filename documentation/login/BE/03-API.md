@@ -1,25 +1,25 @@
-# 03 — Contrato de autenticação
+# 03 — Authentication contract
 
-**Versão:** 0.3 · API v1 · Contrato para implementação, não executado.
+**Version 0.3** · API v1 · Implementation contract, not yet executed.
 
-## Convenções
+## Conventions
 
-Conforme API.md geral v0.4: HTTPS, JSON UTF-8, camelCase, UUIDs, datas RFC 3339 UTC. Base ilustrativa `https://api.orientfood.com.py`. Better Auth montado em `/api/auth/*` (fora de `/api/v1`); endpoints próprios sob `/api/v1/admin/*`. Não implementar outro sistema de login/senha nem duplicar endpoints nativos. Cookies de sessão opacos, HttpOnly, Secure, SameSite=Lax, host-only; Manager usa `credentials: include`. CORS allow-list e proteção Origin/CSRF para mutações. Nenhum tenantId.
+Follow the general API.md v0.4 conventions for HTTPS, UTF-8 JSON, camelCase, UUIDs, and RFC 3339 UTC timestamps. The example base URL is `https://api.orientfood.com.py`. Mount Better Auth at `/api/auth/*` outside `/api/v1` and application endpoints under `/api/v1/admin/*`. Do not implement a parallel password login system or duplicate native endpoints. Use opaque, host-only session cookies with HttpOnly, Secure, and SameSite=Lax. The Manager uses `credentials: include`. Apply a CORS allowlist and Origin/CSRF protection for mutations. Omit tenantId.
 
-## Operações do primeiro incremento
+## First increment operations
 
-| ID | Método e rota | Acesso | Entrada / retorno |
+| ID | Method and route | Access | Input and response |
 |---|---|---|---|
-| API-01 | POST `/api/auth/sign-in/email` | Público, rate limit | `{email,password}`; sessão nativa + Set-Cookie |
-| API-02 | GET `/api/v1/admin/session` | Sessão válida | `200` envelope com identidade autenticada |
-| API-03 | POST `/api/auth/sign-out` | Sessão corrente | Contrato nativo; revoga sessão corrente e limpa cookie |
-| API-04 | Rotas próprias protegidas | Sessão válida + autorização | Resultado ou erro estruturado |
-| API-05 | PATCH `/api/v1/admin/users/me` | Sessão válida, todos os papéis | `{name}`; `200` UserDTO atualizado (proposta de rota/campos) |
-| API-06 | PATCH `/api/v1/admin/users/{id}` | `owner` ou `admin`, permissões idênticas | `{name?,role?,isActive?}`; `200` UserDTO atualizado |
+| API-01 | POST `/api/auth/sign-in/email` | Public, rate limited | `{email,password}` returns a native session and Set-Cookie |
+| API-02 | GET `/api/v1/admin/session` | Valid session | `200` envelope with authenticated identity |
+| API-03 | POST `/api/auth/sign-out` | Current session | Native contract revokes the current session and clears the cookie |
+| API-04 | Protected application routes | Valid session and authorization | Result or structured error |
+| API-05 | PATCH `/api/v1/admin/users/me` | Valid session, all roles | `{name}` returns `200` with the updated UserDTO (proposed route and fields) |
+| API-06 | PATCH `/api/v1/admin/users/{id}` | `owner` or `admin` with identical permissions | `{name?,role?,isActive?}` returns `200` with the updated UserDTO |
 
-As rotas de login/logout seguem o protocolo da versão pinada de Better Auth; validar forma de resposta, códigos nativos, exposição de token e requisitos CSRF em Workers/D1 antes de congelar contrato de integração. Não mudar o protocolo nativo por suposição. Garantir que rotas nativas adicionais de cadastro, alteração de credenciais, e-mail ou perfil não permitam contornar regras do domínio. O endpoint próprio de sessão é a interface estável do Manager.
+Login and logout follow the pinned Better Auth version's protocol. Validate response shape, native codes, token exposure, and CSRF requirements on Workers/D1 before finalizing the integration contract. Do not change the native protocol based on assumptions. Ensure additional native routes for registration, credential changes, email, or profiles cannot bypass domain rules. The application session endpoint is the Manager's stable interface.
 
-API-06 recupera o PATCH administrativo geral e inclui alteração de role; Owner/Admin têm autorização idêntica inclusive para editar pares e Owner, observadas invariantes de segurança. API-05 permanece para edição do próprio nome. Não implementar listagem, criação de usuários via API ou endpoints de grants. Criação e recuperação são executadas por scripts protegidos, sem rotas públicas.
+API-06 restores the general administrative PATCH and includes role changes. Owner and Admin have identical authority, including editing peers and Owners, subject to security invariants. API-05 remains available for editing one's own name. Exclude listing, API user creation, and grant endpoints. Protected scripts handle creation and recovery without public routes.
 
 ## Login
 
@@ -27,12 +27,16 @@ API-06 recupera o PATCH administrativo geral e inclui alteração de role; Owner
 POST /api/auth/sign-in/email
 Content-Type: application/json
 
-{"email":"usuario@example.com","password":"<password>"}
+{"email":"user@example.com","password":"<password>"}
 ```
 
-Sucesso: resposta nativa Better Auth e cookie; o Manager consulta `/api/v1/admin/session` para receber o perfil de domínio. Falha: credenciais inválidas, conta ausente ou inativa não devem permitir enumeração de contas. Não aceitar `username`, `role` ou `isActive` do cliente para login. Contabilizar falhas consecutivas de senha por conta ativa; na décima, bloquear (isActive=false), registrar bloqueio e revogar todas as sessões. Login correto zera o contador se a conta estiver ativa; conta bloqueada exige reset pelo script. Não revelar contador ou estado da conta no erro público. Rate limit adicional pode retornar 429 conforme contrato nativo; não confundir bloqueio persistente com limitação temporária por origem. A resposta nativa não deve expor hashes, credenciais de outras sessões ou informações internas; para o Manager, não usar nem persistir token acessível a JavaScript. Validar se a versão selecionada retorna token nativo no corpo e restringir sua exposição conforme integração suportada.
+On success, Better Auth returns its native response and cookie. The Manager queries `/api/v1/admin/session` for the domain profile. Failures for invalid credentials and absent or inactive accounts must prevent account enumeration. Reject `username`, `role`, and `isActive` from login clients.
 
-## Consulta de sessão
+Count consecutive incorrect passwords per active account. On the tenth failure, lock the account (isActive=false), record the lock, and revoke all sessions. A correct login resets the counter on an active account. A locked account requires a scripted reset. Public errors must hide the counter and account status. Additional rate limiting may return 429 under the native contract. Temporary limits per origin are independent of persistent lockout.
+
+The native response must never expose hashes, credentials for other sessions, or internal information. The Manager must neither use nor persist a token accessible to JavaScript. Check whether the selected version returns a token in the response body and restrict exposure through supported integration options.
+
+## Session lookup
 
 ```ts
 type UserRole = 'owner' | 'admin' | 'user';
@@ -47,7 +51,7 @@ type SessionDTO = {
 };
 ```
 
-Proposta de projeção inicial: `expiresAt` informa vencimento fixo e é campo novo em relação ao contrato geral; `permissions` e `enabledFeatures` previstos no API.md v0.4 entram quando esses módulos forem implementados. Não retornar arrays de permissões fictícias ou tratar flags como autorização. Caso seja adotado token CSRF explícito, documentar campo `csrfToken` e header correspondente no contrato após validar estratégia de proteção. `authSubject` é interno.
+In the proposed initial projection, `expiresAt` adds the fixed expiration to the general contract. Add `permissions` and `enabledFeatures` from API.md v0.4 when those modules are implemented. Never return fictitious permission arrays or use flags as authorization. If the protection strategy uses an explicit CSRF token, document the `csrfToken` field and corresponding header after validation. Keep `authSubject` internal.
 
 ```json
 {
@@ -67,40 +71,42 @@ Proposta de projeção inicial: `expiresAt` informa vencimento fixo e é campo n
 }
 ```
 
-Exemplo fictício. Consultar sessão não renova vencimento. `Cache-Control: no-store` para respostas privadas de sessão/perfil.
+This example uses fictional data. Session lookup does not renew expiration. Send `Cache-Control: no-store` for private session and profile responses.
 
-## Edição de usuário
+## User editing
 
-PATCH `/api/v1/admin/users/me`: `{ "name": "Ana Martínez" }`, todos os papéis. PATCH `/api/v1/admin/users/{id}`: `{ "name": "Ana Martínez", "role": "admin", "isActive": true }`, exclusivamente Owner ou Admin, inclusive para contas administrativas e a própria. Campos opcionais; pelo menos um presente. Ambos retornam `200 {"data": UserDTO}`. Validar enum, tipos, nome, alvo e autorização; rejeitar campos extras, payload vazio e e-mail mesmo se idêntico ao atual. Campos omitidos permanecem inalterados.
+All roles can PATCH `/api/v1/admin/users/me` with `{ "name": "Ana Martínez" }`. Only Owner and Admin can PATCH `/api/v1/admin/users/{id}` with `{ "name": "Ana Martínez", "role": "admin", "isActive": true }`, including for administrative accounts and their own. Fields are optional, but at least one is required. Both return `200 {"data": UserDTO}`. Validate the enum, types, name, target, and authorization. Reject extra fields, empty payloads, and email even when unchanged. Preserve omitted fields.
 
-Não aceitar `email`, `password`, `id`, `authSubject`, `lastLoginAt`, `createdAt`, `updatedAt`, `failedLoginAttempts` ou `lockedAt`. A rota /me não aceita role/isActive. Alteração de senha somente pelo script. Alteração de role deve refletir nas permissões na próxima requisição, sem confiar em claims antigos. Desativação revoga todas as sessões antes de informar sucesso. Reativação de conta administrativamente desativada é permitida; reativação de conta bloqueada por falhas exige recuperação da senha, e não PATCH (409 `ACCOUNT_LOCKED`, proposta de código para rota administrativa). Reativar não restaura tokens anteriores. Impedir alteração voluntária que retire o último Owner ativo (desativação ou mudança de role); bloqueio automático por tentativas não é impedido. Registrar ações críticas sem segredos.
+Reject `email`, `password`, `id`, `authSubject`, `lastLoginAt`, `createdAt`, `updatedAt`, `failedLoginAttempts`, and `lockedAt`. The /me route rejects role and isActive. Password changes require the script. Apply role changes on the next request without relying on stale claims. Revoke all sessions before reporting successful deactivation.
 
-## Operações administrativas fora da API pública
+Administratively deactivated accounts may be reactivated. Accounts locked by failed attempts require password recovery. Reject reactivation by PATCH with the proposed administrative error 409 `ACCOUNT_LOCKED`. Reactivation never restores previous tokens. Prevent intentional removal of the last active Owner by deactivation or role change while allowing automatic lockout. Log critical actions without secrets.
 
-- Script de criação: name, email, role e senha via entrada protegida; `isActive=true`, ID automático; validação mínima de seis caracteres; rejeita duplicidade sem sobrescrever.
-- Script de recuperação: identifica conta pelo e-mail imutável, recebe nova senha com mínimo de seis caracteres, revoga todas as sessões, zera contador e desbloqueia conta bloqueada por tentativas. Preserva desativação administrativa quando não se trata de bloqueio. Não depende de uma sessão de Owner/Admin.
+## Administrative operations outside the public API
 
-Os scripts devem reutilizar os casos de uso de acesso e mecanismos Better Auth; nomes e modo de execução propostos no arquivo 04.
+- The creation script takes name, email, role, and a password through protected input. Set `isActive=true`, generate an ID, require at least six characters, and reject duplicates without overwriting.
+- The recovery script identifies the account by immutable email, accepts a new password of at least six characters, revokes all sessions, resets the counter, and unlocks accounts locked by failed attempts. Preserve administrative deactivation when there is no lockout. No Owner or Admin session is required.
 
-## Erros de recursos próprios
+Reuse access use cases and Better Auth mechanisms in both scripts. File 04 proposes names and execution methods.
 
-Envelope de API.md geral, com código estável; mensagens ilustrativas em espanhol e `requestId` gerado no servidor. Rotas nativas Better Auth mantêm protocolo próprio; o cliente deve mapeá-lo sem depender de texto da mensagem.
+## Application resource errors
 
-| HTTP | Código | Situação |
+Use the general API.md envelope with a stable code and a server-generated `requestId`. The example messages appear in English here. Native Better Auth routes retain their own protocol. The client must map errors without relying on message text.
+
+| HTTP | Code | Condition |
 |---|---|---|
-| 401 | `SESSION_EXPIRED` | Credencial apresentada e reconhecida com prazo expirado |
-| 401 | `UNAUTHENTICATED` | Sessão ausente, inválida, revogada, conta desativada ou perfil ausente |
-| 403 | `FORBIDDEN` | Sessão válida, mas sem permissão para ação/alvo |
-| 403 | `CSRF_INVALID` | Verificação de origem/CSRF falhou |
-| 400 | `INVALID_JSON` | JSON malformado |
-| 422 | `VALIDATION_ERROR` | Campos inválidos/desconhecidos ou payload vazio |
-| 404 | `NOT_FOUND` | Alvo inexistente em operação autorizada |
-| 409 | `LAST_OWNER` | Alteração administrativa voluntária retiraria o último Owner ativo |
-| 409 | `ACCOUNT_LOCKED` | Tentativa administrativa de reativar conta bloqueada sem reset (proposta; não usar em login público) |
-| 429 | `RATE_LIMITED` | Limite de tentativas; Retry-After quando possível |
-| 500/503 | `INTERNAL_ERROR` / `SERVICE_UNAVAILABLE` | Falha interna ou indisponibilidade |
+| 401 | `SESSION_EXPIRED` | Presented credential is known to have expired |
+| 401 | `UNAUTHENTICATED` | Missing, invalid, or revoked session, deactivated account, or missing profile |
+| 403 | `FORBIDDEN` | Valid session without permission for the action or target |
+| 403 | `CSRF_INVALID` | Origin or CSRF verification failed |
+| 400 | `INVALID_JSON` | Malformed JSON |
+| 422 | `VALIDATION_ERROR` | Invalid or unknown fields, or empty payload |
+| 404 | `NOT_FOUND` | Target missing in an authorized operation |
+| 409 | `LAST_OWNER` | Intentional administrative change would remove the last active Owner |
+| 409 | `ACCOUNT_LOCKED` | Administrative attempt to reactivate a locked account without a reset (proposed, never for public login) |
+| 429 | `RATE_LIMITED` | Attempt limit reached. Include Retry-After when possible |
+| 500/503 | `INTERNAL_ERROR` / `SERVICE_UNAVAILABLE` | Internal failure or service unavailable |
 
-Exemplo de sessão expirada em requisição protegida:
+A protected request with a recognized expired session returns the following response.
 
 ```http
 HTTP/1.1 401 Unauthorized
@@ -112,19 +118,19 @@ Cache-Control: no-store
 {
   "error": {
     "code": "SESSION_EXPIRED",
-    "message": "Tu sesión ha expirado. Inicia sesión nuevamente.",
+    "message": "Your session has expired. Sign in again.",
     "requestId": "req-123"
   }
 }
 ```
 
-### Comportamento futuro do Manager
+### Future Manager behavior
 
-- `SESSION_EXPIRED`: limpar estado autenticado, apresentar mensagem de expiração e encaminhar para login.
-- `UNAUTHENTICATED`: limpar estado autenticado e encaminhar para login (sem afirmar que expirou).
-- `FORBIDDEN`: apresentar falta de permissão, sem encerrar a sessão válida.
-- Falha de rede/5xx: apresentar erro recuperável; não assumir logout.
+- On `SESSION_EXPIRED`, clear authenticated state, show an expiration message, and navigate to login.
+- On `UNAUTHENTICATED`, clear authenticated state and navigate to login without claiming expiration.
+- On `FORBIDDEN`, display a permission error and keep the valid session.
+- On a network failure or 5xx, display a recoverable error without assuming logout.
 
-**Limitação técnica importante:** se o navegador já descartou um cookie expirado, a requisição não contém token e o backend não consegue distinguir esse caso de uma requisição originalmente anônima. Também não pode adivinhar expiração de um token que não reconhece. Nesses casos usar `UNAUTHENTICATED`. Se o token expirado ainda é apresentado e reconhecível, `SESSION_EXPIRED` é obrigatório. O guard deverá preservar essa distinção sem aceitar tokens expirados, conforme prova de conceito no arquivo 04. Não estender a validade da sessão para obter esse código. Ambas as respostas 401 permitem ao Manager exigir novo login.
+**Technical limitation** — Once the browser discards an expired cookie, the request contains no token. The backend cannot distinguish that request from an anonymous one or infer the expiration of an unknown token. Use `UNAUTHENTICATED` in both cases. A presented, recognizable expired token requires `SESSION_EXPIRED`. The guard must preserve this distinction without accepting expired tokens, as described in the proof of concept in file 04. Never extend a session to obtain this code. Both 401 responses allow the Manager to require a new login.
 
-**Fontes:** API.md geral §§1, 1.2, 1.3 e 3; Models.md §7; anotações de revisão de 23/12/2026.
+**Sources** include general API.md §§1, 1.2, 1.3, and 3, Models.md §7, and the December 23, 2026 review notes.

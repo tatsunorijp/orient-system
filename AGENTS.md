@@ -1,22 +1,26 @@
 # Orient System
 
-O Orient System centraliza e simplifica a operação diária de restaurantes. O primeiro cliente é o Orient Food, restaurante japonês no Paraguai. Mantenha o produto reutilizável para diferentes restaurantes, modelos de negócio e formas de operação. Trate as particularidades do Orient Food como configurações da instalação, sem transformá-las em regras gerais.
+Orient System simplifies day-to-day restaurant operations by bringing them together in one place. The first customer is Orient Food, a Japanese restaurant in Paraguay. Keep the product reusable across restaurants, business models, and operating practices. Treat Orient Food's specific needs as installation settings. Do not turn them into general product rules.
 
-Entregue funcionalidades utilizáveis em incrementos, preservando a segurança, a escalabilidade e a facilidade de manutenção e de teste.
+Deliver usable features in increments. Keep the system secure, scalable, maintainable, and easy to test.
 
-## Arquitetura e responsabilidades
+## Language
 
-Cada restaurante tem uma instalação independente (single-tenant), com domínio, site público, Manager, Workers do backend, banco de dados, armazenamento de objetos, variáveis de ambiente, segredos e configurações próprios. Não compartilhe recursos de execução ou dados entre restaurantes.
+Write all files and artifacts in English, regardless of the language the user speaks or writes. Apply this rule when creating, editing, or generating content, including file names, code, comments, tests, documentation, examples, diagrams, and reports. Preserve proper names, technical identifiers, and data whose exact values matter. The conversation may continue in the user's language.
 
-- `orient-system-management/AGENTS.md` orienta o desenvolvimento do Manager, a aplicação web responsiva de gestão.
-- `orient-system-be/AGENTS.md` orienta o desenvolvimento do backend, fonte de verdade para os dados e as regras de negócio.
+## Architecture and responsibilities
 
-As configurações existentes nos projetos e a documentação técnica aprovada têm precedência sobre a stack planejada. A base comum prevista é TypeScript em modo estrito, pnpm para pacotes e GitHub Actions para CI/CD. Consulte as tecnologias específicas no `AGENTS.md` da camada afetada.
+Each restaurant has an independent single-tenant installation with its own domain, public website, Manager, backend Workers, database, object storage, environment variables, secrets, and settings. Never share runtime resources or data between restaurants.
 
-## Consulta de contexto
+- `orient-system-management/AGENTS.md` covers the Manager, the responsive web application for restaurant management.
+- `orient-system-be/AGENTS.md` covers the backend, the source of truth for data and business rules.
 
-Para cada pedido, identifique a funcionalidade e a camada afetadas. Consulte a documentação apenas quando ela ajudar a resolver a tarefa.
+Existing project settings and approved technical documentation take precedence over the planned stack. The planned common tools are TypeScript in strict mode, pnpm for package management, and GitHub Actions for CI/CD. Check the relevant layer's `AGENTS.md` for its specific technologies.
 
-1. Procure primeiro a pasta da funcionalidade em `documentation/`. Se houver um índice, use-o para localizar o documento relevante. Por exemplo, `documentation/login/BE/README.md` orienta a consulta sobre o backend de login.
-2. Para questões gerais, escolha o arquivo pertinente em `documentation/all/` — `Product.md`, `Functionalities.md`, `Architecture.md`, `Models.md` ou `API.md`.
-3. Busque por títulos ou termos específicos e leia só as seções necessárias. Amplie a leitura se faltar contexto ou surgir uma divergência que afete o pedido. Evite carregar toda a documentação a cada tarefa.
+## Finding context
+
+For each request, identify the feature and layer involved. Consult documentation only when it helps with the task.
+
+1. Start in the feature's directory under `documentation/`. If there is an index, use it to find the relevant document. For example, `documentation/login/BE/README.md` guides you through the login backend documentation.
+2. For general questions, choose the relevant file in `documentation/all/` from `Product.md`, `Functionalities.md`, `Architecture.md`, `Models.md`, and `API.md`.
+3. Search for specific headings or terms and read only the sections you need. Expand the search if context is missing or a discrepancy affects the request. Avoid loading all documentation for every task.

@@ -1,16 +1,16 @@
 # Orient System — Manager
 
-Siga as diretrizes comuns de `../AGENTS.md` para o produto, a arquitetura e as ferramentas.
+Follow `../AGENTS.md` for product, architecture, language, and tooling guidelines. Write all files and artifacts in English regardless of the language of the request.
 
-O Manager é a aplicação web responsiva que proprietários, administradores e funcionários usam para gerenciar as operações diárias do restaurante.
+The Manager is the responsive web application that owners, administrators, and staff use to run the restaurant day to day.
 
-## Tecnologias previstas
+## Planned technologies
 
-- Desenvolva a interface com React, TypeScript em modo estrito e Vite.
-- Use Tailwind CSS e reutilize os componentes do design system próprio. Consulte no Figma as telas e os estados relevantes para a tarefa.
-- Use React Router para navegação e TanStack Query para consultar, atualizar e manter em cache os dados do servidor.
-- Use Vitest para testes unitários e de componentes e Playwright para fluxos de ponta a ponta.
+- Build the interface with React, TypeScript in strict mode, and Vite.
+- Use Tailwind CSS and reuse components from the project's design system. Consult Figma for the screens and states relevant to the task.
+- Use React Router for navigation and TanStack Query to fetch, update, and cache server data.
+- Use Vitest for unit and component tests and Playwright for end-to-end flows.
 
-## Integração com o backend
+## Backend integration
 
-Consuma a API REST conforme o contrato OpenAPI da funcionalidade. O backend é a fonte de verdade para dados, regras de negócio, permissões e cálculos financeiros. Use a validação no cliente para orientar o usuário e trate as respostas de erro do servidor.
+Use the REST API according to the feature's OpenAPI contract. The backend is the source of truth for data, business rules, permissions, and financial calculations. Use client-side validation to guide users and handle server error responses.

@@ -1,88 +1,88 @@
-# 01 — Requisitos de autenticação
+# 01 — Authentication requirements
 
-**Versão:** 0.3 · Backend inicial · 23/12/2026
+**Version 0.3** · Initial backend · December 23, 2026
 
-## Contexto
+## Context
 
-Orient System é um sistema de gestão compartilhado, com instalações single-tenant independentes (Worker, D1, domínio e secrets por cliente). O Manager exige autenticação; o site público não depende da sessão administrativa. O login, antes previsto para etapa posterior, será a primeira funcionalidade do backend.
+Orient System provides a common management system with independent single-tenant installations. Each customer has a dedicated Worker, D1 database, domain, and secrets. The Manager requires authentication. The public website operates independently of administrative sessions. Login, originally scheduled for a later phase, will be the first backend feature.
 
-## Requisitos funcionais
+## Functional requirements
 
-| ID | Requisito | Status |
+| ID | Requirement | Status |
 |---|---|---|
-| AUTH-01 | Autenticar com Better Auth. | Definido |
-| AUTH-02 | Login exclusivamente por e-mail e senha; sem username ou login por name. | Definido |
-| AUTH-03 | Cada sessão expira sete dias (604800 s) após a criação do token; sem renovação automática. | Definido |
-| AUTH-04 | Cada novo login cria uma sessão independente; múltiplas sessões válidas da mesma conta coexistem e são persistidas. | Definido |
-| AUTH-05 | Logout revoga apenas a sessão corrente no servidor e limpa a credencial do cliente. | Definido (logout corrente conforme documentos gerais) |
-| AUTH-06 | Recuperação de senha manual, sem e-mail automático, por script administrativo; redefinir a senha revoga todas as sessões. | Definido; mecanismo técnico a validar |
-| AUTH-07 | Adiar autenticação de dois fatores. | Definido |
-| AUTH-08 | Proteger recursos administrativos no servidor, validar conta ativa e preparar autorização incremental. | Definido |
-| AUTH-09 | Consultar identidade e sessão autenticadas. | Definido nos contratos gerais |
-| AUTH-10 | Desativar conta impede login e revoga todas as sessões; reativar não restaura sessões antigas. | Definido (reativação sem restaurar é consequência da revogação) |
-| AUTH-11 | Requisição com sessão reconhecidamente expirada recebe erro específico de sessão expirada; Manager deverá exigir login novamente. | Definido; transporte/detecção detalhados no contrato API |
-| AUTH-12 | Criar manualmente o primeiro Owner via script reutilizável, com ID gerado pelo servidor, conforme arquivo 02. | Definido |
-| AUTH-13 | Disponibilizar endpoint para editar dados do usuário. | Definido; nome, role e isActive editáveis por Owner/Admin; e-mail imutável |
-| AUTH-14 | Não permitir cadastro público. | Definido nos documentos gerais |
-| AUTH-15 | Owner e Admin têm permissões iguais; somente ativação/desativação de funcionalidades será exclusiva do Owner no futuro. | Definido |
-| AUTH-16 | Senha mínima de 6 caracteres, sem regras de composição. | Definido; interpretação de “dígitos” como caracteres |
-| AUTH-17 | Bloquear a conta na décima tentativa consecutiva de senha incorreta; isActive=false, revogação global de sessões; desbloqueio somente por recuperação de senha. | Definido; contagem consecutiva proposta |
-| AUTH-18 | Entregar scripts administrativos para criar contas e recuperar/redefinir senhas, inclusive conta bloqueada. | Definido |
+| AUTH-01 | Authenticate with Better Auth. | Confirmed |
+| AUTH-02 | Allow login only by email and password. Do not accept a username or name. | Confirmed |
+| AUTH-03 | Each session expires seven days (604800 s) after token creation without automatic renewal. | Confirmed |
+| AUTH-04 | Each login creates an independent session. Persist multiple concurrent valid sessions for the same account. | Confirmed |
+| AUTH-05 | Logout revokes only the current server session and clears the client credential. | Confirmed by the general documents |
+| AUTH-06 | Use an administrative script for manual password recovery without automated email. Resetting the password revokes all sessions. | Confirmed. Technical mechanism pending validation |
+| AUTH-07 | Defer two-factor authentication. | Confirmed |
+| AUTH-08 | Protect administrative resources on the server, verify that the account is active, and prepare for incremental authorization. | Confirmed |
+| AUTH-09 | Retrieve the authenticated identity and session. | Confirmed in the general contracts |
+| AUTH-10 | Deactivation prevents login and revokes all sessions. Reactivation cannot restore old sessions. | Confirmed. Revocation prevents restoration |
+| AUTH-11 | Return a specific error for a session known to have expired. The Manager must require a new login. | Confirmed. The API contract details transport and detection |
+| AUTH-12 | Manually create the first Owner with a reusable script and a server-generated ID as described in file 02. | Confirmed |
+| AUTH-13 | Provide an endpoint to edit user data. | Confirmed. Owner and Admin can edit name, role, and isActive. Email is immutable |
+| AUTH-14 | Disable public registration. | Confirmed in the general documents |
+| AUTH-15 | Owner and Admin have equal permissions. Only enabling and disabling features will be exclusive to Owner in the future. | Confirmed |
+| AUTH-16 | Require at least 6 characters with no password composition rules. | Confirmed. “Digits” means characters |
+| AUTH-17 | Lock the account on the tenth consecutive incorrect password, set isActive=false, and revoke all sessions. Only password recovery can unlock it. | Confirmed. Consecutive counting is proposed |
+| AUTH-18 | Deliver administrative scripts to create accounts and recover or reset passwords, including for locked accounts. | Confirmed |
 
-## Fluxos
+## Workflows
 
 ### Login
 
-1. Manager envia `email` e `password` a Better Auth. O protótipo deverá substituir `Correo electrónico o usuario` por `Correo electrónico`, sem alteração de frontend nesta entrega.
-2. Backend valida as credenciais e verifica o perfil ativo. Não emite sessão utilizável para conta inativa ou sem perfil válido.
-3. Em sucesso, cria token independente, persiste a sessão no D1, estabelece cookie seguro e registra `lastLoginAt`.
-4. Em falha, retorna erro genérico de credenciais/conta no login (sem revelar existência ou situação da conta); não cria sessão válida. Contabilizar senha incorreta de conta ativa conforme política de bloqueio abaixo. Aplicar rate limit adicional contra abuso.
+1. The Manager sends `email` and `password` to Better Auth. The prototype should change the label from `Email or username` to `Email`. This delivery includes no frontend changes.
+2. The backend validates credentials and checks for an active profile. Inactive accounts and accounts without a valid profile cannot obtain a usable session.
+3. On success, create an independent token, persist the session in D1, set a secure cookie, and record `lastLoginAt`.
+4. On failure, return a generic login error without revealing whether the account exists or its status. Do not create a valid session. Count incorrect passwords for active accounts according to the policy below. Apply additional rate limiting to prevent abuse.
 
-### Sessão existente e expiração
+### Existing sessions and expiration
 
-Ao abrir o Manager, consultar a sessão no backend. Cada rota protegida valida a sessão, a expiração e a conta ativa. Requisições normais não estendem o prazo. Login posterior, mesmo em outro dispositivo, não substitui nem estende sessões anteriores.
+When the Manager opens, query the backend for the session. Each protected route validates the session, expiration, and active account status. Normal requests never extend the lifetime. A later login, even on another device, neither replaces nor extends previous sessions.
 
-Uma credencial apresentada e reconhecida como expirada recebe HTTP 401 com `SESSION_EXPIRED`. Se não houver cookie (inclusive quando o navegador já o descartou), ou se a credencial for inválida/revogada e não houver identificação segura da expiração, retorna 401 `UNAUTHENTICATED`. Ambos exigem login no futuro Manager; 403 de autorização não encerra automaticamente uma sessão válida. O backend não redireciona por HTTP para tela de login: devolve erro estruturado para o frontend tratar.
+Return HTTP 401 with `SESSION_EXPIRED` when the server can identify a presented credential as expired. Return 401 `UNAUTHENTICATED` if the cookie is absent (including when the browser has discarded it) or the credential is invalid or revoked and expiration cannot be established safely. Both responses require a new login in the future Manager. An authorization error (403) does not automatically end a valid session. The backend returns a structured error for the frontend to handle and never redirects to the login screen over HTTP.
 
 ### Logout
 
-Revogar a sessão utilizada na requisição e limpar o cookie correspondente. Outros dispositivos continuam autenticados. Não implementar botão/endpoint de logout global para o usuário nesta entrega. A revogação global é obrigatória nas operações de desativação e reset.
+Revoke the session used for the request and clear its cookie. Other devices stay signed in. This delivery excludes a global logout button or endpoint for users. Deactivation and password reset must revoke all sessions.
 
-### Bloqueio por tentativas de login
+### Login lockout
 
-- Contador persistente por conta, compartilhado entre dispositivos/IPs e reinícios; iniciar em zero. Proposta: contar apenas falhas consecutivas de senha de uma conta ativa, normalizando o e-mail antes da identificação. Login bem-sucedido zera o contador. Requisições rejeitadas antes da verificação de senha (JSON inválido, rate limit, falha de infraestrutura) não contam; e-mail inexistente não cria conta nem contador de usuário.
-- Da primeira à nona falha, a conta permanece ativa. Na décima, definir `isActive=false`, registrar motivo de bloqueio e revogar todas as sessões. Sem nova sessão válida; tentativas posteriores, mesmo com senha correta, não desbloqueiam a conta. Sem desbloqueio automático por tempo.
-- O bloqueio vale para todos os papéis, inclusive o último Owner. O script de recuperação protegido deve funcionar mesmo sem sessão administrativa ativa. Evitar enumeração: mesma mensagem genérica no login para senha errada, conta inexistente, bloqueada ou desativada. Rate limiting por origem é proteção complementar, não substituto do contador por conta.
-- O bloqueio por tentativas pode ser explorado para interromper o acesso de terceiros; manter mitigação de abuso, auditoria e procedimento de recuperação disponível. A regra de dez falhas permanece conforme decisão do responsável.
+- Start a persistent counter at zero for each account. Share it across devices and IP addresses and preserve it across restarts. The proposal counts only consecutive incorrect passwords for active accounts. Normalize the email before looking up the account. Successful login resets the counter. Requests rejected before password verification (invalid JSON, rate limiting, infrastructure failure) do not count. An unknown email creates neither an account nor a user counter.
+- The account remains active through failures one to nine. On the tenth, set `isActive=false`, record the lock reason, and revoke all sessions. Issue no valid session. Subsequent attempts, even with the correct password, cannot unlock the account. There is no timed unlock.
+- Lockout applies to every role, including the last Owner. The protected recovery script must work without an active administrative session. Prevent enumeration by returning the same generic login message for an incorrect password and for unknown, locked, or deactivated accounts. Apply origin-based rate limiting in addition to the per-account counter.
+- An attacker could exploit lockout to interrupt another person's access. Maintain abuse controls, auditing, and an available recovery procedure. The project lead's ten-failure rule still applies.
 
-### Recuperação manual e desativação
+### Manual recovery and deactivation
 
-Entregar dois scripts reutilizáveis: criação de conta (`owner`, `admin` ou `user`) e recuperação/redefinição de senha. O operador autorizado verifica a identidade fora do sistema; a senha nova é informada por entrada protegida, usando mecanismo de credenciais suportado pelo Better Auth. Nunca recuperar a senha antiga, escrever senha em texto claro, editar hashes improvisados ou expor reset público. Senha mínima de seis caracteres, sem composição obrigatória; não há envio automático de e-mail nem MFA.
+Deliver two reusable scripts, one for account creation (`owner`, `admin`, or `user`) and one for password recovery or reset. An authorized operator verifies identity outside the system. Accept the new password through protected input using a credential mechanism supported by Better Auth. Never retrieve the old password, write plaintext passwords, manipulate hashes manually, or expose a public reset. Require at least six characters with no composition rules. Automated email and MFA are out of scope.
 
-Reset revoga todas as sessões, zera o contador e, se a conta estiver bloqueada por tentativas, remove o bloqueio e restaura `isActive=true` ao concluir com sucesso. Proposta: reset de conta desativada administrativamente não a reativa implicitamente; Owner/Admin podem reativá-la por edição administrativa, desde que não esteja bloqueada por falhas. Não permitir que o PATCH de `isActive` contorne a recuperação de conta bloqueada. Reativação não restaura tokens antigos. Todas as ações exigem novo login após revogação.
+A successful reset revokes all sessions and clears the counter. If failed attempts locked the account, it also removes the lock and restores `isActive=true`. Under the proposal, resetting an administratively deactivated account leaves it inactive. Owner and Admin can reactivate it through administrative editing unless failed attempts locked it. A PATCH to `isActive` must never bypass recovery for a locked account. Reactivation never restores old tokens. Users must log in again after revocation.
 
-Desativação administrativa impede login e revoga todas as sessões. Preservar a proteção anterior contra desativação ou mudança de papel voluntária que retire o último Owner ativo; bloqueio automático é exceção obrigatória. O script permite recuperar o último Owner sem login prévio. Não impedir o bloqueio automático para contornar essa regra.
+Administrative deactivation prevents login and revokes all sessions. Keep the existing safeguard against intentional deactivation or role changes that would remove the last active Owner. Automatic lockout is a mandatory exception. The script can recover the last Owner without prior login. Never disable automatic lockout to preserve the last Owner.
 
-### Minha conta e edição de usuários
+### My account and user editing
 
-Todos os papéis podem consultar a própria identidade e editar o próprio `name` via endpoint dedicado. Owner e Admin podem editar `name`, `role` e `isActive` de qualquer conta, inclusive a própria, de pares ou do outro papel administrativo, sob as mesmas regras de segurança. Role deve pertencer ao enum; mudanças refletem na próxima requisição. `user` não edita outras contas nem eleva o próprio papel.
+All roles can retrieve their own identity and edit their own `name` through a dedicated endpoint. Owner and Admin can edit `name`, `role`, and `isActive` on any account, including their own, peers' accounts, and accounts with the other administrative role. The same security rules apply. The role must be an enum member. Changes take effect on the next request. A `user` cannot edit other accounts or elevate their own role.
 
-E-mail é imutável após criação. Interpretar “todos os campos” como os campos de negócio: `id`, `authSubject`, `lastLoginAt`, `createdAt`, `updatedAt`, contador e estado técnico do bloqueio são controlados pelo servidor; senha é alterada pelo script de recuperação, nunca pelo PATCH genérico. Não antecipar listagem, cadastro via API ou painel completo.
+Email is immutable after creation. “All fields” refers to business fields. The server controls `id`, `authSubject`, `lastLoginAt`, `createdAt`, `updatedAt`, the counter, and technical lock state. Change passwords only through the recovery script, never through a generic PATCH. Defer listing, API registration, and the full dashboard.
 
-## Papéis e autorização
+## Roles and authorization
 
-| Valor persistido/API | Responsabilidade |
+| Stored and API value | Responsibility |
 |---|---|
-| `owner` | Mesmas permissões de Admin nesta fase; futuramente, somente Owner ativa/desativa funcionalidades. |
-| `admin` | Mesmas permissões de Owner nesta fase, inclusive edição de outros usuários e papéis. |
-| `user` | Consulta sessão e edita próprio nome; acesso operacional restrito conforme futuras funcionalidades. |
+| `owner` | Same permissions as Admin in this phase. Only Owner will enable or disable features in the future. |
+| `admin` | Same permissions as Owner in this phase, including editing other users and roles. |
+| `user` | Retrieve the current session and edit their own name. Future features will restrict operational access. |
 
-A decisão mais recente substitui as antigas restrições de Admin (não gerenciar pares/Owner, permissões exclusivas de Owner etc.) dos documentos gerais. Não criar distinções adicionais entre Owner/Admin. A proteção do último Owner é uma invariante de conta aplicada igualmente aos dois atores, não uma permissão exclusiva. Grants e flags ficam fora desta entrega; a única diferença futura definida é a ativação/desativação de funcionalidades, exclusiva do Owner.
+The latest decision supersedes earlier Admin restrictions in the general documents, including restrictions on managing peers or Owners and Owner-only permissions. Do not introduce additional distinctions between Owner and Admin. The last Owner safeguard applies equally to both roles. Grants and flags are out of scope. The only confirmed future difference is Owner-exclusive control over enabling and disabling features.
 
-Autenticação determina identidade; autorização determina operações permitidas. Roles e conta ativa devem ser validadas no servidor com dados atuais, sem confiar no cliente. Preservar interface de política de autorização.
+Authentication establishes identity. Authorization determines allowed operations. The server must validate roles and active status against current data without trusting the client. Preserve the authorization policy interface.
 
-## Fora do escopo inicial
+## Outside the initial scope
 
-Cadastro público, provedores sociais, listagem e criação via UI/API, gestão completa de usuários, alteração de e-mail, recuperação automática, MFA, gestão de permissões/flags e implementação do frontend. Os scripts, a alteração de role via PATCH administrativo, a edição de perfil e o bloqueio/recuperação estão incluídos.
+Public registration, social providers, listing and creation via UI or API, full user management, email changes, automated recovery, MFA, permission and flag management, and frontend implementation are excluded. Scripts, administrative role changes via PATCH, profile editing, lockout, and recovery are included.
 
-**Fontes:** Functionalities.md §1, §1.1; Product.md §§4–5; API.md §§1.2 e 3; anotações de 23/12/2026 no arquivo anterior 01 e na mensagem de revisão.
+**Sources** include Functionalities.md §1 and §1.1, Product.md §§4–5, API.md §§1.2 and 3, and the December 23, 2026 annotations in the previous file 01 and review message.
