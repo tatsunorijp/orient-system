@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1798046987206,
+      "tag": "0000_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798046987470,
+      "tag": "0001_access_invariants",
+      "breakpoints": true
+    }
+  ]
+}

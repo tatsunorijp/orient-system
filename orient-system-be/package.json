@@ -1,0 +1,41 @@
+{
+  "name": "orient-system-backend",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26"
+  },
+  "scripts": {
+    "dev": "wrangler dev --local-protocol https",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "wrangler d1 migrations apply DB --local",
+    "user:create": "node infrastructure/scripts/create.ts",
+    "user:reset-password": "node infrastructure/scripts/reset-password.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "check": "tsc --noEmit && eslint . && prettier --check . && vitest run",
+    "openapi": "node infrastructure/scripts/openapi.ts"
+  },
+  "dependencies": {
+    "better-auth": "1.7.31",
+    "drizzle-orm": "0.45.4",
+    "hono": "5.0.5",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261217.1",
+    "@eslint/js": "10.0.1",
+    "@inquirer/prompts": "10.0.2",
+    "@types/node": "22.20.8",
+    "drizzle-kit": "0.31.11",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.77.0",
+    "vitest": "4.1.12",
+    "wrangler": "4.177.0"
+  }
+}

@@ -1,0 +1,74 @@
+# Orient System backend
+
+The Manager access module runs on Hono, Better Auth and a dedicated Cloudflare D1 binding. The [login specification](../documentation/login/BE/README.md) takes precedence over the older roadmap and role matrix. Login ships first. Roles are lowercase. Owners and admins have equal authority for this increment.
+
+## Local setup
+
+Run commands in `orient-system-be`. Use Node 22.22.2+, 24.15+ or 26 and pnpm 10.34.10. The root package owns dependencies for the Worker, contracts, database and scripts. On a machine with dependencies already installed, `node --run check` and `node --run dev` also work without a global pnpm.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm db:migrate
+pnpm check
+```
+
+Create a unique local signing secret once per checkout. This command refuses to overwrite an existing file.
+
+```sh
+node -e 'require("node:fs").writeFileSync(".dev.vars", "BETTER_AUTH_SECRET="+require("node:crypto").randomBytes(48).toString("base64url")+"\n",{flag:"wx",mode:0o600})'
+```
+
+The checked-in Wrangler config is for a fictional local installation. Confirm the D1 UUID against the selected config. Use fictional data and select `owner` for the first account.
+
+```sh
+pnpm user:create --instance demo --env local
+pnpm user:reset-password --instance demo --env local
+pnpm dev
+```
+
+Run the reset command only when recovery is needed. Both scripts require a terminal, an explicit installation and environment, the database ID and a repeated hidden password. They refuse password arguments. Confirm identity independently before reset. Duplicate email addresses fail without overwriting the existing account.
+
+Use `https://localhost:8787` with the local Wrangler certificate. The configured Manager origin is `https://localhost:5173`. Browser requests use `credentials: "include"`. Send the exact Manager Origin on mutations and use JSON. Responses use `Cache-Control: no-store`.
+
+| Method | Path                       | Behavior                                                                                                             |
+| ------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| POST   | `/api/auth/sign-in/email`  | Accepts only email and password. Returns a host-only Secure, HttpOnly, SameSite=Lax cookie and `{"redirect":false}`. |
+| GET    | `/api/v1/admin/session`    | Returns the current domain user and UTC expiresAt under data.                                                        |
+| PATCH  | `/api/v1/admin/users/me`   | Changes only the authenticated user's name.                                                                          |
+| PATCH  | `/api/v1/admin/users/{id}` | Owners and admins can change name, role and active status. At least one field is required.                           |
+| POST   | `/api/auth/sign-out`       | Revokes the signed-in session and clears its cookie. Other devices remain signed in.                                 |
+
+Run `pnpm --silent openapi` to emit OpenAPI 3.1 JSON for the three application routes. The two native operations use Better Auth's server API. The pinned sign-in response contains a token and technical identity. The HTTP boundary removes both. Wrong passwords, missing accounts, inactive accounts and missing profiles return the same native `INVALID_EMAIL_OR_PASSWORD` response. No catch-all auth handler, signup, password change, public recovery, user listing or test actor is exposed.
+
+## Consistency and security decisions
+
+- Better Auth owns the immutable email, credential and sessions. Normalize email by trimming and lowercasing. The profile owns its UUID, role and display name. A trigger synchronizes the name to the identity. Names allow 1–120 characters after trimming and exclude control characters.
+- New passwords require six Unicode code points and fit Better Auth's limit of 128 UTF-16 code units. The application passes the password unchanged to the library. Six characters are weak. Use long unique passwords and deliver them privately through a verified channel.
+- The API limits sign-in to 20 requests per source IP per UTC minute using Cloudflare's trusted connecting IP. Missing IPs share a fallback bucket. Adjust after observing traffic behind shared networks. Rate-limited and malformed requests never increment the account counter. The hourly job clears old buckets.
+- Only a failed Better Auth password verification increments an active account's counter. Ten consecutive failures persistently lock any account, including the last owner. A correct login clears earlier failures. Targeted lockout remains a denial-of-service risk. Monitor the `account.locked` event and keep an authorized operator available.
+- D1 checks the access version captured before verification when inserting a session or recording a failure. Deactivation, lockout and reset change the version and delete sessions atomically. Login success and counter reset share one insert transaction. A guarded PATCH rechecks the actor inside the write. Triggers reject last-owner removal and reactivation of locked accounts. The audit insert depends on the preceding update count within the same [D1 batch](https://developers.cloudflare.com/d1/worker-api/d1-database/#batch).
+- Creation stages a native Better Auth signup in memory with automatic sign-in disabled. One D1 batch persists the linked records and audit entry. Recovery uses Better Auth's password API and internal adapter. Its update triggers revocation, lock clearing and auditing. Administrative deactivation survives reset. After a timeout or an unconfirmed result, inspect the profile status, session count and audit events before retrying. Never print the credential or token columns.
+- [Session refresh](https://better-auth.com/docs/concepts/session-management) and cookie caching are disabled. The signed-cookie helper is server-only. A single join checks the active profile and session before Better Auth could discard an expired row. The deadline is inclusive for denial at exactly 604800 seconds. Recognized expired cookies yield `SESSION_EXPIRED`. Missing, discarded, invalid, revoked or purged cookies yield `UNAUTHENTICATED`. The hourly cron removes sessions expired for at least an hour, normally retaining expired rows for one to two hours. Cleanup never determines authorization.
+
+## Installation and remote operations
+
+Keep one Worker, database, domain pair and secret per installation and environment. Keep the Manager and API behind a private perimeter until the target environment passes smoke tests. Do not deploy the demo config.
+
+1. Create an ignored `infrastructure/cloudflare/<instance>.<env>.private.json` from `wrangler.json`. Use `local`, `staging` or `production`. Change the Worker name, `vars.INSTANCE`, `vars.ENVIRONMENT`, both exact HTTPS origins, and the dedicated database name and UUID. Use same-site domains for the Manager and API. Set `main` to `../../apps/api/src/index.ts` and `migrations_dir` to `../../packages/database/migrations`. Adjust or omit the relative JSON schema path.
+2. For remote operation, set the Cloudflare `account_id` and set `remote: true` on the sole D1 binding named `DB`. Omit preview database overrides. Supply scoped `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in the operator's secure environment. The scripts verify the remote name and UUID using Cloudflare's API, then use [Wrangler's binding proxy](https://developers.cloudflare.com/workers/wrangler/api/#getplatformproxy). Production requires typing `PRODUCTION` separately. Keep infrastructure credentials out of Worker bindings.
+3. Confirm the account, database, domains and backup before applying migrations. Set a unique `BETTER_AUTH_SECRET` using Wrangler secrets. Use the commands below with the intended private config. For the first real Owner, enter the installation-specific details from the private provisioning instructions interactively. Never commit a personal seed.
+4. Validate staging with fictional data before production. Verify cookie delivery over the actual domains, CPU budget for password hashing, the scheduled cleanup, remote reset and audit rollback. The local suite runs on workerd with emulated D1. It does not access live Cloudflare resources.
+
+```sh
+config=infrastructure/cloudflare/example.staging.private.json
+pnpm exec wrangler d1 migrations apply DB --remote --config "$config"
+pnpm exec wrangler secret put BETTER_AUTH_SECRET --config "$config"
+pnpm user:create --instance example --env staging
+pnpm user:reset-password --instance example --env staging
+```
+
+## Verification
+
+`pnpm check` runs strict TypeScript, ESLint, Prettier and Vitest. Tests exercise the policies, input and output contracts, operator targeting, two isolated Workers, real Better Auth cookies, replay, concurrent lockout, last-owner protection, in-flight credential changes, failing writes and database outages. `pnpm exec wrangler deploy --dry-run --outdir dist` verifies bundling without publishing.
+
+Generate schema migrations with `pnpm db:generate`. Use a custom Drizzle migration for triggers. Apply SQL with Wrangler only. When upgrading Better Auth, recheck the adapter schema, password behavior, session hook fields, signed cookie verification, login response filtering and logout failure handling.
