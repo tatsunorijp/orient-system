@@ -20,7 +20,7 @@ Deliver Manager authentication, persistent sessions, user identity, and basic pr
 
 This revision draws on the five general v0.4 documents supplied on December 23, 2026 ([Product](../../all/Product.md), [Functionalities](../../all/Functionalities.md), [Models](../../all/Models.md), [API](../../all/API.md), and [Architecture](../../all/Architecture.md)), the six earlier login documents, the `edit:` annotations, and additional decisions by the project lead.
 
-Explicit project decisions and current feature requirements take precedence over earlier proposals. See the [backend guide](../../../orient-system-be/README.md) for local setup and verification, and [architecture decisions](../../decisions/README.md) for rationale.
+Explicit project decisions and current feature requirements take precedence over earlier proposals. See the [backend guide](../../../orient-system-be/README.md) for local setup and verification, and [architecture decisions](../../../orient-system-be/documents/README.md) for rationale.
 
 - **Confirmed** means an explicit decision or a requirement from the general documents that still applies.
 - **Proposed** marks a new detail awaiting review by the project lead.

@@ -1,6 +1,6 @@
 # Orient System backend
 
-The Manager access module runs on Hono, Better Auth and a dedicated Cloudflare D1 binding. Login is the first backend feature. See the [login specification](../documentation/login/BE/README.md) and [architecture](../documentation/all/Architecture.md#4-internal-backend-architecture). Roles are lowercase. Owners and admins have equal authority for this increment.
+The Manager access module runs on Hono, Better Auth and a dedicated Cloudflare D1 binding. Login is the first backend feature. See the [login specification](../specifications/login/BE/README.md) and [architecture](../specifications/all/Architecture.md#4-internal-backend-architecture). The [backend decisions](documents/README.md) explain the technical choices. Roles are lowercase. Owners and admins have equal authority for this increment.
 
 ## Application boundaries
 
@@ -75,6 +75,6 @@ pnpm user:reset-password --instance example --env staging
 
 ## Verification
 
-`pnpm check` runs separate Worker and full-project TypeScript checks, ESLint, Prettier and Vitest. See the [acceptance map](../documentation/login/BE/05-Acceptance-Criteria.md#local-verification-map). Tests exercise the policies, input and output contracts, operator targeting, two isolated Workers, real Better Auth cookies, replay, concurrent lockout, last-owner protection, in-flight credential changes, failing writes and database outages. `pnpm bundle` runs Wrangler in dry-run mode. The [CI workflow](../.github/workflows/backend.yml) installs from the frozen lockfile and runs both commands without deployment credentials.
+`pnpm check` runs separate Worker and full-project TypeScript checks, ESLint, Prettier and Vitest. See the [acceptance map](../specifications/login/BE/05-Acceptance-Criteria.md#local-verification-map). Tests exercise the policies, input and output contracts, operator targeting, two isolated Workers, real Better Auth cookies, replay, concurrent lockout, last-owner protection, in-flight credential changes, failing writes and database outages. `pnpm bundle` runs Wrangler in dry-run mode. The [CI workflow](../.github/workflows/backend.yml) installs from the frozen lockfile and runs both commands without deployment credentials.
 
-Generate schema migrations with `pnpm db:generate`. Use a custom Drizzle migration for triggers. Apply SQL with Wrangler only. When upgrading [Better Auth 1.7.31](../documentation/login/BE/04-Architecture.md#sessions-and-better-auth), recheck the adapter schema, password behavior, session hook fields, signed cookie verification, login response filtering and logout failure handling.
+Generate schema migrations with `pnpm db:generate`. Use a custom Drizzle migration for triggers. Apply SQL with Wrangler only. When upgrading [Better Auth 1.7.31](../specifications/login/BE/04-Architecture.md#sessions-and-better-auth), recheck the adapter schema, password behavior, session hook fields, signed cookie verification, login response filtering and logout failure handling.

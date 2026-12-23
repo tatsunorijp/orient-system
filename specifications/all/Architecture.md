@@ -46,7 +46,8 @@ The website consumes only documented public endpoints, using an API base URL con
 - `orient-system-management/` contains Manager instructions. The client is outside the login increment.
 - `orient-system-be/` is one pnpm workspace with a single package manifest and lockfile. `apps/api/src/index.ts` exposes fetch and scheduled cleanup. `app.ts` composes Hono and the access router. `shared/` contains HTTP helpers and Manager policies.
 - Backend `packages/contracts/` holds Zod and OpenAPI, and `packages/database/` holds the Drizzle schema and migrations. Both are source directories. `infrastructure/scripts/` contains operator entry points. `tests/` exercises the Worker and isolated D1 databases.
-- `documentation/` and `.github/workflows/backend.yml` live at repository root.
+- `specifications/` holds temporary development specifications. Keep lasting documentation with the responsible Manager or backend module. Backend architecture decisions live in [orient-system-be/documents/](../../orient-system-be/documents/README.md).
+- The backend validation workflow lives at `.github/workflows/backend.yml`.
 
 The Manager consumes the generated [access contract](../login/BE/03-API.md). Keep private manifests, credentials, dumps and per-installation data outside Git. Version public contracts before website integration.
 
@@ -69,7 +70,7 @@ Login is the first backend feature. Bind each request to its installation and re
 
 Use the server-validated actor and current role. `owner` and `admin` have equal authority, including peer edits. Only the Owner will control feature activation. Grants, flags and user dashboards are deferred. No test actor is mounted. Keep remote administration behind a private perimeter pending staging checks.
 
-Better Auth manages email credentials and independent sessions. Each session expires after exactly seven days without renewal. Logout revokes one session. Lockout, deactivation and recovery revoke all sessions. See the [access integration](../login/BE/04-Architecture.md) and [decisions](../decisions/README.md) for the security boundaries and upgrade checks.
+Better Auth manages email credentials and independent sessions. Each session expires after exactly seven days without renewal. Logout revokes one session. Lockout, deactivation and recovery revoke all sessions. See the [access integration](../login/BE/04-Architecture.md) and [decisions](../../orient-system-be/documents/README.md) for the security boundaries and upgrade checks.
 
 ### 4.2. D1, concurrency, and consistency
 

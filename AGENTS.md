@@ -19,8 +19,10 @@ Use strict TypeScript, pnpm and GitHub Actions for continuous integration. Check
 
 ## Finding context
 
+Use `specifications/` for temporary development material. As features mature, move lasting guidance to the responsible Manager or backend module. Use feature Markdown files for behavior and decisions, READMEs for setup and usage, and AGENTS.md files for concise working instructions and links.
+
 For each request, identify the feature and layer involved. Consult documentation only when it helps with the task.
 
-1. Start in the feature's directory under `documentation/`. If there is an index, use it to find the relevant document. For example, `documentation/login/BE/README.md` guides you through the login backend documentation.
-2. For general questions, choose the relevant file in `documentation/all/` from `Product.md`, `Functionalities.md`, `Architecture.md`, `Models.md`, and `API.md`.
+1. Start with the feature's documentation in the responsible module and any current material under `specifications/`. Follow the relevant index. For example, `specifications/login/BE/README.md` guides you through the login backend documentation.
+2. For general questions, choose the relevant file in `specifications/all/` from `Product.md`, `Functionalities.md`, `Architecture.md`, `Models.md`, and `API.md`.
 3. Search for specific headings or terms and read only the sections you need. Expand the search if context is missing or a discrepancy affects the request. Avoid loading all documentation for every task.
