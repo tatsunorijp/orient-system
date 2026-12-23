@@ -1,6 +1,6 @@
 # 05 — Acceptance criteria and open decisions
 
-**Version 0.3** · Implementation checklist · No tests have been run.
+**Version 0.3** · Implementation checklist · Local coverage below. Remote acceptance remains pending.
 
 ## Acceptance criteria
 
@@ -59,7 +59,7 @@
 - Unit tests cover application rules, expiration with a controlled clock, edit validation, role policies, and last Owner protection.
 - Realistic Workers/D1 HTTP integration tests cover migrations, native login, concurrent sessions, revocation, manual reset, concurrency, profile consistency, recognized expiration, missing cookies, and isolation.
 - Contract tests cover application Zod/OpenAPI schemas. Verify the pinned Better Auth protocol, cookies, and native codes. Check envelopes and DTOs for secrets.
-- Security tests cover CSRF/CORS, mass assignment, IDOR, login rate limits per origin, per-account lockout and concurrency, disabled native endpoints, inactive account bypass attempts, and session caching.
+- Security tests cover CSRF/CORS, mass assignment, IDOR, login rate limits per source IP, per-account lockout and concurrency, disabled native endpoints, inactive account bypass attempts, and session caching.
 - Avoid waiting seven days by injecting a clock into application rules or using controlled session fixtures in an isolated database consistent with library behavior. Use two test databases with separate secrets. Never use real Owner credentials. Defer Manager E2E tests to a later increment.
 
 ## Confirmed decisions
@@ -73,7 +73,7 @@
 | Concurrent sessions | Allowed, independent, and persisted |
 | Logout | Current session only |
 | Deactivation or reset | Revokes all user sessions |
-| Initial Owner | Manual provisioning with the values in file 02 |
+| Initial Owner | Manual provisioning from private operator instructions |
 | Application API expiration | 401 `SESSION_EXPIRED` when recognized, otherwise 401 `UNAUTHENTICATED` |
 | User editing | Owner and Admin can edit name, role, and isActive. Everyone can edit their own name. Email is immutable and technical fields are read-only |
 | Administrative roles | Equal permissions. Only Owner will enable or disable features in the future |
@@ -82,21 +82,22 @@
 | Scripts | Account creation and recovery/reset required. Authorized operators need no prior login |
 | MFA, email, and public registration | Defer MFA and automated email. Disable public registration |
 
-## Open decisions and proposals for review
+## Local verification map
 
-| ID | Topic | Status or proposal |
-|---|---|---|
-| D-01 | Better Auth, Drizzle, and D1 versions | Pin versions and verify compatibility, migrations, sessions without refresh, lockout integration, and scripts |
-| D-02 | Expired session classification | Validate secure lookup, retention, and cleanup. An absent cookie is indistinguishable from a discarded one |
-| D-03 | Scripts | Confirm interface, authorized remote D1 binding access, and a Better Auth mechanism for reset and secure delivery without public reset |
-| D-04 | Editable fields | Name, role, and isActive are approved business fields. Interpret ID, technical link, timestamps, and security controls as read-only. Use the script for passwords |
-| D-05 | Routes and DTOs | Validate PATCH /admin/users/me, SessionDTO with expiresAt and no grants or flags, and ACCOUNT_LOCKED for administrative reactivation attempts |
-| D-06 | Lockout and recovery | Count consecutive failures and reset on successful login. Persist the counter and lockedAt to distinguish lockout from administrative deactivation. Reset alone leaves deactivated accounts inactive. Protect the last Owner against intentional removal while allowing automatic lockout |
-| D-07 | Password and abuse controls | Six characters without composition rules and ten failures are fixed. Validate maximum length, normalization, and additional rate limits by origin. Record short-password and malicious lockout risks |
-| D-08 | Cookies and CSRF | Use a host-only HttpOnly/Secure/SameSite=Lax cookie. Validate subdomains, CSRF protection, and native token exposure |
-| D-09 | Identity consistency and auditing | Validate canonical source, physical schema, atomicity of counter updates, revocation and reset, reconciliation, and minimum auditing |
+Run `pnpm check` in [the backend](../../../orient-system-be/README.md). The following map identifies related automated checks. It does not certify remote operations.
 
-These open issues do not reopen the decisions on equal Owner and Admin permissions, immutable email, the ten-failure limit, mandatory scripts, or session duration.
+| Test file under `tests/` | Acceptance criteria |
+|---|---|
+| `access.test.ts` | AC-13, 19, 21, 29–30, 41, 44. Domain deadline, edit policy, schemas and target selection |
+| `sessions.test.ts` | AC-01, 03–08, 10, 12–13, 16–18, 23, 28, 47. Cookies, replay, expiration and independent sessions |
+| `authorization.test.ts` | AC-09, 14, 19–22, 25–26, 37–41, 46. Two installations, stale actors, competing owner edits and recovery |
+| `concurrency.test.ts` | AC-11, 15, 25, 27–36, 42–45. Credential races, lockout, audit rollback, persisted counters and D1 guards |
+| `http.test.ts` | AC-02–03, 23–25, 27–28, 42. Origin checks, limits, native route exclusions and stale denial |
+| `contract.test.ts` | AC-01, 03, 05, 07–08, 10, 18–20, 28. Generated schemas against Worker responses |
+
+## Validation still needed
+
+Local checks cover pinned library behavior, isolated migrations, script operations and independent authentication contexts. Test actual Worker restarts, remote D1 configuration and recovery, interactive operator safeguards, scheduled execution, browser cookies across real domains, credential delivery and CPU limits in authorized staging. Review rate limits under shared IPs, monitoring, reconciliation and audit retention. Short passwords and targeted account lockout remain accepted product risks. No live deployment is implied.
 
 ## Definition of Done
 

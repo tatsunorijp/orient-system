@@ -11,7 +11,7 @@ Each instance has one database and one physical restaurant. There is no `Tenant`
 ## 2. Types and enums
 
 ```ts
-type UserRole = 'OWNER' | 'ADMIN' | 'USER';
+type UserRole = 'owner' | 'admin' | 'user';
 type OrderStatus = 'RECEIVED' | 'PREPARING' | 'READY' | 'OUT_FOR_DELIVERY' | 'COMPLETED' | 'CANCELLED';
 type FulfillmentType = 'PICKUP' | 'DELIVERY' | 'DINE_IN';
 type OrderSource = 'MANUAL' | 'WEB' | 'WHATSAPP' | 'PHONE' | 'IN_PERSON';
@@ -70,27 +70,29 @@ Keep `WebsiteSettings` and branding fields out of the database. Each customer's 
 
 ## 7. User and UserPermission — access phase
 
-| User (`users`) | Type | Rule |
+| User (logical projection) | Type | Rule |
 |---|---|---|
 | id | UUID | PK |
 | authSubject | string | Unique authentication system ID |
 | name | string | Required |
 | email | string | Unique, normalized |
-| role | UserRole | OWNER/ADMIN/USER |
+| role | UserRole | owner/admin/user |
 | isActive | boolean | Logical deactivation |
 | lastLoginAt | datetime? | Server-generated |
 | createdAt, updatedAt | datetime | Server-generated |
 
-Better Auth manages identities, credentials, and sessions in its own tables (user/account/session/verification, depending on version). `User` is the domain authorization profile linked by authSubject. Avoid physical table name collisions by using a name such as `staff_users`. Confirm the D1 schema and adapter before migration. Never duplicate credentials. Each token expires after seven days. Login creates an independent session, logout revokes the current one, and deactivation or reset revokes all sessions. Before the user module is available, use a SYSTEM actor in the private environment with null human authorship or a reference to an operator authenticated at the perimeter. Never simulate an authenticated USER in production. Exclude `authSubject` from public user DTOs. Never store plaintext passwords or tokens. Prevent deactivation of the last Owner, including under concurrency. Admin cannot change Owner or Admin accounts or expand access.
+Better Auth owns credentials, immutable normalized email and sessions. The `staff_users` profile links to the identity by `authSubject`. A trigger mirrors name changes to the identity. Keep technical links and security fields out of DTOs. See the [login model](../login/BE/02-User-Model.md) for lockout, version guards and fixed seven-day sessions. Owner and Admin have equal authority. Intentional last-Owner removal is prohibited. Automatic lockout still applies.
+
+UserPermission and grants below are deferred.
 
 | UserPermission (`user_permissions`) | Type | Rule |
 |---|---|---|
 | userId | UUID | FK User |
-| permissionKey | string | Allowed set for USER |
+| permissionKey | string | Allowed set for `user` |
 | grantedByUserId | UUID | FK User, authorized Owner |
 | createdAt | datetime | Server-generated |
 
-Use a composite primary key (`userId`, `permissionKey`). Store only additional USER grants. Keep role rights in code. Revoke grants when roles change. Avoid duplicating effective permissions. Record grants and revocations in AuditLog.
+Use a composite primary key (`userId`, `permissionKey`). Store only additional `user` grants. Keep role rights in code. Revoke grants when roles change. Avoid duplicating effective permissions. Record grants and revocations in AuditLog.
 
 ## 8. Category (categories)
 

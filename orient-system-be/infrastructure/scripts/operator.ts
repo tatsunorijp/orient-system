@@ -7,7 +7,10 @@ import {
   name,
   password as passwordSchema,
 } from "../../packages/contracts/access.ts";
-import { createAccount, resetPassword } from "./accounts.ts";
+import {
+  createAccount,
+  resetPassword,
+} from "../../apps/api/src/modules/access/operator.ts";
 import { checkTarget, checkRemote, selection } from "./target.ts";
 
 export async function run(action: "create" | "reset") {
@@ -86,10 +89,16 @@ export async function run(action: "create" | "reset") {
         .first();
       if (!applied) throw new Error("Unmigrated database");
       const data = { email: address, password: credential };
-      const id = profile
-        ? await createAccount(db, { ...data, ...profile })
+      const requestId = crypto.randomUUID();
+      const result = profile
+        ? {
+            id: await createAccount(db, { ...data, ...profile }, requestId),
+            requestId,
+          }
         : await resetPassword(db, data);
-      console.log(`Verified ${action} for profile ${id}.`);
+      console.log(
+        `Verified ${action} for profile ${result.id}. Audit request ${result.requestId}.`,
+      );
     } finally {
       await proxy.dispose();
     }

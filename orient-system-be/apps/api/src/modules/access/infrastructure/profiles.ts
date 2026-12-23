@@ -1,64 +1,12 @@
-import { and, eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
-import {
-  staff,
-  session,
-  user,
-} from "../../../../../../packages/database/schema.ts";
-import { userDTO } from "../../../../../../packages/contracts/access.ts";
-import {
-  AccessError,
-  administrators,
-  requireActive,
-} from "../domain/policy.ts";
+import { AccessError, administrators, type Profile } from "../domain/policy.ts";
 import type { Profiles } from "../application/edit.ts";
-import type { Bindings } from "../../../env.ts";
-import { authFor } from "./auth.ts";
 
-function project(row: typeof staff.$inferSelect, email: string) {
-  return userDTO.parse({
-    id: row.id,
-    name: row.name,
-    email,
-    role: row.role,
-    isActive: row.isActive,
-    lastLoginAt: row.lastLoginAt?.toISOString() ?? null,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  });
-}
-
-export async function authenticate(env: Bindings, headers: Headers) {
-  const token = await authFor(env).api.signedSession({ headers });
-  if (!token) throw new AccessError("UNAUTHENTICATED");
-  const [row] = await drizzle(env.DB)
-    .select({
-      staff,
-      email: user.email,
-      sessionId: session.id,
-      expiresAt: session.expiresAt,
-    })
-    .from(session)
-    .innerJoin(user, eq(session.userId, user.id))
-    .innerJoin(
-      staff,
-      and(
-        eq(staff.authSubject, user.id),
-        eq(staff.accessVersion, session.accessVersion),
-      ),
-    )
-    .where(eq(session.token, token));
-  return requireActive(
-    row
-      ? {
-          user: project(row.staff, row.email),
-          sessionId: row.sessionId,
-          expiresAt: row.expiresAt.getTime(),
-        }
-      : null,
-    Date.now(),
-  );
-}
+type ProfileRow = Pick<Profile, "id" | "name" | "email" | "role"> & {
+  is_active: number;
+  created_at: number;
+  updated_at: number;
+  last_login_at: number | null;
+};
 
 export function profiles(db: D1Database): Profiles {
   return {
@@ -110,7 +58,7 @@ export function profiles(db: D1Database): Profiles {
         )
         .bind(target);
       try {
-        const [write, log, result] = await db.batch<Record<string, unknown>>([
+        const [write, log, result] = await db.batch<ProfileRow>([
           update,
           audit,
           read,
@@ -118,21 +66,18 @@ export function profiles(db: D1Database): Profiles {
         const row = result.results[0];
         if (!row) throw new AccessError("NOT_FOUND");
         if (!write.results.length) throw new AccessError("FORBIDDEN");
-        if (log.meta.changes !== 1)
-          throw new AccessError("SERVICE_UNAVAILABLE");
-        return userDTO.parse({
+        if (log.meta.changes !== 1) throw new Error("Missing edit audit");
+        return {
           id: row.id,
           name: row.name,
           email: row.email,
           role: row.role,
           isActive: !!row.is_active,
           lastLoginAt:
-            row.last_login_at === null
-              ? null
-              : new Date(Number(row.last_login_at)).toISOString(),
-          createdAt: new Date(Number(row.created_at)).toISOString(),
-          updatedAt: new Date(Number(row.updated_at)).toISOString(),
-        });
+            row.last_login_at === null ? null : new Date(row.last_login_at),
+          createdAt: new Date(row.created_at),
+          updatedAt: new Date(row.updated_at),
+        };
       } catch (error) {
         if (error instanceof Error) {
           if (error.message.includes("LAST_OWNER"))

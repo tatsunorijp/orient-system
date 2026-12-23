@@ -15,7 +15,7 @@ Each restaurant has an independent single-tenant installation with its own domai
 - `orient-system-management/AGENTS.md` covers the Manager, the responsive web application for restaurant management.
 - `orient-system-be/AGENTS.md` covers the backend, the source of truth for data and business rules.
 
-Existing project settings and approved technical documentation take precedence over the planned stack. The planned common tools are TypeScript in strict mode, pnpm for package management, and GitHub Actions for CI/CD. Check the relevant layer's `AGENTS.md` for its specific technologies.
+Use strict TypeScript, pnpm and GitHub Actions for continuous integration. Check the layer instructions for specific technologies. Follow explicit project decisions, then current feature specifications, then general guidance. Older proposals and incidental dependencies cannot override confirmed decisions. Surface unresolved conflicts before changing product behavior or the stack.
 
 ## Finding context
 

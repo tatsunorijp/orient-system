@@ -3,13 +3,15 @@ import { createAuthEndpoint, isAPIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { verifyPassword } from "better-auth/crypto";
 import { drizzle } from "drizzle-orm/d1";
-import { and, eq } from "drizzle-orm";
+import { recordFailure } from "./login.ts";
+import type { LoginAttempt, Credentials } from "../application/access.ts";
+import { eq } from "drizzle-orm";
 import * as schema from "../../../../../../packages/database/schema.ts";
 import {
   minPasswordLength,
   maxPasswordLength,
 } from "../../../../../../packages/contracts/access.ts";
-import { lifetimeSeconds, maxFailures, AccessError } from "../domain/policy.ts";
+import { lifetimeSeconds } from "../domain/policy.ts";
 import type { Bindings } from "../../../env.ts";
 
 export const passwordOptions = {
@@ -30,13 +32,12 @@ const signedSession = createAuthEndpoint(
     ),
 );
 
-type Attempt = { subject: string; version: number; requestId?: string };
 export function authFor(
   env: Pick<
     Bindings,
     "DB" | "API_ORIGIN" | "MANAGER_ORIGIN" | "BETTER_AUTH_SECRET"
   >,
-  attempt?: Attempt,
+  attempt?: LoginAttempt,
 ) {
   const db = drizzle(env.DB);
   return betterAuth({
@@ -97,70 +98,33 @@ export function authFor(
   });
 }
 
-export async function recordFailure(db: D1Database, attempt: Attempt) {
-  const result = await db
-    .prepare(
-      `UPDATE staff_users SET
-    failed_login_attempts=failed_login_attempts+1,
-    locked_at=CASE WHEN failed_login_attempts+1=?1 THEN ?2 ELSE NULL END,
-    is_active=failed_login_attempts+1 < ?1, updated_at=?2
-    WHERE auth_subject=?3 AND access_version=?4 AND is_active=1
-    RETURNING is_active`,
-    )
-    .bind(maxFailures, Date.now(), attempt.subject, attempt.version)
-    .first<{ is_active: number }>();
-  if (result?.is_active === 0)
-    console.warn({
-      action: "account.locked",
-      status: "locked",
-      requestId: attempt.requestId,
-    });
+// Drizzle wraps the D1 trigger abort in a query error. Other failures must remain observable.
+function staleLogin(error: unknown) {
+  for (let i = 0; i < 5 && error instanceof Error; i++, error = error.cause) {
+    if (/\bSTALE_LOGIN\b/.test(error.message)) return true;
+  }
+  return false;
 }
 
-export async function limitLogin(db: D1Database, ip: string) {
-  const window = Math.floor(Date.now() / 60000);
-  const row = await db
-    .prepare(
-      `INSERT INTO login_limits(source,window,attempts) VALUES (?, ?, 1)
-   ON CONFLICT(source) DO UPDATE SET window=excluded.window,
-   attempts=CASE WHEN window=excluded.window THEN attempts+1 ELSE 1 END
-   RETURNING attempts`,
-    )
-    .bind(ip, window)
-    .first<{ attempts: number }>();
-  if (!row) throw new AccessError("SERVICE_UNAVAILABLE");
-  if (row.attempts > 20) throw new AccessError("RATE_LIMITED");
-}
-
-export async function signIn(
+export async function issue(
   env: Bindings,
-  body: { email: string; password: string },
-  requestId: string,
+  body: Credentials,
+  attempt?: LoginAttempt,
 ) {
-  const { staff, user } = schema;
-  const [attempt] = await drizzle(env.DB)
-    .select({ subject: staff.authSubject, version: staff.accessVersion })
-    .from(staff)
-    .innerJoin(user, eq(user.id, staff.authSubject))
-    .where(and(eq(user.email, body.email), eq(staff.isActive, true)));
-  const auth = authFor(env, attempt ? { ...attempt, requestId } : undefined);
+  const auth = authFor(env, attempt);
   try {
     const { headers, response } = await auth.api.signInEmail({
       body,
       headers: new Headers({ origin: env.MANAGER_ORIGIN }),
       returnHeaders: true,
     });
-    // Only the host-only cookie leaves this boundary. Better Auth also returns a raw token and subject.
-    return Response.json({ redirect: response.redirect }, { headers });
+    // Never forward the native token, identity or arbitrary provider headers.
+    if (response.redirect || !headers.has("set-cookie"))
+      throw new Error("Unexpected sign-in response");
+    return headers.getSetCookie();
   } catch (error) {
-    if (isAPIError(error) && error.statusCode === 401)
-      return Response.json(
-        {
-          code: "INVALID_EMAIL_OR_PASSWORD",
-          message: "Invalid email or password",
-        },
-        { status: 401 },
-      );
+    if ((isAPIError(error) && error.statusCode === 401) || staleLogin(error))
+      return null;
     throw error;
   }
 }
@@ -176,17 +140,7 @@ export async function signOut(
     .select({ id: schema.session.id })
     .from(schema.session)
     .where(eq(schema.session.id, sessionId));
-  if (!result.ok || remaining) throw new AccessError("SERVICE_UNAVAILABLE");
-  return result;
-}
-
-export async function cleanup(db: D1Database, now: number) {
-  await db.batch([
-    db
-      .prepare("DELETE FROM auth_sessions WHERE expires_at <= ?")
-      .bind(now - 3600000),
-    db
-      .prepare("DELETE FROM login_limits WHERE window < ?")
-      .bind(Math.floor(now / 60000)),
-  ]);
+  if (!result.ok || remaining || !result.headers.has("set-cookie"))
+    throw new Error("Unconfirmed revocation");
+  return result.headers.getSetCookie();
 }

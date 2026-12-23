@@ -1,16 +1,16 @@
 # Orient System — Backend
 
-Follow `../AGENTS.md` for product, architecture, language, and tooling guidelines. Write all files and artifacts in English regardless of the language of the request.
+## Confirmed stack
 
-The backend is the source of truth for data and business rules. Implement use cases, persistence, authentication and authorization, public and administrative APIs, data validation, financial calculations, auditing, and external integrations here.
+Use strict TypeScript, Hono on Cloudflare Workers, Wrangler, D1, Drizzle ORM and Kit, Better Auth, Zod, OpenAPI 3.1, Vitest, pnpm, ESLint, Prettier and GitHub Actions. Node.js runs tooling, tests and operator scripts. Verify Worker support before allowing Node APIs in production. Do not add a standalone server.
 
-## Planned technologies
+## Module boundaries
 
-- Hono on Cloudflare Workers, deployed with Wrangler.
-- Cloudflare D1 with Drizzle ORM and Cloudflare R2 for object storage.
-- Better Auth for authentication, Zod for validation, and OpenAPI for REST API documentation.
-- Vitest for automated tests.
+- Keep the modular monolith feature-oriented. Compose explicit factories in `apps/api/src/app.ts` and module entry points. Resolve bindings per request.
+- Presentation handles HTTP and DTOs. Application coordinates use cases and ports. Domain owns policies and invariants. Keep both inner layers independent of frameworks, bindings and adapters.
+- Infrastructure implements ports. Use public module APIs across features. Scope route policies explicitly and authorize on the server.
+- Preserve guarded writes, atomic audit and revocation, and migration history. Keep secrets and raw exceptions out of logs.
 
-Check each dependency for compatibility with Cloudflare Workers. Do not assume that Node.js APIs or traditional server infrastructure are available.
+## Verification and references
 
-For details, start with the relevant backend files. If necessary, read only the applicable section of `../documentation/<feature>/BE/` or `../documentation/all/`.
+Run `pnpm install --frozen-lockfile`, `pnpm check` and `pnpm bundle` from this directory. Use isolated local resources. See [README](README.md) for setup and operator safeguards, [Architecture §§2–4](../documentation/all/Architecture.md) for boundaries and [login](../documentation/login/BE/README.md) for access requirements and tests.

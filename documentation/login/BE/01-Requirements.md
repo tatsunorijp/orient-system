@@ -4,7 +4,7 @@
 
 ## Context
 
-Orient System provides a common management system with independent single-tenant installations. Each customer has a dedicated Worker, D1 database, domain, and secrets. The Manager requires authentication. The public website operates independently of administrative sessions. Login, originally scheduled for a later phase, will be the first backend feature.
+Orient System provides a common management system with independent single-tenant installations. Each customer has a dedicated Worker, D1 database, domain, and secrets. The Manager requires authentication. The public website operates independently of administrative sessions. Login, originally scheduled for a later phase, is the first backend feature.
 
 ## Functional requirements
 
@@ -15,7 +15,7 @@ Orient System provides a common management system with independent single-tenant
 | AUTH-03 | Each session expires seven days (604800 s) after token creation without automatic renewal. | Confirmed |
 | AUTH-04 | Each login creates an independent session. Persist multiple concurrent valid sessions for the same account. | Confirmed |
 | AUTH-05 | Logout revokes only the current server session and clears the client credential. | Confirmed by the general documents |
-| AUTH-06 | Use an administrative script for manual password recovery without automated email. Resetting the password revokes all sessions. | Confirmed. Technical mechanism pending validation |
+| AUTH-06 | Use an administrative script for manual password recovery without automated email. Resetting the password revokes all sessions. | Confirmed. Local recovery tested. Remote validation pending |
 | AUTH-07 | Defer two-factor authentication. | Confirmed |
 | AUTH-08 | Protect administrative resources on the server, verify that the account is active, and prepare for incremental authorization. | Confirmed |
 | AUTH-09 | Retrieve the authenticated identity and session. | Confirmed in the general contracts |
@@ -26,7 +26,7 @@ Orient System provides a common management system with independent single-tenant
 | AUTH-14 | Disable public registration. | Confirmed in the general documents |
 | AUTH-15 | Owner and Admin have equal permissions. Only enabling and disabling features will be exclusive to Owner in the future. | Confirmed |
 | AUTH-16 | Require at least 6 characters with no password composition rules. | Confirmed. “Digits” means characters |
-| AUTH-17 | Lock the account on the tenth consecutive incorrect password, set isActive=false, and revoke all sessions. Only password recovery can unlock it. | Confirmed. Consecutive counting is proposed |
+| AUTH-17 | Lock the account on the tenth consecutive incorrect password, set isActive=false, and revoke all sessions. Only password recovery can unlock it. | Confirmed |
 | AUTH-18 | Deliver administrative scripts to create accounts and recover or reset passwords, including for locked accounts. | Confirmed |
 
 ## Workflows
@@ -50,16 +50,16 @@ Revoke the session used for the request and clear its cookie. Other devices stay
 
 ### Login lockout
 
-- Start a persistent counter at zero for each account. Share it across devices and IP addresses and preserve it across restarts. The proposal counts only consecutive incorrect passwords for active accounts. Normalize the email before looking up the account. Successful login resets the counter. Requests rejected before password verification (invalid JSON, rate limiting, infrastructure failure) do not count. An unknown email creates neither an account nor a user counter.
+- Start a persistent counter at zero for each account. Share it across devices and IP addresses and preserve it across restarts. Count only consecutive incorrect passwords for active accounts. Normalize the email before looking up the account. Successful login resets the counter. Requests rejected before password verification (invalid JSON, rate limiting, infrastructure failure) do not count. An unknown email creates neither an account nor a user counter.
 - The account remains active through failures one to nine. On the tenth, set `isActive=false`, record the lock reason, and revoke all sessions. Issue no valid session. Subsequent attempts, even with the correct password, cannot unlock the account. There is no timed unlock.
-- Lockout applies to every role, including the last Owner. The protected recovery script must work without an active administrative session. Prevent enumeration by returning the same generic login message for an incorrect password and for unknown, locked, or deactivated accounts. Apply origin-based rate limiting in addition to the per-account counter.
+- Lockout applies to every role, including the last Owner. The protected recovery script must work without an active administrative session. Prevent enumeration by returning the same generic login message for an incorrect password and for unknown, locked, or deactivated accounts. Apply source IP rate limiting in addition to the per-account counter.
 - An attacker could exploit lockout to interrupt another person's access. Maintain abuse controls, auditing, and an available recovery procedure. The project lead's ten-failure rule still applies.
 
 ### Manual recovery and deactivation
 
 Deliver two reusable scripts, one for account creation (`owner`, `admin`, or `user`) and one for password recovery or reset. An authorized operator verifies identity outside the system. Accept the new password through protected input using a credential mechanism supported by Better Auth. Never retrieve the old password, write plaintext passwords, manipulate hashes manually, or expose a public reset. Require at least six characters with no composition rules. Automated email and MFA are out of scope.
 
-A successful reset revokes all sessions and clears the counter. If failed attempts locked the account, it also removes the lock and restores `isActive=true`. Under the proposal, resetting an administratively deactivated account leaves it inactive. Owner and Admin can reactivate it through administrative editing unless failed attempts locked it. A PATCH to `isActive` must never bypass recovery for a locked account. Reactivation never restores old tokens. Users must log in again after revocation.
+A successful reset revokes all sessions and clears the counter. If failed attempts locked the account, it also removes the lock and restores `isActive=true`. Resetting an administratively deactivated account leaves it inactive. Owner and Admin can reactivate it through administrative editing unless failed attempts locked it. A PATCH to `isActive` must never bypass recovery for a locked account. Reactivation never restores old tokens. Users must log in again after revocation.
 
 Administrative deactivation prevents login and revokes all sessions. Keep the existing safeguard against intentional deactivation or role changes that would remove the last active Owner. Automatic lockout is a mandatory exception. The script can recover the last Owner without prior login. Never disable automatic lockout to preserve the last Owner.
 

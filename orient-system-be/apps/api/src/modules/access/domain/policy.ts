@@ -1,23 +1,42 @@
-import type {
-  ErrorCode,
-  UserDTO,
-  UserRole,
-} from "../../../../../../packages/contracts/access.ts";
+import type { UserRole } from "../../../../../../packages/contracts/access.ts";
 
 export const lifetimeSeconds = 604800;
 export const maxFailures = 10;
 export const administrators: readonly UserRole[] = ["owner", "admin"];
 
+type Failure =
+  | "FORBIDDEN"
+  | "UNAUTHENTICATED"
+  | "SESSION_EXPIRED"
+  | "LAST_OWNER"
+  | "ACCOUNT_LOCKED"
+  | "NOT_FOUND";
+
+export type Profile = {
+  id: string;
+  role: UserRole;
+  isActive: boolean;
+  name: string;
+  email: string;
+  lastLoginAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type ProfileChanges = Partial<
+  Pick<Profile, "name" | "role" | "isActive">
+>;
+
 export class AccessError extends Error {
-  readonly code: ErrorCode;
-  constructor(code: ErrorCode) {
+  readonly code: Failure;
+  constructor(code: Failure) {
     super(code);
     this.code = code;
   }
 }
 
 export type ActorContext = {
-  user: UserDTO;
+  user: Profile;
   sessionId: string;
   expiresAt: number;
 };

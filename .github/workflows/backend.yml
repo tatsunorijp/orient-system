@@ -1,0 +1,39 @@
+name: Backend validation
+
+on:
+  push:
+    paths:
+      - "orient-system-be/**"
+      - ".github/workflows/backend.yml"
+  pull_request:
+    paths:
+      - "orient-system-be/**"
+      - ".github/workflows/backend.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: orient-system-be
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: orient-system-be/package.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22.22.2"
+          cache: pnpm
+          cache-dependency-path: orient-system-be/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm bundle

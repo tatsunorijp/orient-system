@@ -2,12 +2,14 @@ import { betterAuth } from "better-auth/minimal";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { drizzle } from "drizzle-orm/d1";
 import { eq } from "drizzle-orm";
-import { account, audit, staff, user } from "../../packages/database/schema.ts";
-import { createInput, resetInput } from "../../packages/contracts/access.ts";
 import {
-  authFor,
-  passwordOptions,
-} from "../../apps/api/src/modules/access/infrastructure/auth.ts";
+  account,
+  audit,
+  staff,
+  user,
+} from "../../../../../../packages/database/schema.ts";
+import type { NewAccount, Credentials } from "../application/accounts.ts";
+import { authFor, passwordOptions } from "./auth.ts";
 
 // These server-only calls never issue cookies or need the deployed Worker's signing key.
 const operatorOptions = () => ({
@@ -15,8 +17,12 @@ const operatorOptions = () => ({
   baseURL: "https://operator.invalid",
 });
 
-export async function createAccount(binding: D1Database, input: unknown) {
-  const { name, email, password, role } = createInput.parse(input);
+export async function insertAccount(
+  binding: D1Database,
+  { name, email, role, password }: NewAccount,
+  id: string,
+  requestId: string,
+) {
   // Stage the native identity and credential in isolation. Only the D1 batch persists them.
   const staged: {
     user: (typeof user.$inferInsert)[];
@@ -40,8 +46,7 @@ export async function createAccount(binding: D1Database, input: unknown) {
   if (!identity || !credential || identity.id !== credential.userId)
     throw new Error("Invalid identity");
   const db = drizzle(binding);
-  const id = crypto.randomUUID(),
-    now = new Date();
+  const now = new Date();
   const [, , [created]] = await db.batch([
     db.insert(user).values(identity),
     db.insert(account).values(credential),
@@ -59,25 +64,21 @@ export async function createAccount(binding: D1Database, input: unknown) {
     db.insert(audit).values({
       id: crypto.randomUUID(),
       resourceId: id,
-      requestId: crypto.randomUUID(),
+      requestId,
       action: "account.created",
       createdAt: now,
     }),
   ]);
-  if (
-    created?.id !== id ||
-    !created.isActive ||
-    created.role !== role ||
-    created.failedLoginAttempts !== 0 ||
-    created.lockedAt !== null ||
-    created.lastLoginAt !== null
-  )
-    throw new Error("Provisioning verification failed");
-  return id;
+
+  return created;
 }
 
-export async function resetPassword(binding: D1Database, input: unknown) {
-  const { email, password } = resetInput.parse(input);
+// Operator only. The public reset flow requires a token and setPassword
+// needs a live session without an existing credential.
+export async function replaceCredential(
+  binding: D1Database,
+  { email, password }: Credentials,
+) {
   const db = drizzle(binding);
   const find = () =>
     db
@@ -86,7 +87,7 @@ export async function resetPassword(binding: D1Database, input: unknown) {
       .innerJoin(user, eq(user.id, staff.authSubject))
       .where(eq(user.email, email))
       .get();
-  const before = await find();
+  const before = (await find())?.profile;
   if (!before) throw new Error("Missing profile");
   const { baseURL, secret } = operatorOptions();
   const ctx = await authFor({
@@ -95,7 +96,7 @@ export async function resetPassword(binding: D1Database, input: unknown) {
     API_ORIGIN: baseURL,
     MANAGER_ORIGIN: baseURL,
   }).$context;
-  const subject = before.profile.authSubject;
+  const subject = before.authSubject;
   await ctx.internalAdapter.updatePassword(
     subject,
     await ctx.password.hash(password),
@@ -105,18 +106,18 @@ export async function resetPassword(binding: D1Database, input: unknown) {
     .prepare("SELECT count(*) AS n FROM auth_sessions WHERE user_id=?")
     .bind(subject)
     .first<number>("n");
-  const [credential] = await ctx.internalAdapter.findAccounts(subject);
-  if (
-    !after ||
-    after.accessVersion !== before.profile.accessVersion + 1 ||
-    after.failedLoginAttempts !== 0 ||
-    after.lockedAt !== null ||
-    after.isActive !==
-      (before.profile.isActive || before.profile.lockedAt !== null) ||
-    sessions !== 0 ||
-    !credential?.password ||
-    !(await ctx.password.verify({ hash: credential.password, password }))
-  )
-    throw new Error("Recovery verification failed");
-  return after.id;
+  const credential = await ctx.internalAdapter.findCredentialAccount(subject);
+
+  const auditId = await binding
+    .prepare(
+      `SELECT request_id FROM audit_logs
+    WHERE resource_id=? AND action='password.reset' AND created_at=?
+    ORDER BY rowid DESC LIMIT 1`,
+    )
+    .bind(before.id, after?.updatedAt.getTime() ?? null)
+    .first<string>("request_id");
+  const verified =
+    !!credential?.password &&
+    (await ctx.password.verify({ hash: credential.password, password }));
+  return { before, after, sessions, verified, auditId };
 }

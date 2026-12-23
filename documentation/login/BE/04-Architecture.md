@@ -11,40 +11,16 @@
 | Authentication | Better Auth |
 | Database | Dedicated Cloudflare D1 per installation and environment |
 | ORM and migrations | Drizzle ORM and Drizzle Kit. Apply migrations with Wrangler |
-| Contracts | Zod and OpenAPI 3.1 for application endpoints |
+| Contracts | Zod and OpenAPI 3.1 for all five endpoints |
 | Workspace | pnpm and Workspaces |
 | Tests | Vitest with Workers/D1, then Playwright once the Manager is available |
 | Quality and deployment | ESLint, Prettier, tsc, Wrangler, and GitHub Actions |
 
-Architecture.md v0.4 proposes this stack. Versions have yet to be pinned and compatibility tested. Keep a modular monolith with common code and dedicated resources per customer. Exclude microservices, tenantId, email integration, and AI. The React/Vite Manager will use the project's own UI components. Integration is deferred.
+The [architecture](../../all/Architecture.md#4-internal-backend-architecture) defines the confirmed stack and module boundaries. The [manifest](../../../orient-system-be/package.json) pins versions. Integration tests use local workerd and emulated D1. Remote smoke tests remain pending.
 
 ## Organization
 
-Keep the general workspace structure and implement `access` first. The following directory structure is a proposal.
-
-```text
-apps/
-  api/
-    src/
-      modules/
-        access/
-          presentation/     # Routes, DTOs, validation, and HTTP mapping
-          application/      # Queries, editing, provisioning, reset, and policies
-          domain/           # User, UserRole, rules, and required ports
-          infrastructure/   # Better Auth adapter and repositories
-      shared/               # Errors, middleware, clock, and IDs
-packages/
-  contracts/                # Zod schemas, DTOs, enums, and OpenAPI
-  database/                 # Drizzle schema, migrations, and adapters
-  config/                   # Shared tooling
-infrastructure/
-  cloudflare/               # Wrangler configuration per instance
-  scripts/                  # Provisioning and administrative operations
-  instances/                # Non-sensitive manifests
-tests/                      # Integration and contract tests
-```
-
-Avoid unused abstractions. Inject dependencies at the composition root. Keep the domain and application layers independent of Hono, Drizzle, and the Cloudflare runtime. Better Auth manages credentials and sessions. The adapter resolves identities to domain profiles. Centralize access through a server-validated `ActorContext` and the `AuthorizationPolicy` interface. Never trust client-supplied roles or actors.
+The application registers access through its [public entry point](../../../orient-system-be/apps/api/src/modules/access/index.ts). A separate operator entry point composes provisioning and recovery outside the HTTP router. Presentation validates transport data and maps domain dates to UTC strings. Application operations receive session, profile and account ports. The domain defines the actor, policy and failures. Adapters keep Better Auth, Drizzle and guarded D1 operations outside the inner layers.
 
 ## Request flow
 
@@ -66,26 +42,38 @@ The general documents propose illustrative domains for the website (`orientfood.
 
 ## Sessions and Better Auth
 
-Architecture.md §4.1 proposes `expiresIn: 604800` and `disableSessionRefresh: true`. Avoid cookie caches that delay revocation. Confirm option names and behavior against the pinned version. Use the server clock as the source of truth. Create a new session on each successful login and preserve earlier sessions. This increment excludes refresh, automatic rotation that extends expiration, localStorage, and an additional Manager Bearer token.
+Better Auth 1.7.31 uses `expiresIn: 604800`, `disableSessionRefresh: true` and disabled cookie caching. Recheck the following integrations on upgrades.
+
+| Boundary | Reason and regression check |
+|---|---|
+| Password verification and session creation hooks | Count only failed library verifications for eligible snapshots. Reject a missing or different subject. Carry the pre-verification access version and force a deadline relative to creation. Test stale failures, stale inserts, lockout and exact expiry. |
+| Signed cookie helper | A pathless server endpoint calls `getSignedCookie` with the configured cookie name and secret. Standard session retrieval can discard expired rows before classification. Test tampering, different secrets and expiry before and after cleanup. |
+| Sign-in and logout | Native sign-in includes a raw token and identity. Return only approved JSON and cookie headers. Native logout catches adapter errors. Confirm the session row is absent before reporting success or forwarding clearing cookies. |
+| Staged signup | The memory adapter and disabled auto-sign-in stage the identity and credential. Persist them with the profile and audit in one D1 batch. Test duplicate email and failed audit rollback. |
+| Operator recovery | The provider reset flow expects a token. `setPassword` needs a session and cannot replace an existing credential. Use the isolated internal adapter and provider password API. Verify the saved credential, profile version and lock state, audit reference and absence of sessions. Test locked and deactivated accounts and rollback. |
 
 For each application route, validate the credential and expiration on the server, load the current profile and confirm it is active, create ActorContext, authorize the action and target, then run the use case. Caching must never bypass revocation. Inactive accounts and accounts without profiles cannot obtain usable sessions. Update lastLoginAt only after successful login. Owner and Admin share the same policy. Only the Owner will control feature activation in the future. The guard must deny access by default, including when dependencies fail. Never report a database error as session expiration.
 
 ### Expiration classification
 
-A proof of concept must establish whether the Better Auth version and adapter distinguish expired sessions from missing or invalid sessions before automatic record removal. Prefer a library-supported result. If the library makes no distinction, evaluate an internal lookup before cleanup for credentials already validated against Better Auth's format and signature, or retain minimal expiration metadata for a limited time. Do not store a second usable credential. Never trust unvalidated client tokens, timestamps, or expiration claims. Never fall back to an expired or revoked record for authentication.
+After signature verification, one join checks the token, identity, profile and access version. The domain rejects inactive accounts and denies access at or after the exact deadline. A recognizable expired session yields `SESSION_EXPIRED`. A missing, invalid, revoked or purged credential yields `UNAUTHENTICATED`. Hourly cleanup removes rows expired for at least an hour. Scheduling delays can extend retention without extending access.
 
-Retention and cleanup must prevent unlimited growth and protect privacy. Duration and strategy remain open. Avoid retaining raw expired tokens longer than the library requires. If the browser removed the expired cookie or the record is no longer recognizable, return 401 `UNAUTHENTICATED`. Test `SESSION_EXPIRED` with a recognized token still presented after expiration. Never extend a session to classify an error. If no supported strategy can make this distinction, record the technical blocker and revisit the contract before acceptance. Do not assume unsupported framework capabilities.
+## Consistency and audit
+
+Snapshot the active subject and version before verification. Guard failure increments by version and active status. A successful session insert checks the same guard in D1 and resets the counter. The `STALE_LOGIN` abort maps to generic login denial. Other unrecognized exceptions fail closed with a sanitized 503. Deactivation, lockout and credential replacement advance the version and revoke sessions in triggers. Protected writes recheck the current session, role and deadline inside the update.
+
+For critical mutations, commit a minimal action, resource ID, actor ID when available, request or operation ID and timestamp with the mutation. Profile edits condition the audit insert on the preceding update count. Lockout attaches the originating request ID to the trigger-created event in the same batch. Recovery reports the trigger-generated audit reference after verification. Creation supplies its operation ID up front. Reconcile uncertain outcomes against audit and account state before retrying. Keep diagnostic logs separate, with route templates, request IDs, status, duration and bounded failure categories. Never serialize raw exceptions or request data.
 
 ## Required administrative scripts
 
-Deliver two reusable scripts in `infrastructure/scripts/` with instructions for local and authorized remote execution. The following commands are proposals awaiting implementation.
+Deliver two reusable scripts in `infrastructure/scripts/` with instructions for local and authorized remote execution. See the [operator guide](../../../orient-system-be/README.md) for exact target and safety requirements.
 
 ```bash
-pnpm user:create --instance orient-food --env local
-pnpm user:reset-password --instance orient-food --env local
+pnpm user:create --instance demo --env local
+pnpm user:reset-password --instance demo --env local
 ```
 
-The first script collects name, email, role (`owner`, `admin`, `user`), and a password through protected input. Create the Better Auth identity and linked domain profile with an automatic UUID, isActive=true, a zero counter, and lockedAt=null. Use the values in file 02 for the initial Owner. If the email exists, fail without duplicating or overwriting data. Keep real credentials out of fixtures.
+The first script collects name, email, role (`owner`, `admin`, `user`), and a password through protected input. Create the Better Auth identity and linked domain profile with an automatic UUID, isActive=true, a zero counter, and lockedAt=null. Use private operator instructions for the initial Owner. File 02 shows fictional data. If the email exists, fail without duplicating or overwriting data. Keep real credentials out of fixtures.
 
 The second script collects email and a new password through protected input. The operator must verify the account holder's identity outside the system. The script must work even when all administrators are locked out, independently of Manager sessions. Require at least six characters, update the credential through a supported Better Auth mechanism, revoke all sessions, reset the counter, and clear the lock. Restore isActive=true for accounts locked by failed attempts. Administratively deactivated accounts stay inactive until administrative reactivation. Write a sanitized audit record and report success only after verifying all invariants. Never recover the old password, edit hashes with ad hoc SQL, or create a public reset.
 
@@ -95,7 +83,7 @@ Both scripts require an operator with restricted infrastructure access, explicit
 
 Set the six-character minimum in Better Auth and the scripts. “Digits” refers to length. No further composition rules apply. Confirm the option, maximum supported length, and compatibility with the pinned version. Prevent native password-change routes from bypassing the rule. Such short passwords carry high risk and are inadvisable for production.
 
-The access module must persist consecutive failures per identity using the proposed `failedLoginAttempts` and `lockedAt` fields alongside `isActive`. Validate the Better Auth hook or integration so it counts only genuine password failures, prevents enumeration, and issues no usable session before confirming an active profile.
+The access module must persist consecutive failures per identity using the `failedLoginAttempts` and `lockedAt` fields alongside `isActive`. Validate the Better Auth hook or integration so it counts only genuine password failures, prevents enumeration, and issues no usable session before confirming an active profile.
 
 Concurrent operations must have serializable effects per account. Preserve every increment, lock on failure ten, and prevent usable sessions after lockout, reset, or deactivation, including logins in progress. Valid login clears the counter only while the account remains active. A concurrent reset must prevent use of the previous credential and discard failures associated with the replaced credential. Avoid isolated prechecks followed by unprotected writes.
 
@@ -111,21 +99,17 @@ Prevent both Owner and Admin from intentionally removing the last active Owner t
 
 - Require HTTPS, separate Better Auth secrets per instance and environment, and isolated D1 bindings. Keep real data out of tests and secrets out of Git.
 - Delegate hashing and tokens to the library. Exclude passwords, tokens, cookies, and hashes from logs and profile responses.
-- Use host-only HttpOnly, Secure, SameSite=Lax cookies, a CORS allowlist, Origin/CSRF checks, rate limiting, and input validation. Require six characters and lock after ten consecutive failures per account. Additional origin limits remain open.
+- Use host-only HttpOnly, Secure, SameSite=Lax cookies, a CORS allowlist, Origin/CSRF checks, rate limiting, and input validation. Require six characters and lock after ten consecutive failures per account. Sign-in is limited to 20 attempts per source IP per UTC minute.
 - Disable public registration and unauthorized native routes, including paths that bypass user editing, reset, or active account checks.
 - Authorize on the backend. Prevent mass assignment, privilege escalation, and IDOR. Protect the last active Owner against intentional administrative removal. Automatic lockout allows scripted recovery.
 - Structure logs around requestId, action, status, and minimal context. Audit critical edits, deactivations, and resets without secrets. Use the general AuditLog model as a reference. Define a minimal mechanism for this phase without requiring a full query module.
-- Prevent public caching of administrative data and session caching that delays revocation. Allow the test actor adapter only outside production. Deny it in production.
+- Prevent public caching of administrative data and session caching that delays revocation. No test actor adapter is registered.
 - Keep the Manager and administrative API private until authentication and security tests pass.
 
-## Proposed implementation order
+## Deployment validation
 
-1. Set up the workspace, Hono Worker, D1/Drizzle, and tests. Pin Better Auth and verify compatibility, schema, migrations, fixed sessions, expiration classification, and revocation.
-2. Create the identity and profile schema, reusable creation script, and manual Owner provisioning. Use fictional fixtures for tests.
-3. Mount Better Auth and implement login, the guard, session lookup, and logout. Protect a test route.
-4. Implement profile and user editing including roles, equal Owner and Admin authorization, the counter and tenth-failure lockout, deactivation, and reset script. Test concurrency and recovery of a locked last Owner.
-5. Run contract, security, and isolation tests with two instances. Record technical decisions before integrating the Manager.
+Run the [local checks](05-Acceptance-Criteria.md#local-verification-map) before staging. Validate actual domain cookies, Worker CPU limits, remote D1 targeting, recovery, audit rollback, cleanup scheduling and private credential delivery with fictional staging accounts before rollout.
 
 ## References
 
-See general Architecture.md §§2–5, 8–9, and 11, Models.md §7, and API.md §§1.2 and 3. Earlier technical references include [Better Auth sessions](https://better-auth.com/docs/concepts/session-management), [Options](https://better-auth.com/docs/reference/options), [Email & Password](https://better-auth.com/docs/authentication/email-password), [Cloudflare D1 API](https://developers.cloudflare.com/d1/worker-api/d1-database/), and [Drizzle D1](https://orm.drizzle.team/docs/sqlite/connect-cloudflare-d1). These links await validation. No version was tested in this revision.
+See general Architecture.md §§2–5, 8–9, and 11, Models.md §7, and API.md §§1.2 and 3. Earlier technical references include [Better Auth sessions](https://better-auth.com/docs/concepts/session-management), [Options](https://better-auth.com/docs/reference/options), [Email & Password](https://better-auth.com/docs/authentication/email-password), [Cloudflare D1 API](https://developers.cloudflare.com/d1/worker-api/d1-database/), and [Drizzle D1](https://orm.drizzle.team/docs/sqlite/connect-cloudflare-d1). For upgrade checks, compare the pinned package source and behavior against the integration tests.

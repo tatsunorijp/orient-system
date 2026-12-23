@@ -1,0 +1,27 @@
+.DS_Store
+node_modules/
+.pnpm-store/
+.wrangler/
+coverage/
+dist/
+*.tsbuildinfo
+*.log
+
+# Local credentials and per-installation operator data
+.env
+.env.*
+.dev.vars*
+*.private.*
+*.pem
+*.key
+*.p12
+*.pfx
+.aws/
+.secrets/
+private/
+provisioning/
+infrastructure/instances/
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm

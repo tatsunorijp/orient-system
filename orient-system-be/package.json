@@ -13,11 +13,12 @@
     "user:create": "node infrastructure/scripts/create.ts",
     "user:reset-password": "node infrastructure/scripts/reset-password.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc -p tsconfig.worker.json && tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "check": "tsc --noEmit && eslint . && prettier --check . && vitest run",
-    "openapi": "node infrastructure/scripts/openapi.ts"
+    "check": "node --run typecheck && eslint . && prettier --check . && vitest run",
+    "openapi": "node infrastructure/scripts/openapi.ts",
+    "bundle": "wrangler deploy --dry-run --outdir dist"
   },
   "dependencies": {
     "better-auth": "1.7.31",

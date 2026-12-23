@@ -1,3 +1,4 @@
+import { recover } from "../apps/api/src/modules/access/application/accounts.ts";
 import { describe, test, expect, vi } from "vitest";
 import {
   editUser,
@@ -16,7 +17,7 @@ import {
 } from "../apps/api/src/modules/access/domain/policy.ts";
 
 function actor(role: UserRole): ActorContext {
-  const time = new Date(0).toISOString();
+  const time = new Date(0);
   return {
     expiresAt: 1000,
     sessionId: "session",
@@ -97,18 +98,20 @@ test("OpenAPI documents the closed DTOs, cookie and conflict codes", () => {
     minProperties: 1,
     additionalProperties: false,
   });
-  expect(edit.responses[409]).toMatchObject({
-    content: {
-      "application/json": {
-        schema: {
-          properties: {
-            error: {
-              properties: {
-                code: {
-                  enum: expect.arrayContaining([
-                    "LAST_OWNER",
-                    "ACCOUNT_LOCKED",
-                  ]),
+  expect(edit.responses).toMatchObject({
+    409: {
+      content: {
+        "application/json": {
+          schema: {
+            properties: {
+              error: {
+                properties: {
+                  code: {
+                    enum: expect.arrayContaining([
+                      "LAST_OWNER",
+                      "ACCOUNT_LOCKED",
+                    ]),
+                  },
                 },
               },
             },
@@ -118,8 +121,12 @@ test("OpenAPI documents the closed DTOs, cookie and conflict codes", () => {
     },
   });
   expect(JSON.stringify(openapi)).not.toMatch(
-    /authSubject|failedLoginAttempts|lockedAt|password/,
+    /authSubject|failedLoginAttempts|lockedAt|accessVersion|passwordHash/,
   );
+  for (const path of Object.values(openapi.paths)) {
+    const operation = Object.values(path)[0];
+    expect(JSON.stringify(operation.responses)).not.toContain('"password"');
+  }
 });
 
 describe("operator safeguards", () => {
@@ -178,4 +185,42 @@ describe("operator safeguards", () => {
     ).toThrow();
     expect(checkTarget(production, remote, account).remote).toBe(true);
   });
+});
+
+test("recovery refuses to confirm unverified credentials or incomplete revocation", async () => {
+  const before = {
+    id: "profile",
+    accessVersion: 2,
+    failedLoginAttempts: 10,
+    lockedAt: new Date(0),
+    isActive: false,
+  };
+  const after = {
+    ...before,
+    accessVersion: 3,
+    failedLoginAttempts: 0,
+    lockedAt: null,
+    isActive: true,
+  };
+  const result = {
+    before,
+    after,
+    sessions: 0,
+    verified: true,
+    auditId: "operation",
+  };
+  for (const change of [
+    { verified: false },
+    { sessions: 1 },
+    { auditId: null },
+    { after: before },
+  ]) {
+    const accounts = {
+      insert: vi.fn(),
+      replaceCredential: async () => ({ ...result, ...change }),
+    };
+    await expect(
+      recover(accounts, { email: "staff@example.com", password: "abcdef" }),
+    ).rejects.toThrow("Recovery verification failed");
+  }
 });

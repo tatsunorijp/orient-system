@@ -1,6 +1,6 @@
 # Restaurant Management System — Architecture
 
-**Version 0.4** · Proposed architecture · [Product](Product.md) · [Models](Models.md) · [API](API.md)
+**Version 0.4** · Confirmed backend architecture and planned extensions · [Product](Product.md) · [Models](Models.md) · [API](API.md)
 
 ## 1. Core decisions
 
@@ -8,7 +8,7 @@ Use a single-tenant architecture with one instance per customer, a common manage
 
 ![Cloudflare architecture for one instance](assets/cloudflare.svg)
 
-## 2. Proposed stack
+## 2. Confirmed backend stack and planned clients
 
 | Area | Tool | Rationale |
 |---|---|---|
@@ -19,17 +19,17 @@ Use a single-tenant architecture with one instance per customer, a common manage
 | Navigation | React Router | Protected client-side administrative routes |
 | Remote state | TanStack Query | Caching, invalidation, polling, and error states |
 | Backend | Hono on Workers | Web standards runtime, routes, and middleware |
-| Validation and contracts | Zod + OpenAPI 3.1 (Hono Zod OpenAPI or equivalent) | Runtime validation and versioned contract |
+| Validation and contracts | Zod + OpenAPI 3.1 | Runtime validation and versioned contract |
 | Persistence | Drizzle ORM + Drizzle Kit | Typed schema and D1 SQL migration generation |
 | Database | Cloudflare D1 | Relational SQLite with an independent binding |
 | Media | Cloudflare R2 | Separate bucket per instance |
 | Build and dependencies | pnpm + Workspaces in the management repository | Lockfile, internal projects, and shared tooling |
-| Deployment | Wrangler + Cloudflare API + GitHub Actions | Reproducible provisioning and CI/CD |
+| Build and CI | Wrangler + GitHub Actions | Local bundling and validation without deployment |
 | Tests | Vitest, Workers test environment, and Playwright | Unit, realistic integration, and E2E tests |
 | Quality | ESLint, Prettier, tsc | Consistency and static analysis |
-| Authentication | Better Auth (later phase) | Email and password login, revocable sessions, D1 compatibility pending testing |
+| Authentication | Better Auth | Email and password, independent sessions and D1 persistence |
 
-Python is a viable alternative. Future AI API calls do not require it. TypeScript is the proposed choice. Dependency versions remain open. Validate library compatibility with Workers without assuming full Node support. Do not install AI or Meta frameworks or services in this phase.
+The [backend manifest](../../orient-system-be/package.json) pins versions. Cloudflare Workers is the production runtime. Node.js runs tooling, tests and administrative scripts. Verify Worker compatibility before using Node APIs in a request or scheduled handler. Client and future infrastructure proposals do not change these decisions.
 
 ## 3. Two repositories and their boundaries
 
@@ -41,40 +41,14 @@ Customize each customer's design, branding, logo, cover image, layout, copy, soc
 
 The website consumes only documented public endpoints, using an API base URL configured per deployment. Products, prices, availability, and hours can be dynamic. Never access the schema directly, include administrative secrets, or call private endpoints. Use versioned OpenAPI and consumer tests at integration time. The existing WhatsApp link remains independent of Meta integration.
 
-### 3.2. Management, backend, and database — `restaurant-management-system` (proposed)
+### 3.2. Common repository — Orient System
 
-```text
-restaurant-management-system/
-├── apps/
-│   ├── manager/             # React SPA
-│   └── api/                 # Hono Worker, composition root
-│       └── src/
-│           ├── modules/
-│           │   ├── access/
-│           │   ├── restaurant/
-│           │   ├── catalog/
-│           │   ├── hours/
-│           │   ├── customers/
-│           │   ├── orders/
-│           │   ├── payments/      # Order use cases without a separate table
-│           │   ├── reporting/
-│           │   └── audit/
-│           └── shared/      # errors, middleware, clock, ids
-├── packages/
-│   ├── contracts/           # Zod schemas, DTOs, enums, OpenAPI
-│   ├── database/            # Drizzle schema, migrations, adapters
-│   └── config/              # Shared tooling
-├── infrastructure/
-│   ├── cloudflare/          # Wrangler templates
-│   ├── scripts/             # provision, migrate, deploy, backup
-│   └── instances/           # Private manifests without sensitive data
-├── docs/                    # These five files and assets/
-├── tests/                   # contract/integration/E2E
-├── pnpm-workspace.yaml
-└── .github/workflows/
-```
+- `orient-system-management/` contains Manager instructions. The client is outside the login increment.
+- `orient-system-be/` is one pnpm workspace with a single package manifest and lockfile. `apps/api/src/index.ts` exposes fetch and scheduled cleanup. `app.ts` composes Hono and the access router. `shared/` contains HTTP helpers and Manager policies.
+- Backend `packages/contracts/` holds Zod and OpenAPI, and `packages/database/` holds the Drizzle schema and migrations. Both are source directories. `infrastructure/scripts/` contains operator entry points. `tests/` exercises the Worker and isolated D1 databases.
+- `documentation/` and `.github/workflows/backend.yml` live at repository root.
 
-The Manager and API share contracts. Keep persistence entities and secrets separate. Publish versioned OpenAPI JSON as a release artifact and pin a version on the website. For contract changes, release a compatible API first and update the website afterward. Run consumer tests in both repositories. A private contracts package can follow if needed. Avoid an extra contracts repository for now. Keep production dumps out of Git.
+The Manager consumes the generated [access contract](../login/BE/03-API.md). Keep private manifests, credentials, dumps and per-installation data outside Git. Version public contracts before website integration.
 
 ## 4. Internal backend architecture
 
@@ -91,17 +65,15 @@ Direct dependencies toward the domain. The composition root injects implementati
 
 ### 4.1. Incremental access with Better Auth and authorization
 
-From the start, use cases receive an adapter-validated `ActorContext` (optional actorId, actorType, and role or permissions when available) and depend on an `AuthorizationPolicy` interface. Reject roles and actors in payloads. Centralize domain rules, including privileged actions on completed orders, reopening, and backdating. Avoid duplicate rules in controllers. Test policies with fictional actors. Defer the full access module, user screens, grants, and flags until after the catalog and orders.
+Login is the first backend feature. Bind each request to its installation and resolve dependencies through the module factory. Register independent routers at the application root. Request IDs, structured logging, error handling and response hardening apply globally. Only the authentication and administrative groups opt into the Manager origin, credentialed CORS, no-store and 8 KiB limit. Protect administrative routes and logout with the same session guard.
 
-The local environment may inject a test SYSTEM actor. Production must never activate this adapter. If a private remote pilot needs access before the product has login, protect the Manager and administrative API with Cloudflare Access or an equivalent perimeter. Validate identity on the server, map a trusted operator, and restrict access to authorized staff. Do not claim unsupported granularity. Complete authentication, authorization, and security tests before granting staff access outside that perimeter.
+Use the server-validated actor and current role. `owner` and `admin` have equal authority, including peer edits. Only the Owner will control feature activation. Grants, flags and user dashboards are deferred. No test actor is mounted. Keep remote administration behind a private perimeter pending staging checks.
 
-Use Better Auth for email and password login with sessions and credentials persisted in each instance's D1 database. Set expiration to 604800 seconds (7 days). The proposed `disableSessionRefresh: true` keeps a fixed deadline. New logins create independent tokens with new deadlines and preserve other devices' sessions. Logout revokes the current server session. Deactivation and reset revoke all sessions. Use host-only HttpOnly/Secure/SameSite=Lax cookies, strict CORS, and Origin/CSRF checks. Keep tokens out of localStorage and avoid cookie caching that permits revoked sessions. Initially exclude public registration, MFA, and email integration. Manual activation and recovery require identity verification, a temporary credential or single-use token, expiration, and auditing. Validate reset and revocation on D1 given its lack of traditional interactive transactions. Delegate hashing and session management to the library.
-
-Authenticate, load the active user and current role and grants, check permission and feature availability, apply the domain rule, then persist and audit. Deny by default. Only the Owner manages flags and grants. Admin cannot promote or manage peers. Reserve editCompleted, reopen, and backdate for Admin and Owner. Never grant them to User. See Functionalities.md. Defer MFA. Transactional email may have a free tier. The December 22, 2026 review recorded Resend Free limits of 3,000 emails per month, 100 per day, and 3 domains. This is a future option with no provider commitment or dependency. See the references below.
+Better Auth manages email credentials and independent sessions. Each session expires after exactly seven days without renewal. Logout revokes one session. Lockout, deactivation and recovery revoke all sessions. See the [access integration](../login/BE/04-Architecture.md) and [decisions](../decisions/README.md) for the security boundaries and upgrade checks.
 
 ### 4.2. D1, concurrency, and consistency
 
-The D1 binding lacks interactive `BEGIN/COMMIT` transactions. `batch()` runs statements in a transaction and rolls back on error. **An UPDATE affecting zero rows does not automatically raise an error.** Grouping a conditional UPDATE with a history INSERT alone is insufficient. Use SQL, constraints, or triggers to abort the entire mutation on a failed precondition, or condition every effect and verify the result. Choose a pattern after a proof of concept. Never read, check, and write without concurrency protection.
+The D1 binding lacks interactive `BEGIN/COMMIT` transactions. `batch()` runs statements in a transaction and rolls back on error. **An UPDATE affecting zero rows does not automatically raise an error.** Grouping a conditional UPDATE with a history INSERT alone is insufficient. Use SQL, constraints, or triggers to abort the entire mutation on a failed precondition, or condition every effect and verify the result. Access uses write guards, triggers and conditional audit inserts. Validate the pattern for each new invariant. Never read, check, and write without concurrency protection.
 
 Require atomicity for order numbering, order creation with items, history and idempotency, expectedVersion updates, reopening, payments or reconciliation with version updates, critical auditing, last Owner protection, and replacement of hours or permissions. Use parameterized SQL, indexes, and checks. Verify concurrency in D1 tests. Generate migrations with Drizzle Kit and apply them with Wrangler D1 migrations. Use one execution strategy to avoid applying them again with another tool.
 
@@ -131,7 +103,7 @@ Isolate local Wrangler environments from production databases. Give staging sepa
 
 ![Instance provisioning](assets/provisioning.svg)
 
-A manifest without sensitive data in the private management repository defines infrastructure. Catalog and order data stay outside the manifest.
+Keep installation manifests private and outside this public repository. The following example illustrates planned infrastructure. Catalog and order data stay outside the manifest.
 
 ```json
 {
@@ -172,7 +144,7 @@ Validate the manifest and domain, create or reuse resources idempotently, regist
 
 ![Release workflow](assets/releases.svg)
 
-Run linting, type checks, unit and integration tests, builds, and contract checks on pull requests. Protect the branch and produce immutable release artifacts. Deploy to staging, run smoke and E2E tests, pilot at Orient Food, then roll out gradually per instance. Version repositories independently and record a compatible pair in the manifest. Use additive changes and expand/contract migrations. Apply migrations per database with version tracking, never during requests. Check capacity and cost before rollout. Isolate customer failures to avoid unintended disruption to others. Pause rollout on failures.
+The backend workflow runs frozen installation, linting, formatting, type checks, unit, integration and contract tests, and a Worker bundle dry run on relevant pull requests and pushes. It has read-only repository access and no deployment step. The remaining release process is planned. Protect the branch and produce immutable release artifacts. Deploy to staging, run smoke and E2E tests, pilot at Orient Food, then roll out gradually per instance. Version repositories independently and record a compatible pair in the manifest. Use additive changes and expand/contract migrations. Apply migrations per database with version tracking, never during requests. Check capacity and cost before rollout. Isolate customer failures to avoid unintended disruption to others. Pause rollout on failures.
 
 Rolling back a Worker leaves schemas and data unchanged. Prefer forward fixes for destructive migrations, back up before critical changes, and test restoration. Use D1 Time Travel within plan limits, periodic exports to segregated backup storage, R2 and manifest backups, encryption, and access controls. Agree on RPO, RTO, and retention with each customer. Avoid availability or retention promises without a contract. Test restores in isolation. During offboarding, export data and files under the contract, transfer the domain, and revoke credentials. Confirm deletion and apply retention requirements.
 
@@ -204,13 +176,12 @@ A future Control Plane will manage versions, customers, resources, costs, and su
 
 ## 11. Roadmap and open technical issues
 
-1. Build the foundation, catalog, and hours in a private environment. Include contracts, use cases, migrations, tests, and an authorization interface from the start.
-2. Add manual orders, editing at every active stage, privileged reopening and backdating, simple payments, reports, and auditing. Validate D1 concurrency and financial correction rules.
-3. Add Better Auth, a Workers/D1 compatibility proof, manual recovery, users, RBAC, and flags. Test revocation, access control, and last Owner protection. Require security checks before making the administrative Manager available online outside a private perimeter.
-4. Analyze OrientFoodSPA and integrate custom websites only when prioritized. Confirm contracts and domains without mandatory visual migration.
-5. Confirm provisioning, limits, costs, backups, privacy, a second instance, and commercial operations. Executable OpenAPI and migrations have yet to be generated.
+1. Access is implemented and exercised on local workerd and emulated D1. Validate remote bindings, real-domain cookies, hashing costs, recovery, audit rollback and scheduled cleanup before exposure.
+2. Build catalog and hours, then manual orders, payments and reports in increments. Validate new D1 concurrency and financial correction rules independently.
+3. Defer full access management, permissions and flags. Integrate websites only after confirming contracts and domains.
+4. Confirm provisioning, backups, privacy, a second remote instance and commercial operations.
 
-Concurrent sessions and fixed deadlines, detailed permissions, financial discrepancies, default payment deadlines, and handling of paid cancellations are proposals awaiting validation. Defer email provider selection and MFA. This revision changed no code or infrastructure.
+Detailed permissions, financial discrepancies, default payment deadlines and paid cancellations remain open. Defer MFA and email provider selection.
 
 ## 12. Official technical references
 

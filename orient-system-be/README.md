@@ -1,6 +1,12 @@
 # Orient System backend
 
-The Manager access module runs on Hono, Better Auth and a dedicated Cloudflare D1 binding. The [login specification](../documentation/login/BE/README.md) takes precedence over the older roadmap and role matrix. Login ships first. Roles are lowercase. Owners and admins have equal authority for this increment.
+The Manager access module runs on Hono, Better Auth and a dedicated Cloudflare D1 binding. Login is the first backend feature. See the [login specification](../documentation/login/BE/README.md) and [architecture](../documentation/all/Architecture.md#4-internal-backend-architecture). Roles are lowercase. Owners and admins have equal authority for this increment.
+
+## Application boundaries
+
+`apps/api/src/index.ts` exports fetch and scheduled cleanup. Register independent routers in `app.ts`. Only request metadata, safe logging, error mapping and basic response hardening are global. The two Manager route groups share origin, CORS, no-store and 8192-byte policies. The administrative group and logout require a verified session. Resolve services from request bindings. Never cache an actor, secret or database handle across installations.
+
+Use the public access factory and shared session guard for protected routes. Keep transport validation and DTOs in presentation, use cases and ports in application, rules in domain and provider or database details in infrastructure. Operator actions enter through a separate module entry point. Relative TypeScript imports work across the Worker, Vitest and Node scripts without runtime aliases.
 
 ## Local setup
 
@@ -26,9 +32,9 @@ pnpm user:reset-password --instance demo --env local
 pnpm dev
 ```
 
-Run the reset command only when recovery is needed. Both scripts require a terminal, an explicit installation and environment, the database ID and a repeated hidden password. They refuse password arguments. Confirm identity independently before reset. Duplicate email addresses fail without overwriting the existing account.
+Run the reset command only when recovery is needed. Keep the verified audit reference with the private operator record. Both scripts require a terminal, an explicit installation and environment, the database ID and a repeated hidden password. They refuse password arguments. Confirm identity independently before reset. Duplicate email addresses fail without overwriting the existing account.
 
-Use `https://localhost:8787` with the local Wrangler certificate. The configured Manager origin is `https://localhost:5173`. Browser requests use `credentials: "include"`. Send the exact Manager Origin on mutations and use JSON. Responses use `Cache-Control: no-store`.
+Use `https://localhost:8787` with the local Wrangler certificate. The configured Manager origin is `https://localhost:5173`. Browser requests use `credentials: "include"`. Send the exact Manager Origin on mutations. Use JSON for login and profile edits. Logout needs no body. Responses use `Cache-Control: no-store`.
 
 | Method | Path                       | Behavior                                                                                                             |
 | ------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -38,7 +44,7 @@ Use `https://localhost:8787` with the local Wrangler certificate. The configured
 | PATCH  | `/api/v1/admin/users/{id}` | Owners and admins can change name, role and active status. At least one field is required.                           |
 | POST   | `/api/auth/sign-out`       | Revokes the signed-in session and clears its cookie. Other devices remain signed in.                                 |
 
-Run `pnpm --silent openapi` to emit OpenAPI 3.1 JSON for the three application routes. The two native operations use Better Auth's server API. The pinned sign-in response contains a token and technical identity. The HTTP boundary removes both. Wrong passwords, missing accounts, inactive accounts and missing profiles return the same native `INVALID_EMAIL_OR_PASSWORD` response. No catch-all auth handler, signup, password change, public recovery, user listing or test actor is exposed.
+Run `pnpm --silent openapi` to emit OpenAPI 3.1 JSON for all five routes, including cookies, headers, rate limits and error shapes. The two authentication operations use Better Auth's server API. The pinned sign-in response contains a token and technical identity. The HTTP boundary removes both. Wrong passwords, stale login writes, missing accounts, inactive accounts and missing profiles return the same native `INVALID_EMAIL_OR_PASSWORD` response. No catch-all auth handler, signup, password change, public recovery, user listing or test actor is exposed.
 
 ## Consistency and security decisions
 
@@ -69,6 +75,6 @@ pnpm user:reset-password --instance example --env staging
 
 ## Verification
 
-`pnpm check` runs strict TypeScript, ESLint, Prettier and Vitest. Tests exercise the policies, input and output contracts, operator targeting, two isolated Workers, real Better Auth cookies, replay, concurrent lockout, last-owner protection, in-flight credential changes, failing writes and database outages. `pnpm exec wrangler deploy --dry-run --outdir dist` verifies bundling without publishing.
+`pnpm check` runs separate Worker and full-project TypeScript checks, ESLint, Prettier and Vitest. See the [acceptance map](../documentation/login/BE/05-Acceptance-Criteria.md#local-verification-map). Tests exercise the policies, input and output contracts, operator targeting, two isolated Workers, real Better Auth cookies, replay, concurrent lockout, last-owner protection, in-flight credential changes, failing writes and database outages. `pnpm bundle` runs Wrangler in dry-run mode. The [CI workflow](../.github/workflows/backend.yml) installs from the frozen lockfile and runs both commands without deployment credentials.
 
-Generate schema migrations with `pnpm db:generate`. Use a custom Drizzle migration for triggers. Apply SQL with Wrangler only. When upgrading Better Auth, recheck the adapter schema, password behavior, session hook fields, signed cookie verification, login response filtering and logout failure handling.
+Generate schema migrations with `pnpm db:generate`. Use a custom Drizzle migration for triggers. Apply SQL with Wrangler only. When upgrading [Better Auth 1.7.31](../documentation/login/BE/04-Architecture.md#sessions-and-better-auth), recheck the adapter schema, password behavior, session hook fields, signed cookie verification, login response filtering and logout failure handling.

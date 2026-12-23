@@ -1,10 +1,21 @@
-import app from "./modules/access/presentation/routes.ts";
-import { cleanup } from "./modules/access/infrastructure/auth.ts";
+import { createApp } from "./app.ts";
+import { cleanup } from "./modules/access/index.ts";
 import type { Bindings } from "./env.ts";
 
 export default {
-  fetch: app.fetch,
+  fetch: createApp().fetch,
   async scheduled(_event: ScheduledController, env: Bindings) {
-    await cleanup(env.DB, Date.now());
+    const start = Date.now();
+    try {
+      await cleanup(env.DB, start);
+    } catch {
+      console.error({
+        action: "access.cleanup",
+        instance: env.INSTANCE,
+        status: "failed",
+        durationMs: Date.now() - start,
+      });
+      throw new Error("Access cleanup failed");
+    }
   },
 } satisfies ExportedHandler<Bindings>;

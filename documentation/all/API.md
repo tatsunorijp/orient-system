@@ -1,6 +1,6 @@
 # Restaurant Management System — API
 
-**Version 0.4** · Proposed REST contract, pending implementation · API v1
+**Version 0.4** · Implemented access contract and proposed business endpoints · API v1
 
 [Models](Models.md) · [Functionalities](Functionalities.md) · [Architecture](Architecture.md)
 
@@ -40,7 +40,7 @@ Exclude stack traces, credentials, internal details, and excessive personal info
 
 ### 1.2. Authentication, authorization, and concurrency
 
-Routes under `/admin/*` are administrative. Initially run locally or protect the entire Manager and administrative API behind a private perimeter validated on the server. Exclude the test actor adapter from production. The access phase proposes Better Auth with a seven-day opaque session in a host-only HttpOnly, Secure, SameSite=Lax cookie, `credentials: include`, a CORS allowlist, and Origin/CSRF checks. Each login creates an independent token. Logout revokes the server session. Reject client-supplied roles and actors. Check authorization and feature flags on the backend against active status, current permissions, and state rules. Never delegate Owner/Admin-only rights. Avoid session caching that delays revocation. Routes under `/public/*` require no login and expose only permitted data. Website integration is deferred.
+Routes under `/admin/*` are administrative. Initially run locally or protect the entire Manager and administrative API behind a private perimeter validated on the server. Exclude the test actor adapter from production. Access uses Better Auth with a fixed seven-day opaque session in a host-only HttpOnly, Secure, SameSite=Lax cookie, `credentials: include`, a CORS allowlist, and Origin/CSRF checks. Each login creates an independent token. Logout revokes the server session. Reject client-supplied roles and actors. Check authorization and feature flags on the backend against active status, current permissions, and state rules. Never delegate Owner/Admin-only rights. Avoid session caching that delays revocation. Routes under `/public/*` require no login and expose only permitted data. Website integration is deferred.
 
 Require `expectedVersion` except on creation and `Idempotency-Key` (UUID or random string up to 128 characters) for order and payment mutations. Recheck authorization before returning the original result for retries with the same payload and key. Return 409 for a different payload or conflicting version. Scope keys by operation and actor. Commit history, changes, and idempotency atomically. Calculated fields are read-only. The permission matrix represents the target contract. Implement access and flag endpoints in their respective phases.
 
@@ -64,7 +64,7 @@ type ProductAdmin = ProductPublic & {
 };
 type UserDTO = { id: Id; name: string; email: string; role: UserRole; isActive: boolean;
   lastLoginAt: DateTime | null; createdAt: DateTime; updatedAt: DateTime };
-type SessionDTO = { user: UserDTO; permissions: string[]; enabledFeatures: string[]; csrfToken?: string };
+type SessionDTO = { user: UserDTO; expiresAt: DateTime };
 type OrderItemDTO = { id: Id; productId: Id; productName: string; quantity: number;
   unitPrice: Money; total: Money; notes: string | null };
 type OrderSummary = { id: Id; orderNumber: string; customerName: string;
@@ -117,24 +117,11 @@ The following example shows the complete menu response for a one-item catalog.
 
 A website with a cart may use API data and open WhatsApp via `https://wa.me/<number>?text=<encoded-message>`. The MVP has no public order POST. Each website controls its own layout and workflow. WhatsApp neither confirms orders nor authenticates a system channel.
 
-## 3. Sessions and users — later phase
+## 3. Sessions and users — first backend increment
 
-Mount Better Auth at `/api/auth/*` outside `/api/v1` using the pinned version's native protocol. Avoid duplicate login and password endpoints. Generate the final contract after Workers and D1 testing.
+See the [Manager contract](../login/BE/03-API.md) and run `pnpm --silent openapi` in `orient-system-be` for the five implemented operations. Only two Better Auth operations are exposed. Their success responses and login denial have their own shapes. Session and profile operations use the application envelope.
 
-| Method and route | Permission | Request | Response |
-|---|---|---|---|
-| POST `/api/auth/sign-in/email` | Public, rate limited | `{email,password}` | Better Auth session and Set-Cookie |
-| POST `/api/auth/sign-out` | Session | Per Better Auth | Revokes the current session and clears the cookie |
-| GET `/admin/session` | Session | — | SessionDTO |
-| GET `/admin/users` | users.manage | q, role, isActive, cursor, limit | Page<UserDTO> |
-| GET `/admin/users/{id}` | users.manage | — | UserDTO |
-| POST `/admin/users` | users.manage | `{name,email,role}` | 201 UserDTO with secure manual activation |
-| PATCH `/admin/users/{id}` | users.manage | `{name?,isActive?}` | UserDTO |
-| PUT `/admin/users/{id}/role` | admins.manage | `{role}` | UserDTO |
-| GET `/admin/users/{id}/permissions` | access.manage | — | `{role,basePermissions,grantedPermissions,effectivePermissions}` |
-| PUT `/admin/users/{id}/permissions` | access.manage | `{permissions:string[]}` | Same object |
-
-Admin manages only USER targets and cannot promote them. Owner manages ADMIN and USER accounts while preserving the last Owner. Owner creation or transfer requires a protected process with no public endpoint. Grant only eligible rights, excluding editCompleted, reopen, and backdate. Verify and audit manual recovery. Exclude public email reset endpoints in this phase. Define the exact activation and reset workflow after framework validation. Never send plaintext passwords or log recovery tokens. Revoke sessions on deactivation or reset.
+Owner and Admin can change names, roles and active status, including for peers. All roles can edit their own name. Protect the last active Owner against intentional removal. Recovery and provisioning use protected scripts. User listing, public registration, separate role endpoints, grants and feature flags are outside this contract.
 
 ## 4. Feature flags and operational profile
 
@@ -351,4 +338,4 @@ Enable POST `/public/orders` only after implementation with both storefrontOrder
 
 ## 12. Operations and contracts
 
-GET `/healthz` returns `200 {"status":"ok"}` or 503 without internal details. Restrict readiness checks to authenticated operators using infrastructure tooling outside the public API. Generate OpenAPI 3.1 from Zod schemas and publish it as a versioned website artifact. Protect administrative documentation in production with authentication. API v1 supports additive changes. Breaking changes require a new version and migration window. Examples are proposals and have yet to be executed. Write contract tests, endpoint authorization tests, and error examples before frontend integration.
+The proposed GET `/healthz` would return `200 {"status":"ok"}` or 503 without internal details. Restrict readiness checks to authenticated operators using infrastructure tooling outside the public API. Generate OpenAPI 3.1 from Zod schemas and publish it as a versioned website artifact. Protect administrative documentation in production with authentication. API v1 supports additive changes. Breaking changes require a new version and migration window. Access operations have local Worker contract tests. Validate each proposed business endpoint before frontend integration.

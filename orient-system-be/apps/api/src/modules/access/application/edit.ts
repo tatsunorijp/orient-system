@@ -1,8 +1,6 @@
-import type {
-  EditUser,
-  UserDTO,
-} from "../../../../../../packages/contracts/access.ts";
 import {
+  type Profile,
+  type ProfileChanges,
   AccessError,
   type ActorContext,
   type AuthorizationPolicy,
@@ -12,10 +10,10 @@ export interface Profiles {
   update(
     actor: ActorContext,
     target: string,
-    patch: EditUser,
+    patch: ProfileChanges,
     administrative: boolean,
     requestId: string,
-  ): Promise<UserDTO>;
+  ): Promise<Profile>;
 }
 
 export function editProfile(
@@ -23,7 +21,7 @@ export function editProfile(
   policy: AuthorizationPolicy,
   actor: ActorContext,
   target: string,
-  patch: EditUser,
+  patch: ProfileChanges,
   requestId: string,
 ) {
   const administrative = target !== "me";

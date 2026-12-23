@@ -4,23 +4,22 @@
 
 **MVP** denotes the first operational release. **Later** indicates a subsequent increment. **Future** falls outside the initial scope. These requirements describe behavior. Screen designs remain open.
 
-## 1. Authentication and access control — later phase
+## 1. Authentication and access control — login first
 
-Develop features locally or in private staging first. From the start, pass an actor context to every action and check it through an authorization policy interface. Never trust client-supplied roles. Allow a fixed-actor development adapter only in explicitly nonproduction environments. A remote pilot without Better Auth requires a private perimeter such as Cloudflare Access protecting both the Manager and administrative API. Otherwise, keep it offline. Complete the access phase before public administrative release.
+Use the [login requirements](../login/BE/01-Requirements.md) for the implemented backend. Authenticate by email and password with Better Auth. Use independent seven-day sessions without renewal. Logout revokes the current session. Deactivation, lockout and protected recovery revoke all sessions. Never trust client-supplied actors or expose public registration. Keep remote administration private pending staging validation.
 
-Use Better Auth for email and password login. Disable public registration and provision the initial Owner securely. Opaque sessions last seven days from login, with no automatic extension proposed for the MVP. Each login creates a new token. Sessions on other devices stay valid until expiration or explicit revocation. Logout revokes the current session on the server. Deactivation and recovery revoke all sessions. Use HttpOnly, Secure cookies. Never store tokens in localStorage. Defer MFA and automated email.
-
-For manual recovery, verify identity outside the system. Use a single-use reset or temporary credential with a mandatory change, short expiration, auditing, and revocation. Never retrieve the previous password. Provide a protected procedure for recovering the last Owner. Avoid insecure interim flows.
+Owner and Admin have identical permissions, including managing peers. Both must preserve the last active Owner during intentional edits. A User can read their session and edit their own name. Feature activation will be Owner-only. Defer grants, MFA and automated email.
 
 ### 1.1. Target roles and permissions
 
 ![Access hierarchy](assets/access-control.svg)
 
-The Owner has full access, including flags, administrators, and permissions. An Admin runs all operations and manages only Users, with no Owner-only controls. A User has basic active-order rights and additional permissions granted by the Owner. The matrix is proposed except for the owner-confirmed restrictions on completed orders, reopening, and backdating.
+The matrix describes future operations. Only feature activation distinguishes Owner and Admin. Grant details remain proposals. Restrictions on completed orders, reopening and backdating remain confirmed.
 
 | Permission key | Owner | Admin | Default User | Grantable to User |
 |---|:---:|:---:|:---:|:---:|
-| `features.manage`, `access.manage`, `admins.manage` | ✓ | — | — | No |
+| `features.manage` | ✓ | — | — | No |
+| `access.manage`, `admins.manage` | ✓ | ✓ | — | No |
 | `users.manage` | ✓ | ✓ | — | No |
 | `restaurant.manage`, `hours.manage` | ✓ | ✓ | — | Yes |
 | `catalog.read` | ✓ | ✓ | ✓ | Yes |
@@ -32,7 +31,7 @@ The Owner has full access, including flags, administrators, and permissions. An 
 | `payments.read`, `payments.record` | ✓ | ✓ | — | Yes |
 | `finance.read`, `audit.read`, `reports.export` | ✓ | ✓ | — | Yes (export deferred) |
 
-User grants are additive. Individual denials and custom roles are out of scope. Mutations require read access. `orders.read` includes data needed to fulfill orders but excludes the full customer directory and protected financial details. Payment confirmation and discount editing require separate permissions from operational editing. Prevent privilege escalation, Admin changes to administrators, and removal of the last Owner. Enforce authorization on the server. Access changes apply on the next request.
+User grants are additive. Individual denials and custom roles are out of scope. Mutations require read access. `orders.read` includes data needed to fulfill orders but excludes the full customer directory and protected financial details. Payment confirmation and discount editing require separate permissions from operational editing. Prevent privilege escalation and intentional removal of the last active Owner. Enforce authorization on the server. Access changes apply on the next request.
 
 ### 1.2. Feature flags (Owner) — later phase
 
