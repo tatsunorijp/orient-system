@@ -3,6 +3,8 @@ import {
   credentials,
   editMe,
   editUser,
+  email,
+  name,
   errors,
   invalidLogin,
   sessionDTO,
@@ -13,8 +15,26 @@ import {
   type ErrorCode,
 } from "./access.ts";
 
-function schema(value: z.ZodType) {
-  const result = z.toJSONSchema(value, { io: "output" });
+function schema(value: z.ZodType, io: "input" | "output" = "output") {
+  const result = z.toJSONSchema(value, {
+    io,
+    override({ zodSchema, jsonSchema }) {
+      if (io !== "input") return;
+      // JSON Schema validates the raw string. Zod applies these limits after trim.
+      if (zodSchema === email) {
+        const limit = email.out.maxLength;
+        const address = z.regexes.email.source.slice(1, -1);
+        jsonSchema.pattern = String.raw`^\s*(?=\S{1,${limit}}\s*$)${address}\s*$`;
+        jsonSchema.description = `Trimmed and lowercased before email validation (maximum ${limit} characters).`;
+      }
+      if (zodSchema === name) {
+        // Permit surrounding whitespace, excluding control characters in the trimmed name.
+        jsonSchema.pattern = String.raw`^\s*(?=\S)[^\u0000-\u001f\u007f-\u009f]{1,${name.maxLength}}\s*$`;
+        jsonSchema.description = `After trimming, 1–${name.maxLength} UTF-16 code units without control characters.`;
+        delete jsonSchema.maxLength;
+      }
+    },
+  });
   delete result.$schema;
   return result;
 }
@@ -110,7 +130,7 @@ const requestBody = (value: z.ZodType) => ({
   required: true,
   description:
     "JSON only, at most 8192 bytes. Trim names and normalize email by trimming and lowercasing. Passwords are passed unchanged.",
-  content: json({ ...schema(value), minProperties: 1 }),
+  content: json({ ...schema(value, "input"), minProperties: 1 }),
 });
 const origin = {
   name: "Origin",
@@ -126,7 +146,7 @@ export const openapi = {
     title: "Orient Manager access",
     version: "1.0.0",
     description:
-      "Send credentials with requests. Only the exact Manager origin may use credentialed CORS. OPTIONS preflight returns 204 and allows GET, POST, PATCH and Content-Type. The session expires seven days after login without refresh. Error envelopes include the response request ID except for native login denial.",
+      "Send credentials with requests. Only the exact Manager origin may use credentialed CORS and read X-Request-Id and Retry-After when present. OPTIONS preflight returns 204 and allows GET, POST, PATCH and Content-Type. The session expires seven days after login without refresh. Error envelopes include the response request ID except for native login denial.",
   },
   components: {
     securitySchemes: {
@@ -204,7 +224,12 @@ export const openapi = {
         description: "Owner or admin only, including edits to peers.",
         parameters: [
           origin,
-          { name: "id", in: "path", required: true, schema: schema(userId) },
+          {
+            name: "id",
+            in: "path",
+            required: true,
+            schema: schema(userId, "input"),
+          },
         ],
         requestBody: requestBody(editUser),
         responses: {

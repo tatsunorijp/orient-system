@@ -10,7 +10,7 @@ import type { ActorContext } from "../modules/access/index.ts";
 
 export type AppEnv = {
   Bindings: Bindings;
-  Variables: { requestId: string; actor: ActorContext; failure?: string };
+  Variables: { requestId: string; actor?: ActorContext; failure?: string };
 };
 
 export class HttpError extends Error {
@@ -19,6 +19,12 @@ export class HttpError extends Error {
     super(code);
     this.code = code;
   }
+}
+
+export function requireActor(c: Context<AppEnv>): ActorContext {
+  const actor = c.get("actor");
+  if (!actor) throw new HttpError("UNAUTHENTICATED");
+  return actor;
 }
 
 export const observeRequest: MiddlewareHandler<AppEnv> = async (c, next) => {

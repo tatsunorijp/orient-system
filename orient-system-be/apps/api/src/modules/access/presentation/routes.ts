@@ -10,7 +10,12 @@ import {
   signedOut,
 } from "../../../../../../packages/contracts/access.ts";
 import type { Bindings } from "../../../env.ts";
-import { HttpError, parseJson, type AppEnv } from "../../../shared/http.ts";
+import {
+  HttpError,
+  parseJson,
+  requireActor,
+  type AppEnv,
+} from "../../../shared/http.ts";
 import type { Access } from "../application/access.ts";
 import type { Profile } from "../domain/policy.ts";
 
@@ -47,18 +52,18 @@ export function accessRoutes(
     return c.json(signedIn);
   });
   router.post("/api/auth/sign-out", protect, async (c) => {
-    setCookies(c, await operations(c).signOut(c.get("actor")));
+    setCookies(c, await operations(c).signOut(requireActor(c)));
     return c.json(signedOut);
   });
   router.get("/api/v1/admin/session", (c) => {
-    const { user, expiresAt } = c.get("actor");
+    const { user, expiresAt } = requireActor(c);
     return c.json({
       data: { user: dto(user), expiresAt: new Date(expiresAt).toISOString() },
     });
   });
   router.patch("/api/v1/admin/users/me", async (c) => {
     const user = await operations(c).edit(
-      c.get("actor"),
+      requireActor(c),
       "me",
       await parseJson(c, editMe),
       c.get("requestId"),
@@ -67,7 +72,7 @@ export function accessRoutes(
   });
   router.patch("/api/v1/admin/users/:id", async (c) => {
     const access = operations(c);
-    const actor = c.get("actor");
+    const actor = requireActor(c);
     access.requireAdministrator(actor);
     const id = userId.safeParse(c.req.param("id"));
     if (!id.success) throw new HttpError("VALIDATION_ERROR");

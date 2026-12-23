@@ -1,5 +1,7 @@
-import { expect, test, vi } from "vitest";
+import { expect, expectTypeOf, test, vi } from "vitest";
 import { createApp } from "../apps/api/src/app.ts";
+import type { ActorContext } from "../apps/api/src/modules/access/index.ts";
+import { requireActor } from "../apps/api/src/shared/http.ts";
 import {
   api,
   env,
@@ -36,6 +38,7 @@ test("reject invalid login payloads, untrusted origins, public signup and other 
       from,
     );
     expect(res.headers.has("access-control-allow-origin")).toBe(false);
+    expect(res.headers.has("access-control-expose-headers")).toBe(false);
     await error(res, 403, "CSRF_INVALID");
   }
   const preflight = await request(me, "OPTIONS");
@@ -84,7 +87,16 @@ test("reject invalid login payloads, untrusted origins, public signup and other 
       "",
       ip,
     );
-    expect(limited.headers.has("retry-after")).toBe(true);
+    expect(limited.headers.get("access-control-allow-origin")).toBe(origin);
+    expect(limited.headers.get("access-control-allow-credentials")).toBe(
+      "true",
+    );
+    expect(
+      limited.headers.get("access-control-expose-headers")?.split(/,\s*/),
+    ).toEqual(["X-Request-Id", "Retry-After"]);
+    expect(limited.headers.get("retry-after")).toMatch(
+      /^(?:[1-9]|[1-5]\d|60)$/,
+    );
     await error(limited, 429, "RATE_LIMITED");
     expect((await state(id))?.failed_login_attempts).toBe(0);
   } finally {
@@ -159,6 +171,27 @@ test("independent routes inherit request metadata without Manager policy", async
     expect(log).toHaveBeenCalledWith(
       expect.objectContaining({ action: "/test-only", status: 200 }),
     );
+  } finally {
+    log.mockRestore();
+  }
+});
+
+test("an actor-dependent route fails closed if the session guard is missing", async () => {
+  const app = createApp();
+  const operation = vi.fn();
+  app.get("/test-actor", (c) => {
+    expectTypeOf(c.get("actor")).toEqualTypeOf<ActorContext | undefined>();
+    operation(requireActor(c));
+    return c.text("ok");
+  });
+  const log = vi.spyOn(console, "info").mockImplementation(() => {});
+  try {
+    const response = await app.request(api + "/test-actor", {}, env);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({
+      error: { code: "UNAUTHENTICATED" },
+    });
+    expect(operation).not.toHaveBeenCalled();
   } finally {
     log.mockRestore();
   }

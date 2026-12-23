@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { z } from "zod";
+import { credentials, editMe, editUser } from "../packages/contracts/access.ts";
 import { openapi } from "../packages/contracts/openapi.ts";
 import {
   create,
@@ -49,7 +50,7 @@ test("Worker responses match the generated contract for all five operations", as
   const edit = paths["/api/v1/admin/users/{id}"].patch;
   expect(login.security).toEqual([]);
   expect(openapi.security).toEqual([{ session: [] }]);
-  const input = { email, password };
+  const input = { email: `  ${email.toUpperCase()}  `, password };
   const schema = login.requestBody.content["application/json"].schema;
   const body = z.fromJSONSchema(schema);
   expect(body.safeParse(input).success).toBe(true);
@@ -70,8 +71,17 @@ test("Worker responses match the generated contract for all five operations", as
   expect(cookie.split("=")[0]).toBe(
     openapi.components.securitySchemes.session.name,
   );
-  await check(session, await request(current, "GET", undefined, cookie), 200);
-  await check(self, await request(me, "PATCH", { name: "Me" }, cookie), 200);
+  const active = await request(current, "GET", undefined, cookie);
+  expect(
+    active.headers.get("access-control-expose-headers")?.split(/,\s*/),
+  ).toEqual(["X-Request-Id", "Retry-After"]);
+  await check(session, active, 200);
+  const padded = { name: `\t${"a".repeat(120)}  ` };
+  const edited = await request(me, "PATCH", padded, cookie);
+  expect(await edited.clone().json()).toMatchObject({
+    data: { name: padded.name.trim() },
+  });
+  await check(self, edited, 200);
   await check(
     edit,
     await request(target(id), "PATCH", { name: "Admin" }, cookie),
@@ -91,4 +101,51 @@ test("Worker responses match the generated contract for all five operations", as
     await request("/api/auth/sign-out", "POST", undefined, cookie),
     401,
   );
+});
+
+test("request schemas accept raw values before normalization and retain validation limits", () => {
+  const paths = openapi.paths;
+  const login = z.fromJSONSchema(
+    paths[signIn].post.requestBody.content["application/json"].schema,
+  );
+  for (const email of [
+    "  Staff@EXAMPLE.COM  ",
+    "invalid",
+    "a".repeat(243) + "@example.com",
+  ]) {
+    const input = { email, password };
+    expect(login.safeParse(input).success).toBe(
+      credentials.safeParse(input).success,
+    );
+  }
+  for (const [operation, runtime] of [
+    [paths[me].patch, editMe],
+    [paths["/api/v1/admin/users/{id}"].patch, editUser],
+  ] as const) {
+    const input = z.fromJSONSchema(
+      operation.requestBody.content["application/json"].schema,
+    );
+    for (const name of [
+      "\t" + "a".repeat(120) + "  ",
+      "a".repeat(121),
+      "  ",
+      "A\nB",
+    ]) {
+      expect(input.safeParse({ name }).success).toBe(
+        runtime.safeParse({ name }).success,
+      );
+    }
+    expect(
+      operation.responses[200].content["application/json"].schema,
+    ).toMatchObject({
+      properties: {
+        data: {
+          properties: {
+            name: { maxLength: 120 },
+            email: { format: "email", maxLength: 254 },
+          },
+        },
+      },
+    });
+  }
 });

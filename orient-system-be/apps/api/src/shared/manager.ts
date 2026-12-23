@@ -26,6 +26,7 @@ const managerOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
     credentials: true,
     allowMethods: ["GET", "POST", "PATCH"],
     allowHeaders: ["Content-Type"],
+    exposeHeaders: ["X-Request-Id", "Retry-After"],
   })(c, next);
 };
 
