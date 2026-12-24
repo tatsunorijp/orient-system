@@ -12,17 +12,17 @@ Write all files and artifacts in English, regardless of the language the user sp
 
 Each restaurant has an independent single-tenant installation with its own domain, public website, Manager, backend Workers, database, object storage, environment variables, secrets, and settings. Never share runtime resources or data between restaurants.
 
-- `orient-system-management/AGENTS.md` covers the Manager, the responsive web application for restaurant management.
-- `orient-system-be/AGENTS.md` covers the backend, the source of truth for data and business rules.
+- [Manager instructions](orient-system-management/AGENTS.md) cover the responsive management application, including its design system.
+- [Backend instructions](orient-system-be/AGENTS.md) cover the backend, the source of truth for data and business rules.
 
 Use strict TypeScript, pnpm and GitHub Actions for continuous integration. Check the layer instructions for specific technologies. Follow explicit project decisions, then current feature specifications, then general guidance. Older proposals and incidental dependencies cannot override confirmed decisions. Surface unresolved conflicts before changing product behavior or the stack.
 
-## Finding context
+## Finding and maintaining context
 
-Use `specifications/` for temporary development material. As features mature, move lasting guidance to the responsible Manager or backend module. Use feature Markdown files for behavior and decisions, READMEs for setup and usage, and AGENTS.md files for concise working instructions and links.
+Keep working instructions in these three AGENTS.md files. Use each package README for setup and commands. Record lasting behavior, conventions and decisions in the responsible package's `documents/` directory.
 
-For each request, identify the feature and layer involved. Consult documentation only when it helps with the task.
+Start with the relevant layer and feature. Read only the sections needed for the task.
 
-1. Start with the feature's documentation in the responsible module and any current material under `specifications/`. Follow the relevant index. For example, `specifications/login/BE/README.md` guides you through the login backend documentation.
-2. For general questions, choose the relevant file in `specifications/all/` from `Product.md`, `Functionalities.md`, `Architecture.md`, `Models.md`, and `API.md`.
-3. Search for specific headings or terms and read only the sections you need. Expand the search if context is missing or a discrepancy affects the request. Avoid loading all documentation for every task.
+- For Manager work, use the [Manager documents](orient-system-management/documents/README.md). Temporary implementation material lives in `orient-system-management/specifications/`.
+- For backend work, use the [backend decisions](orient-system-be/documents/README.md) and applicable feature specifications, such as [login](specifications/login/BE/README.md).
+- For shared context, consult [product scope](specifications/all/Product.md), [functionality](specifications/all/Functionalities.md), [architecture](specifications/all/Architecture.md), [models](specifications/all/Models.md) or [API](specifications/all/API.md).

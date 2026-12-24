@@ -1,9 +1,10 @@
 # Components export audit
 
-Source: Orient-System.fig, Components 1:2, 2026-12-24. Values below come from the exported local collections. The [design system reference](../../../orient-system-management/documentation/design-system.md) records decisions, conflicts and scope.
+This snapshot comes from the local Orient-System.fig export, Components `1:2`, on 2026-12-24. See the [design system guide](../../documents/design-system/README.md) for current mappings and design discrepancies. The [Select variants](../../documents/design-system/select.md#figma-mapping) were documented separately.
 
 ## Variables
 
+<!-- prettier-ignore -->
 | Collection | Variable | ID | Value or alias chain | CSS |
 | --- | --- | --- | --- | --- |
 | Button | Primary/Background | 11:3 | #CC3F10 | Legacy local variable |
@@ -156,6 +157,7 @@ Source: Orient-System.fig, Components 1:2, 2026-12-24. Values below come from th
 
 Dimensions are the exported master sizes in px. Auto-layout instances may resize. Each link opens the set or standalone symbol.
 
+<!-- prettier-ignore -->
 | Source | Node | Variants | Master dimensions |
 | --- | --- | --- | --- |
 | Orient/Icon/Plus | [21:51](https://www.figma.com/design/iEUU5UY7G1kyafpqGsN2Jj/Orient-System?node-id=21-51) | Theme Dark, Light | 24 × 24 |
@@ -210,6 +212,7 @@ Dimensions are the exported master sizes in px. Auto-layout instances may resize
 
 ## Styles
 
+<!-- prettier-ignore -->
 | Source | ID | Parameters |
 | --- | --- | --- |
 | Button/Label | 11:9 | Inter Bold, 14/20 px, tracking -0.18 px |

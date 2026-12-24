@@ -1,19 +1,20 @@
 # Orient System — Manager
 
-Follow [repository instructions](../AGENTS.md). Write project files and artifacts in English. Keep the Manager reusable across independent restaurant installations.
+Follow the [repository instructions](../AGENTS.md) throughout this package, including `src/design-system/`. Use the [Manager README](README.md) for setup and the [documents index](documents/README.md) for the relevant standards and decisions.
 
-## Stack and boundaries
+## Implementation
 
-- Use React, strict TypeScript, Vite, Tailwind CSS and pnpm. React Router and TanStack Query are the planned navigation and server-state tools; integrate them in the application-core phase.
-- Organize by feature. Separate presentation, feature logic and data access where useful. Use public feature entry points; avoid cycles and speculative abstractions.
-- Keep server state in TanStack Query, local state local, and simple shared UI state in Context. Do not introduce Redux or another global store without an approved decision.
-- Treat the backend as the source of truth. Follow versioned OpenAPI contracts; never persist authentication tokens in browser storage.
-- Use the project's own design system, semantic tokens, accessible HTML and responsive layouts. Do not introduce ready-made visual component libraries or invent Figma values.
+- Use React, strict TypeScript, Vite, Tailwind CSS and pnpm. Keep feature APIs explicit and separate presentation, feature logic and data access.
+- Follow the [state ownership rules](documents/state-management.md). React Router and TanStack Query are planned for application core. Keep local state local and use Context for simple shared UI state. Adding a global store requires an approved decision.
+- Use the backend's versioned OpenAPI contracts. Keep business rules and authorization on the server. Never persist authentication tokens in browser storage.
+- For visual work, follow the [design system guide](documents/design-system/README.md). Verify the relevant Figma nodes in both themes. Use our own components, semantic tokens and the inherited document theme. Keep business logic and network access out of the design system. Preserve accessible names, keyboard behavior and responsive layouts. Maintain stories and tests alongside components.
 
-## Find context
+## Documentation and scope
 
-Start with [documentation/README.md](documentation/README.md). Read only the files relevant to the task and the applicable specifications under `../specifications/`. For visual work, follow the [design system instructions](src/design-system/AGENTS.md) and consult Figma. Do not implement later phases without explicit scope.
+Keep lasting guidance in `documents/` and update its index when adding a topic. Use `specifications/` only for temporary implementation context grouped by feature. Consult a specification when the task calls for it. A past plan does not authorize new work.
+
+Before retiring a specification, transfer accepted decisions and usage guidance to the relevant document and capture expected behavior in tests. Keep the application, tooling and permanent guides usable after the temporary files are deleted.
 
 ## Verification
 
-Run `pnpm check` and `pnpm build` after initialization. Add or update relevant tests and documentation; report failed or unverified checks.
+Run `pnpm check` and `pnpm build` from this package. Follow the [testing guide](documents/testing.md) for browser and catalog coverage. Update affected documentation and tests. Report failed or skipped checks.

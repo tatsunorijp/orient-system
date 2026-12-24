@@ -46,7 +46,7 @@ The website consumes only documented public endpoints, using an API base URL con
 - `orient-system-management/` contains the [Manager SPA](../../orient-system-management/README.md) and its own package manifest and lockfile. Login integration is deferred to a later phase.
 - `orient-system-be/` is one pnpm workspace with a single package manifest and lockfile. `apps/api/src/index.ts` exposes fetch and scheduled cleanup. `app.ts` composes Hono and the access router. `shared/` contains HTTP helpers and Manager policies.
 - Backend `packages/contracts/` holds Zod and OpenAPI, and `packages/database/` holds the Drizzle schema and migrations. Both are source directories. `infrastructure/scripts/` contains operator entry points. `tests/` exercises the Worker and isolated D1 databases.
-- `specifications/` holds temporary development specifications. Keep lasting documentation with the responsible Manager or backend module. Backend architecture decisions live in [orient-system-be/documents/](../../orient-system-be/documents/README.md).
+- [Manager documents](../../orient-system-management/documents/README.md) and [backend decisions](../../orient-system-be/documents/README.md) hold lasting guidance. The Manager keeps temporary implementation material in `orient-system-management/specifications/`. The repository's `specifications/` directory contains shared context and backend feature specifications.
 - Backend and Manager validation run independently in `.github/workflows/backend.yml` and `.github/workflows/manager.yml`.
 
 The Manager consumes the generated [access contract](../login/BE/03-API.md). Keep private manifests, credentials, dumps and per-installation data outside Git. Version public contracts before website integration.
