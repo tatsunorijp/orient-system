@@ -1,0 +1,39 @@
+name: Manager validation
+
+on:
+  push:
+    paths:
+      - "orient-system-management/**"
+      - ".github/workflows/manager.yml"
+  pull_request:
+    paths:
+      - "orient-system-management/**"
+      - ".github/workflows/manager.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: orient-system-management
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5
+        with:
+          package_json_file: orient-system-management/package.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: orient-system-management/.node-version
+          cache: pnpm
+          cache-dependency-path: orient-system-management/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm test:e2e

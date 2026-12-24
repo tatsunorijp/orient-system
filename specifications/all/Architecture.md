@@ -15,7 +15,7 @@ Use a single-tenant architecture with one instance per customer, a common manage
 | Language | TypeScript (strict) | Types, async/await, Workers ecosystem, and one language across web and backend |
 | Public website | Independent per customer | Visual integration and stack selection deferred |
 | Manager | React + Vite | Responsive SPA and reusable components |
-| Manager UI | Tailwind CSS + shadcn/ui | Accessible components and customization |
+| Manager UI | Tailwind CSS + the Manager's own design system | Accessible, reusable components built for the product |
 | Navigation | React Router | Protected client-side administrative routes |
 | Remote state | TanStack Query | Caching, invalidation, polling, and error states |
 | Backend | Hono on Workers | Web standards runtime, routes, and middleware |
@@ -23,7 +23,7 @@ Use a single-tenant architecture with one instance per customer, a common manage
 | Persistence | Drizzle ORM + Drizzle Kit | Typed schema and D1 SQL migration generation |
 | Database | Cloudflare D1 | Relational SQLite with an independent binding |
 | Media | Cloudflare R2 | Separate bucket per instance |
-| Build and dependencies | pnpm + Workspaces in the management repository | Lockfile, internal projects, and shared tooling |
+| Build and dependencies | pnpm with a backend workspace and a separate Manager package | Independent lockfiles and tooling |
 | Build and CI | Wrangler + GitHub Actions | Local bundling and validation without deployment |
 | Tests | Vitest, Workers test environment, and Playwright | Unit, realistic integration, and E2E tests |
 | Quality | ESLint, Prettier, tsc | Consistency and static analysis |
@@ -43,11 +43,11 @@ The website consumes only documented public endpoints, using an API base URL con
 
 ### 3.2. Common repository — Orient System
 
-- `orient-system-management/` contains Manager instructions. The client is outside the login increment.
+- `orient-system-management/` contains the [Manager SPA](../../orient-system-management/README.md) and its own package manifest and lockfile. Login integration is deferred to a later phase.
 - `orient-system-be/` is one pnpm workspace with a single package manifest and lockfile. `apps/api/src/index.ts` exposes fetch and scheduled cleanup. `app.ts` composes Hono and the access router. `shared/` contains HTTP helpers and Manager policies.
 - Backend `packages/contracts/` holds Zod and OpenAPI, and `packages/database/` holds the Drizzle schema and migrations. Both are source directories. `infrastructure/scripts/` contains operator entry points. `tests/` exercises the Worker and isolated D1 databases.
 - `specifications/` holds temporary development specifications. Keep lasting documentation with the responsible Manager or backend module. Backend architecture decisions live in [orient-system-be/documents/](../../orient-system-be/documents/README.md).
-- The backend validation workflow lives at `.github/workflows/backend.yml`.
+- Backend and Manager validation run independently in `.github/workflows/backend.yml` and `.github/workflows/manager.yml`.
 
 The Manager consumes the generated [access contract](../login/BE/03-API.md). Keep private manifests, credentials, dumps and per-installation data outside Git. Version public contracts before website integration.
 
