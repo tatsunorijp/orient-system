@@ -2,13 +2,13 @@
 
 ## 1. Goals and stack
 
-Build a responsive React SPA, feature by feature, with strict TypeScript, Vite, Tailwind CSS, React Router, TanStack Query and pnpm. Phase 1 tooling: Vitest, React Testing Library, Playwright, ESLint and Prettier. React Router and TanStack Query are planned for Phase 3 integration. React Hook Form, Zod, Storybook and Lucide (if compatible with Figma) are later-phase proposals, not required dependencies for the scaffold. The Manager owns its visual components; accessible headless primitives may be evaluated separately if they solve a concrete need.
+Build a responsive React SPA, feature by feature, with strict TypeScript, Vite, Tailwind CSS, React Router, TanStack Query and pnpm. Validation tooling: Vitest, React Testing Library, Playwright, ESLint and Prettier. React Router and TanStack Query are planned for Phase 3 integration. Storybook provides local component development. The [design system](design-system.md) uses Lucide and Inter. React Hook Form and Zod remain proposals. The Manager owns its visual components; accessible headless primitives may be evaluated separately if they solve a concrete need.
 
 Use a common Manager codebase with independent installations for each restaurant. No customer forks, tenant switching, cross-installation data or hardcoded Orient Food rules. The backend owns business rules and private data. Do not access D1, R2, Better Auth internals or backend implementation modules directly. See section 7 for the intended hosting architecture and deployment boundaries.
 
 ## 2. Organization
 
-The following is the target layout for future phases, not a Phase 1 implementation checklist or a requirement to create empty folders.
+The following is the target layout for future phases. Create only directories with a concrete responsibility.
 
 ```text
 orient-system-management/
@@ -101,7 +101,7 @@ Add capabilities in increments. Avoid premature global state, microfrontends, cu
 
 ## 7. Target hosting architecture (future deployment)
 
-The following describes the intended production environment and architectural constraints. It is not an implementation or deployment task for Phase 1.
+The following describes the intended production environment and architectural constraints.
 
 ### Intended environment
 
@@ -112,8 +112,6 @@ The following describes the intended production environment and architectural co
 - Follow the backend contract for cookie-based sessions, credentialed requests and allowed origins. Keep secrets, private installation manifests and production data out of the frontend bundle and Git. Protect remote administrative environments as required by the project-wide architecture.
 - Keep local, staging and production environments isolated. The precise configuration, domains, routing, security headers and deployment process will be defined and verified in a later, explicitly approved deployment task.
 
-### Phase 1 boundary
+### Local validation
 
 Build and test the application locally and in validation-only CI. Keep the code compatible with the intended static hosting model: use browser-compatible runtime APIs, produce a static Vite build, and avoid dependencies on a persistent server or filesystem at runtime.
-
-Do not provision Cloudflare resources, configure Wrangler for deployment, change DNS, configure remote environments, add deployment workflows, run remote deployment commands or publish the Manager in Phase 1. Do not implement installation configuration or backend integration ahead of their approved phases. Deployment, staging and production verification will be requested separately once sufficient functionality is available. This section records the target architecture only; a successful local build does not constitute deployment readiness.

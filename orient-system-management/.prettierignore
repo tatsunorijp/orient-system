@@ -3,3 +3,5 @@ pnpm-lock.yaml
 playwright-report/
 test-results/
 blob-report/
+storybook-static/
+documentation/orient-select-codex-context/

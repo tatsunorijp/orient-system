@@ -17,7 +17,7 @@ Write filenames, source, tests, comments and documentation in English, following
 
 Use relative imports within a feature and deliberate public entry points across boundaries. A root alias such as `@/` may be configured consistently for TypeScript, Vite and test tooling; never bypass module boundaries with it. Avoid cyclic imports and unnecessary barrel files.
 
-Use Tailwind; once Phase 2 introduces design-system tokens, consume them rather than hardcoding visual values. Phase 1 uses only a neutral scaffold, not an invented design system. Do not duplicate raw colors, typography or spacing across features. Keep component variants centralized and state-dependent styling declarative. Use plain CSS where it improves clarity (for example, theme variables or special layout rules). Do not introduce CSS-in-JS or a second styling system without a concrete need.
+Use Tailwind and verified semantic tokens for visual work. Do not duplicate raw colors, typography or spacing across features. Keep component variants centralized and state-dependent styling declarative. Use plain CSS where it improves clarity (for example, theme variables or special layout rules). Do not introduce CSS-in-JS or a second styling system without a concrete need.
 
 ## Quality and security
 

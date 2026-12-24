@@ -1,0 +1,89 @@
+import { render, screen, fireEvent } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import {
+  Button,
+  IconButton,
+  Icon,
+  TextField,
+  Toast,
+  Checkbox,
+  Card,
+  SidebarItem,
+  Separator,
+} from "./index";
+
+test("defaults actions to non-submit buttons and respects disabled controls", () => {
+  const clicked = vi.fn();
+  render(
+    <>
+      <Button onClick={clicked}>Save</Button>
+      <IconButton aria-label="Edit" disabled onClick={clicked}>
+        <Icon name="Pencil" />
+      </IconButton>
+    </>,
+  );
+  const save = screen.getByRole("button", { name: "Save" });
+  expect(save).toHaveAttribute("type", "button");
+  fireEvent.click(save);
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  expect(clicked).toHaveBeenCalledTimes(1);
+});
+test("associates labels, hints and errors with native fields", () => {
+  render(
+    <>
+      <TextField label="Code" hint="Generated" readOnly value="A1" />
+      <TextField label="Name" error="Required" />
+      <Checkbox mixed label="Select all" />
+    </>,
+  );
+  expect(screen.getByLabelText("Code")).toHaveAccessibleDescription(
+    "Generated",
+  );
+  expect(screen.getByLabelText("Code")).toHaveAttribute("readonly");
+  expect(screen.getByLabelText("Name")).toBeInvalid();
+  expect(screen.getByLabelText("Name")).toHaveAccessibleDescription("Required");
+  expect(screen.getByRole("checkbox")).toBePartiallyChecked();
+});
+test("provides live feedback with optional dismissal", () => {
+  const onClick = vi.fn();
+  render(
+    <>
+      <Toast tone="success" title="Saved" />
+      <Toast
+        tone="error"
+        title="Failed"
+        dismiss={{ label: "Dismiss", onClick }}
+      />
+    </>,
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("Saved");
+  expect(screen.getByRole("alert")).toHaveTextContent("Failed");
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(onClick).toHaveBeenCalledOnce();
+});
+test("preserves link and action names in compact layouts", () => {
+  render(
+    <>
+      <SidebarItem
+        icon="Clock"
+        label="Schedule"
+        href="#schedule"
+        current
+        collapsed
+      />
+      <Separator orientation="vertical" />
+      <Card title="Hours" menu={{ label: "Options", onClick: vi.fn() }}>
+        Open
+      </Card>
+    </>,
+  );
+  expect(screen.getByRole("link", { name: "Schedule" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  expect(screen.getByRole("separator")).toHaveAttribute(
+    "aria-orientation",
+    "vertical",
+  );
+  expect(screen.getByRole("button", { name: "Options" })).toBeVisible();
+});

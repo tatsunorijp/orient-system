@@ -1,6 +1,6 @@
 # Phase 1 — Foundation
 
-The foundation establishes the project structure, toolchain, development conventions and a minimal application. See the [Manager README](../README.md) for setup and verification results.
+The foundation establishes the project structure, toolchain, development conventions and a minimal application. See the [Manager README](../../../orient-system-management/README.md) for setup and verification results.
 
 ## Implementation scope
 
@@ -35,5 +35,5 @@ Localization, form libraries and icon selection remain planned decisions for the
 
 - Confirm the foundation stack and feature-based architecture. Exact compatible package versions are an implementation decision, not fixed by this proposal.
 - Maintain the Manager documentation under `documentation/` as requested, without renaming the backend's `documents/` directory.
-- The [general architecture](../../specifications/all/Architecture.md) records the decision to use Tailwind CSS and the Manager's own components.
+- The [general architecture](../../all/Architecture.md) records the decision to use Tailwind CSS and the Manager's own components.
 - The existing Manager AGENTS.md already specifies React Router and TanStack Query. Preserve these planned tools while deferring their integration until Phase 3. No additional state store is necessary now; Redux Toolkit remains a future option.

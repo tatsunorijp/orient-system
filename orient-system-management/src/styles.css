@@ -1,1 +1,19 @@
+@import "@fontsource-variable/inter";
 @import "tailwindcss" source(".");
+@import "./design-system/tokens.css";
+@import "./design-system/components.css";
+@import "./design-system/select.css";
+
+@layer base {
+  [data-theme="dark"] {
+    color-scheme: dark;
+  }
+  [data-theme="light"] {
+    color-scheme: light;
+  }
+  body {
+    background-color: var(--background);
+    color: var(--text);
+    font-family: "Inter Variable", sans-serif;
+  }
+}

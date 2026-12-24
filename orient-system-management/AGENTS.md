@@ -12,8 +12,8 @@ Follow [repository instructions](../AGENTS.md). Write project files and artifact
 
 ## Find context
 
-Start with [documentation/README.md](documentation/README.md). Read only the files relevant to the task and the applicable specifications under `../specifications/`. Consult Figma when implementing approved visual work. Do not implement later phases without explicit scope.
+Start with [documentation/README.md](documentation/README.md). Read only the files relevant to the task and the applicable specifications under `../specifications/`. For visual work, follow the [design system instructions](src/design-system/AGENTS.md) and consult Figma. Do not implement later phases without explicit scope.
 
 ## Verification
 
-Run `pnpm check` and `pnpm build` after initialization. Add or update relevant tests and documentation; report failed or unverified checks. Follow the current [implementation plan](documentation/implementation-plan.md).
+Run `pnpm check` and `pnpm build` after initialization. Add or update relevant tests and documentation; report failed or unverified checks.

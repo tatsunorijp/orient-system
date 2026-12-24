@@ -1,6 +1,6 @@
 # State management
 
-This document records architectural decisions for future implementation. Phase 1 does not initialize query providers, session handling, forms or global state stores.
+The [theme controller](design-system.md) is available today. Server state and forms are planned. The scaffold does not initialize query providers, session handling, forms or global state stores.
 
 ## 1. State ownership
 
