@@ -1,6 +1,6 @@
 # State management
 
-The [theme controller](design-system/README.md#themes) is available today. Server state and forms are planned. The scaffold does not initialize query providers, session handling, forms or global state stores.
+The Manager uses the [theme controller](design-system/README.md#themes), local UI state and an in-memory TanStack Query cache. Form tooling remains undecided.
 
 ## State ownership
 
@@ -26,4 +26,16 @@ Represent initial loading, background refreshing, empty success, error and mutat
 
 ## Authentication boundaries
 
-The session query owns session identity. On logout or confirmed session invalidation, cancel in-flight private queries, clear private cached data, and prevent obsolete responses from populating a new session. Reset any feature-local sensitive drafts as appropriate. Distinguish unauthenticated responses from network failures and permission denials. Never persist session tokens in browser storage. Keep private query caches in memory by default.
+The [session query](../src/features/auth/hooks/useSession.ts) owns identity under `["auth", "session"]`. Each protected entry waits for a new lookup, even with a cached success. A verified session rechecks on focus and reconnect. It stays visible during a background check only while valid. The stale timer uses the server's fixed UTC deadline. At that deadline the guard hides the shell and checks again. GET never renews the seven-day session. There is no polling or automatic error retry.
+
+| Lookup result                              | Guard behavior                                                                                           |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| Pending or past the reported deadline      | Show status and withhold protected content.                                                              |
+| Valid active user and future expiry        | Render the protected layout.                                                                             |
+| 401 `UNAUTHENTICATED` or `SESSION_EXPIRED` | Replace identity with a denial and redirect to login. Only the second code shows the expiration message. |
+| Unknown 401 or invalid session document    | Discard identity and offer retry without inferring the cause.                                            |
+| 403, network failure or server error       | Hide the shell and offer manual retry. Preserve cached identity without treating it as proof of access.  |
+
+Prefix other private query keys with `["private"]`. When identity changes, is denied or cannot be decoded, the query removes these entries and cancels their in-flight work. It replaces its own result without removing the active session observer. Preserve cancellation signals so late responses cannot repopulate the cache.
+
+Sign-in and sign-out are pending. When implementing them, cancel outstanding session work, clear private data and sensitive drafts on confirmed loss or change of identity, and fetch the authoritative profile after sign-in. Never persist credentials, cookies or private query data in browser storage.

@@ -16,7 +16,7 @@ Keep component-specific choices and Figma discrepancies in the [design system gu
 
 ## Routing and server state
 
-React Router and TanStack Query are selected for application core. Neither is integrated yet. Nested routes will compose protected layouts. A query cache will handle server data, cancellation and invalidation without duplicating backend resources in a client store. See [navigation](architecture.md#navigation-and-composition) and [state ownership](state-management.md).
+React Router runs in library mode with browser history. Nested routes share layouts and access checks without a routing server. TanStack Query owns server data, cancellation and invalidation. Keep each resource in one cache and avoid fetching it again in a route loader. Native Fetch and feature-owned decoders cover the current API. See [navigation](architecture.md#navigation-and-composition) and [state ownership](state-management.md).
 
 ## Client state and forms
 

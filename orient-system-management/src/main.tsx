@@ -1,9 +1,11 @@
-import { createThemeController, ThemeProvider } from "./design-system";
+import { QueryClient } from "@tanstack/react-query";
+import { createThemeController } from "./design-system";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
 import "./styles.css";
 
+const client = new QueryClient();
 const theme = createThemeController();
 const stop = theme.start();
 if (import.meta.hot) import.meta.hot.dispose(stop);
@@ -14,8 +16,6 @@ if (!root) {
 
 createRoot(root).render(
   <StrictMode>
-    <ThemeProvider controller={theme}>
-      <App />
-    </ThemeProvider>
+    <App client={client} theme={theme} />
   </StrictMode>,
 );

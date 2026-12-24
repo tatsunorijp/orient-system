@@ -1,6 +1,6 @@
 # Orient System — Manager
 
-The Manager is a React SPA for independent restaurant installations. The app uses a temporary heading to verify rendering, Tailwind CSS and the static build. It runs locally without a backend, credentials or installation settings.
+The Manager is a React SPA for independent restaurant installations. It can check an existing session and display a protected dashboard placeholder. Sign-in and sign-out are pending.
 
 ## Local setup
 
@@ -12,7 +12,29 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open the local URL printed by Vite. The page should show **Orient System Manager**. Stop the server with Ctrl+C. The Manager has its own lockfile and requires no repository-wide install.
+Open `/login` at the URL printed by Vite to see the public placeholder without an API. Opening `/` redirects to `/dashboard`. Missing configuration produces a setup message with a retry button. Stop the server with Ctrl+C. The Manager has its own lockfile and requires no repository-wide install.
+
+### Runtime configuration
+
+For local session checks, copy the [public example](config.example.json) from the Manager directory. Keep an existing installation file if present.
+
+```sh
+mkdir -p public
+cp -n config.example.json public/config.json
+```
+
+The ignored `public/config.json` contains one public setting, `apiBaseUrl`. Supply an absolute HTTPS origin without credentials, a path, query or fragment. Vite serves it at `/config.json` and copies it to `dist/config.json` at build time. Each installation must supply its own file. Check the file before distributing any build. Reload to pick up a changed origin after a successful load.
+
+### Local HTTPS
+
+The default HTTP development server supports public routes and mocked tests. The [local API](../orient-system-be/README.md#local-setup) runs at `https://localhost:8787` and allows exactly `https://localhost:5173`. For browser integration, use a locally trusted certificate for `localhost`, trust the local API certificate and keep both private keys outside the repository. Set these paths for the Manager dev command only.
+
+```sh
+MANAGER_TLS_CERT="$HOME/.certs/localhost.pem" \
+MANAGER_TLS_KEY="$HOME/.certs/localhost.key" pnpm dev
+```
+
+HTTPS mode requires both files and a free port 5173. Preserve the hostname, secure cookies, TLS verification and CORS policy. The automated suite uses intercepted responses and requires no certificates, account or backend.
 
 ## Verification
 
@@ -26,11 +48,11 @@ pnpm exec playwright install --only-shell chromium
 pnpm test:e2e
 ```
 
-- `pnpm check` runs strict TypeScript checks, ESLint, Prettier and Vitest. Use `pnpm test` for component tests alone and `pnpm format` to apply formatting.
+- `pnpm check` runs strict TypeScript checks, ESLint, Prettier and Vitest. Use `pnpm test` for unit and component tests alone and `pnpm format` to apply formatting.
 - `pnpm build` generates static assets in `dist/`. Rebuild after changes before testing the production bundle.
 - Install the Chromium headless shell once and again after Playwright upgrades. On Linux, add `--with-deps` to install system dependencies.
 - Run `pnpm storybook` for the local [component catalog](http://localhost:6006). Use its theme toolbar to switch between system, light and dark. Run `pnpm build:storybook` to refresh the isolated static catalog in `storybook-static/`.
-- `pnpm test:e2e` serves the two builds on loopback ports 4173 and 4174. Keep both ports free. Tests cover the application smoke check and component behavior in Chromium.
+- `pnpm test:e2e` serves the two builds on loopback ports 4173 and 4174. Keep both ports free. Tests cover application routes, session states, responsive navigation and component behavior in Chromium.
 
 ### Local troubleshooting
 

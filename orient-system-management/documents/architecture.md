@@ -18,9 +18,12 @@ orient-system-management/
 ├── pnpm-lock.yaml
 ├── .storybook/
 ├── e2e/
+├── config.example.json
 └── src/
     ├── app/
     ├── design-system/
+    ├── features/auth/
+    ├── shared/
     ├── main.tsx
     ├── styles.css
     └── test-setup.ts
@@ -30,7 +33,7 @@ Keep development guidance in `documents/` and temporary feature context in `spec
 
 ### Source responsibilities
 
-Create directories as needed. The scaffold contains `app` and `design-system`. Routing, feature modules and shared infrastructure are planned.
+Create directories as needed. The [auth feature](../src/features/auth/index.ts) owns the read-only session contract and its interpretation.
 
 | Area                | Responsibility                                                            |
 | ------------------- | ------------------------------------------------------------------------- |
@@ -70,13 +73,23 @@ app ────────────> features
 
 Shared code cannot depend on features, app or design-system. Design system cannot depend on app, business features or feature-specific API. Features never depend on app. The app composes features. Use public feature APIs when another feature genuinely needs them. Do not use global barrels as a workaround for boundaries.
 
-[ESLint](../eslint.config.js) blocks static imports and re-exports from app, features, API, backend, router and query modules inside the design system. This includes type-only imports and matching aliases. Review dynamic imports and transitive dependencies manually.
+[ESLint](../eslint.config.js) checks static imports and re-exports, including types and matching aliases. It blocks backend modules in Manager source, app imports in features, UI and feature dependencies in shared code, and application, transport, configuration, routing and query imports in the design system. App code uses feature entry points. App and feature code import UI from the design system entry point. Review cross-feature, dynamic and transitive dependencies manually.
 
 ## Navigation and composition
 
-When integrating application core, use React Router for public and protected layouts, nested routes, URL parameters and not-found handling. Resolve session status before showing protected content. Show a recoverable error on session lookup failure instead of treating all failures as logout. Preserve only safe, internal return URLs. The server authorizes every protected request. Route guards are a UX boundary only.
+[Startup](../src/main.tsx) starts the theme controller before rendering and creates one in-memory QueryClient per app instance. [App](../src/app/App.tsx) composes both providers with React Router's BrowserRouter and nested outlets. A root error boundary offers a fresh render after an unexpected failure.
 
-Compose QueryClient, theme and routing in the application root. Keep providers scoped to real shared concerns. Let content determine breakpoints for narrow, intermediate and wide layouts. Use CSS for layout and theming.
+- `/` replaces the current history entry with `/dashboard`. The public `/login` placeholder and the not-found page work without configuration or an API. Unknown paths offer a dashboard link.
+- Protected routes resolve configuration and [session state](state-management.md#authentication-boundaries) before mounting the shell. The backend authorizes every request. A confirmed denial replaces the protected entry with `/login`. History state carries only an expiration flag and an [allowlisted destination](../src/app/router/paths.ts). Validate it again before navigating after sign-in. Only `/dashboard` is currently supported, so discard search parameters and fragments and fall back to that path.
+- The responsive shell owns the desktop collapse and narrow disclosure state. The app adapts SidebarItem with `useHref`, `useMatch` and `useLinkClickHandler`. Keep the single native anchor, keyboard focus and modifier clicks. [English shell and placeholder copy](../src/app/copy.ts) is temporary.
+
+## Configuration and HTTP
+
+The protected [configuration boundary](../src/app/providers/Configuration.tsx) loads same-origin `/config.json` without credentials, redirects or HTTP caching. It keeps a validated origin in the app's query cache for the lifetime of the page and passes the configured client through the route outlet. Failed setup offers a manual retry before any API call. See [local setup](../README.md#runtime-configuration). When hosting, serve the JSON separately from the SPA fallback and require revalidation or no-store.
+
+The [Fetch client](../src/shared/api/client.ts) accepts root-relative `/api/` paths with simple name or ID segments. It checks the resolved origin, includes cookies, passes the query signal, disables caching and rejects redirects. The browser supplies Origin. The client supports GET, POST and PATCH with JSON headers only for JSON bodies. The sole live operation is GET `/api/v1/admin/session`.
+
+Feature decoders narrow unknown successful JSON. Transport failures distinguish invalid requests, cancellation, network errors, unexpected success documents and HTTP errors. HTTP errors retain status even without JSON, plus the application code, request ID and Retry-After when available. Show caller-owned messages and keep server payloads out of logs. Check the [backend contract](../../orient-system-be/specifications/login/03-API.md) and run `pnpm --silent openapi` in the backend package when changing DTOs.
 
 ## Hosting
 

@@ -87,3 +87,22 @@ test("preserves link and action names in compact layouts", () => {
   );
   expect(screen.getByRole("button", { name: "Options" })).toBeVisible();
 });
+
+test("exposes one native sidebar link and suppresses disabled navigation", () => {
+  const click = vi.fn();
+  const props = {
+    label: "Hours",
+    icon: "Clock",
+    href: "#hours",
+    onClick: click,
+  } as const;
+  const { rerender } = render(<SidebarItem {...props} />);
+  const anchor = screen.getByRole("link", { name: "Hours" });
+  expect(anchor).toHaveAttribute("href", "#hours");
+  fireEvent.click(anchor, { ctrlKey: true });
+  expect(click).toHaveBeenCalledOnce();
+  rerender(<SidebarItem {...props} disabled />);
+  expect(anchor).not.toHaveAttribute("href");
+  fireEvent.click(anchor);
+  expect(click).toHaveBeenCalledOnce();
+});

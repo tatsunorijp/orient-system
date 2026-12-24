@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, type MouseEventHandler, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
 
 export function SidebarItem({
@@ -8,6 +8,7 @@ export function SidebarItem({
   collapsed = false,
   current = false,
   disabled = false,
+  onClick,
 }: {
   href: string;
   label: string;
@@ -15,6 +16,7 @@ export function SidebarItem({
   collapsed?: boolean;
   current?: boolean;
   disabled?: boolean;
+  onClick?: MouseEventHandler<HTMLAnchorElement>;
 }) {
   return (
     <a
@@ -22,6 +24,7 @@ export function SidebarItem({
       className={current ? "text-button-label" : "text-body-small"}
       aria-current={current ? "page" : undefined}
       href={disabled ? undefined : href}
+      onClick={disabled ? undefined : onClick}
       role={disabled ? "link" : undefined}
       aria-disabled={disabled || undefined}
       aria-label={collapsed ? label : undefined}
@@ -37,6 +40,7 @@ interface Tab {
   label: string;
   panel: ReactNode;
   disabled?: boolean;
+  onClick?: MouseEventHandler<HTMLAnchorElement>;
 }
 export function Tabs({
   label,

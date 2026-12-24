@@ -2,3 +2,5 @@
 /test-results/
 /blob-report/
 storybook-static/
+
+/public/config.json

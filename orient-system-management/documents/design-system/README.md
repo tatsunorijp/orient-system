@@ -37,6 +37,8 @@ The IDs below refer to the [Components page](https://www.figma.com/design/iEUU5U
 
 The current Alert places cancel and action on opposite sides without a decorative icon. The older confirmation symbol (34:6978) overlaps this contract. The Modal description calls for translucency while its main fill is opaque. The implementation uses the 30% text fill and 8 px background blur from [screen usage](https://www.figma.com/design/iEUU5UY7G1kyafpqGsN2Jj/Orient-System?node-id=34-8101). Dark mode inherits the active semantic colors. Separate dark dialog masters and dedicated pressed styles were unavailable.
 
+For client-side navigation, pass a native anchor `onClick` handler to SidebarItem alongside `href`. Disabled items omit both. Keep [router integration](../architecture.md#navigation-and-composition) in the app.
+
 ### Password fields
 
 Use `TextField type="password"` with localized `showPasswordLabel` and `hidePasswordLabel`. The caller chooses `autoComplete`. The field starts masked and stores only visibility. Eye and EyeOff use `iconMuted` in a 24 px slot with a full-height hit area. The error icon sits before the action with an 8 px gap.

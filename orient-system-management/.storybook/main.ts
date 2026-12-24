@@ -4,5 +4,8 @@ export default {
   features: { docgenServer: false },
   typescript: { reactDocgen: false },
   stories: ["../src/design-system/**/*.stories.tsx"],
-  framework: "@storybook/react-vite",
+  framework: {
+    name: "@storybook/react-vite",
+    options: { builder: { viteConfigPath: ".storybook/vite.config.ts" } },
+  },
 } satisfies StorybookConfig;

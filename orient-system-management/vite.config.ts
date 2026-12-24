@@ -1,12 +1,34 @@
+import { readFileSync } from "node:fs";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
-export default defineConfig({
-  plugins: [react(), tailwindcss()],
+export function uiPlugins() {
+  return [react(), tailwindcss()];
+}
+
+function localHttps() {
+  const { MANAGER_TLS_CERT: cert, MANAGER_TLS_KEY: key } = process.env;
+  if (!cert && !key) return;
+  if (!cert || !key)
+    throw new Error("Set both MANAGER_TLS_CERT and MANAGER_TLS_KEY.");
+  return {
+    host: "localhost",
+    port: 5173,
+    strictPort: true,
+    https: { cert: readFileSync(cert), key: readFileSync(key) },
+  };
+}
+
+export default defineConfig(({ command, isPreview, mode }) => ({
+  plugins: uiPlugins(),
+  server:
+    command === "serve" && !isPreview && mode === "development"
+      ? localHttps()
+      : undefined,
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test-setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
   },
-});
+}));
