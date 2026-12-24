@@ -6,7 +6,7 @@
 
 ## 1. Authentication and access control — login first
 
-Use the [login requirements](../login/BE/01-Requirements.md) for the implemented backend. Authenticate by email and password with Better Auth. Use independent seven-day sessions without renewal. Logout revokes the current session. Deactivation, lockout and protected recovery revoke all sessions. Never trust client-supplied actors or expose public registration. Keep remote administration private pending staging validation.
+Use the [login requirements](../../orient-system-be/specifications/login/01-Requirements.md) for the implemented backend. Authenticate by email and password with Better Auth. Use independent seven-day sessions without renewal. Logout revokes the current session. Deactivation, lockout and protected recovery revoke all sessions. Never trust client-supplied actors or expose public registration. Keep remote administration private pending staging validation.
 
 Owner and Admin have identical permissions, including managing peers. Both must preserve the last active Owner during intentional edits. A User can read their session and edit their own name. Feature activation will be Owner-only. Defer grants, MFA and automated email.
 

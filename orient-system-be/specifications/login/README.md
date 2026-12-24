@@ -8,19 +8,19 @@ Deliver Manager authentication, persistent sessions, user identity, and basic pr
 
 ## Documents
 
-| File | Contents |
-|---|---|
-| [01-Requirements.md](01-Requirements.md) | Requirements, workflows, and scope |
-| [02-User-Model.md](02-User-Model.md) | User model, credentials, sessions, and initial Owner |
-| [03-API.md](03-API.md) | HTTP contracts and errors |
-| [04-Architecture.md](04-Architecture.md) | Stack, structure, security, and incremental implementation |
-| [05-Acceptance-Criteria.md](05-Acceptance-Criteria.md) | Acceptance criteria and open decisions |
+| File                                                   | Contents                                                   |
+| ------------------------------------------------------ | ---------------------------------------------------------- |
+| [01-Requirements.md](01-Requirements.md)               | Requirements, workflows, and scope                         |
+| [02-User-Model.md](02-User-Model.md)                   | User model, credentials, sessions, and initial Owner       |
+| [03-API.md](03-API.md)                                 | HTTP contracts and errors                                  |
+| [04-Architecture.md](04-Architecture.md)               | Stack, structure, security, and incremental implementation |
+| [05-Acceptance-Criteria.md](05-Acceptance-Criteria.md) | Acceptance criteria and open decisions                     |
 
 ## Sources and precedence
 
-This revision draws on the five general v0.4 documents supplied on December 23, 2026 ([Product](../../all/Product.md), [Functionalities](../../all/Functionalities.md), [Models](../../all/Models.md), [API](../../all/API.md), and [Architecture](../../all/Architecture.md)), the six earlier login documents, the `edit:` annotations, and additional decisions by the project lead.
+This revision draws on the five general v0.4 documents supplied on December 23, 2026 ([Product](../../../specifications/all/Product.md), [Functionalities](../../../specifications/all/Functionalities.md), [Models](../../../specifications/all/Models.md), [API](../../../specifications/all/API.md), and [Architecture](../../../specifications/all/Architecture.md)), the six earlier login documents, the `edit:` annotations, and additional decisions by the project lead.
 
-Explicit project decisions and current feature requirements take precedence over earlier proposals. See the [backend guide](../../../orient-system-be/README.md) for local setup and verification, and [architecture decisions](../../../orient-system-be/documents/README.md) for rationale.
+Explicit project decisions and current feature requirements take precedence over earlier proposals. See the [backend guide](../../README.md) for local setup and verification, and [architecture decisions](../../documents/README.md) for rationale.
 
 - **Confirmed** means an explicit decision or a requirement from the general documents that still applies.
 - **Proposed** marks a new detail awaiting review by the project lead.

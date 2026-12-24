@@ -1,21 +1,21 @@
 # 03 — Authentication contract
 
-**Version 0.3** · API v1 · Generate the [OpenAPI 3.1 contract](../../../orient-system-be/packages/contracts/openapi.ts) with `pnpm --silent openapi` from `orient-system-be`.
+**Version 0.3** · API v1 · Generate the [OpenAPI 3.1 contract](../../packages/contracts/openapi.ts) with `pnpm --silent openapi` from `orient-system-be`.
 
 ## Conventions
 
-Follow the general API.md v0.4 conventions for HTTPS, UTF-8 JSON, camelCase, UUIDs, and RFC 3339 UTC timestamps. The example base URL is `https://api.orientfood.com.py`. Expose only the two listed Better Auth operations under `/api/auth/*` outside `/api/v1` and application endpoints under `/api/v1/admin/*`. Do not implement a parallel password login system or duplicate native endpoints. Use opaque, host-only session cookies with HttpOnly, Secure, and SameSite=Lax. The Manager uses `credentials: include`. Apply a CORS allowlist and Origin/CSRF protection for mutations. Omit tenantId.
+Follow the general [API.md](../../../specifications/all/API.md) v0.4 conventions for HTTPS, UTF-8 JSON, camelCase, UUIDs, and RFC 3339 UTC timestamps. The example base URL is `https://api.orientfood.com.py`. Expose only the two listed Better Auth operations under `/api/auth/*` outside `/api/v1` and application endpoints under `/api/v1/admin/*`. Do not implement a parallel password login system or duplicate native endpoints. Use opaque, host-only session cookies with HttpOnly, Secure, and SameSite=Lax. The Manager uses `credentials: include`. Apply a CORS allowlist and Origin/CSRF protection for mutations. Omit tenantId.
 
 ## First increment operations
 
-| ID | Method and route | Access | Input and response |
-|---|---|---|---|
-| API-01 | POST `/api/auth/sign-in/email` | Public, rate limited | `{email,password}` returns `{"redirect":false}` and Set-Cookie |
-| API-02 | GET `/api/v1/admin/session` | Valid session | `200` envelope with authenticated identity |
-| API-03 | POST `/api/auth/sign-out` | Current session | No body required. Returns `{"success":true}` and clears the cookie after verified revocation |
-| API-04 | Protected application routes | Valid session and authorization | Result or structured error |
-| API-05 | PATCH `/api/v1/admin/users/me` | Valid session, all roles | `{name}` returns `200` with the updated UserDTO |
-| API-06 | PATCH `/api/v1/admin/users/{id}` | `owner` or `admin` with identical permissions | `{name?,role?,isActive?}` returns `200` with the updated UserDTO |
+| ID     | Method and route                 | Access                                        | Input and response                                                                           |
+| ------ | -------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| API-01 | POST `/api/auth/sign-in/email`   | Public, rate limited                          | `{email,password}` returns `{"redirect":false}` and Set-Cookie                               |
+| API-02 | GET `/api/v1/admin/session`      | Valid session                                 | `200` envelope with authenticated identity                                                   |
+| API-03 | POST `/api/auth/sign-out`        | Current session                               | No body required. Returns `{"success":true}` and clears the cookie after verified revocation |
+| API-04 | Protected application routes     | Valid session and authorization               | Result or structured error                                                                   |
+| API-05 | PATCH `/api/v1/admin/users/me`   | Valid session, all roles                      | `{name}` returns `200` with the updated UserDTO                                              |
+| API-06 | PATCH `/api/v1/admin/users/{id}` | `owner` or `admin` with identical permissions | `{name?,role?,isActive?}` returns `200` with the updated UserDTO                             |
 
 Use `credentials: "include"`. Send the exact configured Manager Origin on POST, PATCH and OPTIONS. GET accepts an absent Origin and rejects other origins. Credentialed preflight permits GET, POST, PATCH and Content-Type. Send application/json for sign-in and edits. Logout ignores the body. The limit is 8192 bytes. Responses include X-Request-Id, Cache-Control: no-store and X-Content-Type-Options: nosniff. Credentialed CORS exposes `X-Request-Id` and, when present, `Retry-After` to the Manager.
 
@@ -41,11 +41,16 @@ The Manager must never persist authentication tokens in JavaScript storage.
 ## Session lookup
 
 ```ts
-type UserRole = 'owner' | 'admin' | 'user';
+type UserRole = "owner" | "admin" | "user";
 type UserDTO = {
-  id: string; name: string; email: string; role: UserRole;
-  isActive: boolean; lastLoginAt: string | null;
-  createdAt: string; updatedAt: string;
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  isActive: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+  updatedAt: string;
 };
 type SessionDTO = {
   user: UserDTO;
@@ -92,23 +97,23 @@ Reuse access use cases and Better Auth mechanisms in both scripts. File 04 descr
 
 ## Application resource errors
 
-Use the general API.md envelope with a stable code and a server-generated `requestId`. The example messages appear in English here. Only the generic login denial above uses a separate error shape. The client must map errors without relying on message text.
+Use the general [API.md](../../../specifications/all/API.md) envelope with a stable code and a server-generated `requestId`. The example messages appear in English here. Only the generic login denial above uses a separate error shape. The client must map errors without relying on message text.
 
-| HTTP | Code | Condition |
-|---|---|---|
-| 401 | `SESSION_EXPIRED` | Presented credential is known to have expired |
-| 401 | `UNAUTHENTICATED` | Missing, invalid, or revoked session, deactivated account, or missing profile |
-| 403 | `FORBIDDEN` | Valid session without permission for the action or target |
-| 403 | `CSRF_INVALID` | Origin or CSRF verification failed |
-| 400 | `INVALID_JSON` | Malformed JSON |
-| 422 | `VALIDATION_ERROR` | Invalid or unknown fields, or empty payload |
-| 404 | `NOT_FOUND` | Target missing in an authorized operation |
-| 409 | `LAST_OWNER` | Intentional administrative change would remove the last active Owner |
-| 409 | `ACCOUNT_LOCKED` | Administrative attempt to reactivate a locked account without a reset (never for public login) |
-| 413 | `FILE_TOO_LARGE` | Request exceeds 8192 bytes |
-| 415 | `UNSUPPORTED_MEDIA_TYPE` | Expected JSON |
-| 429 | `RATE_LIMITED` | Attempt limit reached. Include Retry-After when possible |
-| 503 | `SERVICE_UNAVAILABLE` | Internal failure or service unavailable |
+| HTTP | Code                     | Condition                                                                                      |
+| ---- | ------------------------ | ---------------------------------------------------------------------------------------------- |
+| 401  | `SESSION_EXPIRED`        | Presented credential is known to have expired                                                  |
+| 401  | `UNAUTHENTICATED`        | Missing, invalid, or revoked session, deactivated account, or missing profile                  |
+| 403  | `FORBIDDEN`              | Valid session without permission for the action or target                                      |
+| 403  | `CSRF_INVALID`           | Origin or CSRF verification failed                                                             |
+| 400  | `INVALID_JSON`           | Malformed JSON                                                                                 |
+| 422  | `VALIDATION_ERROR`       | Invalid or unknown fields, or empty payload                                                    |
+| 404  | `NOT_FOUND`              | Target missing in an authorized operation                                                      |
+| 409  | `LAST_OWNER`             | Intentional administrative change would remove the last active Owner                           |
+| 409  | `ACCOUNT_LOCKED`         | Administrative attempt to reactivate a locked account without a reset (never for public login) |
+| 413  | `FILE_TOO_LARGE`         | Request exceeds 8192 bytes                                                                     |
+| 415  | `UNSUPPORTED_MEDIA_TYPE` | Expected JSON                                                                                  |
+| 429  | `RATE_LIMITED`           | Attempt limit reached. Include Retry-After when possible                                       |
+| 503  | `SERVICE_UNAVAILABLE`    | Internal failure or service unavailable                                                        |
 
 A protected request with a recognized expired session returns the following response.
 
@@ -137,4 +142,4 @@ Cache-Control: no-store
 
 **Technical limitation** — Once the browser discards an expired cookie, the request contains no token. The backend cannot distinguish that request from an anonymous one or infer the expiration of an unknown token. Use `UNAUTHENTICATED` in both cases. A presented, recognizable expired token requires `SESSION_EXPIRED`. The guard must preserve this distinction without accepting expired tokens, as described in the proof of concept in file 04. Never extend a session to obtain this code. Both 401 responses allow the Manager to require a new login.
 
-**Sources** include general API.md §§1, 1.2, 1.3, and 3, Models.md §7, and the December 23, 2026 review notes.
+**Sources** include general [API.md](../../../specifications/all/API.md) §§1, 1.2, 1.3, and 3, [Models.md](../../../specifications/all/Models.md) §7, and the December 23, 2026 review notes.

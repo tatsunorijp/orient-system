@@ -4,23 +4,23 @@
 
 ## Decisions from the general documentation
 
-| Area | Choice |
-|---|---|
-| Language | TypeScript in strict mode |
-| Backend | Hono on Cloudflare Workers |
-| Authentication | Better Auth |
-| Database | Dedicated Cloudflare D1 per installation and environment |
-| ORM and migrations | Drizzle ORM and Drizzle Kit. Apply migrations with Wrangler |
-| Contracts | Zod and OpenAPI 3.1 for all five endpoints |
-| Workspace | pnpm and Workspaces |
-| Tests | Vitest with Workers/D1, then Playwright once the Manager is available |
-| Quality and deployment | ESLint, Prettier, tsc, Wrangler, and GitHub Actions |
+| Area                   | Choice                                                                |
+| ---------------------- | --------------------------------------------------------------------- |
+| Language               | TypeScript in strict mode                                             |
+| Backend                | Hono on Cloudflare Workers                                            |
+| Authentication         | Better Auth                                                           |
+| Database               | Dedicated Cloudflare D1 per installation and environment              |
+| ORM and migrations     | Drizzle ORM and Drizzle Kit. Apply migrations with Wrangler           |
+| Contracts              | Zod and OpenAPI 3.1 for all five endpoints                            |
+| Workspace              | pnpm and Workspaces                                                   |
+| Tests                  | Vitest with Workers/D1, then Playwright once the Manager is available |
+| Quality and deployment | ESLint, Prettier, tsc, Wrangler, and GitHub Actions                   |
 
-The [architecture](../../all/Architecture.md#4-internal-backend-architecture) defines the confirmed stack and module boundaries. The [manifest](../../../orient-system-be/package.json) pins versions. Integration tests use local workerd and emulated D1. Remote smoke tests remain pending.
+The [architecture](../../../specifications/all/Architecture.md#4-internal-backend-architecture) defines the confirmed stack and module boundaries. The [manifest](../../package.json) pins versions. Integration tests use local workerd and emulated D1. Remote smoke tests remain pending.
 
 ## Organization
 
-The application registers access through its [public entry point](../../../orient-system-be/apps/api/src/modules/access/index.ts). A separate operator entry point composes provisioning and recovery outside the HTTP router. Presentation validates transport data and maps domain dates to UTC strings. Application operations receive session, profile and account ports. The domain defines the actor, policy and failures. Adapters keep Better Auth, Drizzle and guarded D1 operations outside the inner layers.
+The application registers access through its [public entry point](../../apps/api/src/modules/access/index.ts). A separate operator entry point composes provisioning and recovery outside the HTTP router. Presentation validates transport data and maps domain dates to UTC strings. Application operations receive session, profile and account ports. The domain defines the actor, policy and failures. Adapters keep Better Auth, Drizzle and guarded D1 operations outside the inner layers.
 
 ## Request flow
 
@@ -44,13 +44,13 @@ The general documents propose illustrative domains for the website (`orientfood.
 
 Better Auth 1.7.31 uses `expiresIn: 604800`, `disableSessionRefresh: true` and disabled cookie caching. Recheck the following integrations on upgrades.
 
-| Boundary | Reason and regression check |
-|---|---|
-| Password verification and session creation hooks | Count only failed library verifications for eligible snapshots. Reject a missing or different subject. Carry the pre-verification access version and force a deadline relative to creation. Test stale failures, stale inserts, lockout and exact expiry. |
-| Signed cookie helper | A pathless server endpoint calls `getSignedCookie` with the configured cookie name and secret. Standard session retrieval can discard expired rows before classification. Test tampering, different secrets and expiry before and after cleanup. |
-| Sign-in and logout | Native sign-in includes a raw token and identity. Return only approved JSON and cookie headers. Native logout catches adapter errors. Confirm the session row is absent before reporting success or forwarding clearing cookies. |
-| Staged signup | The memory adapter and disabled auto-sign-in stage the identity and credential. Persist them with the profile and audit in one D1 batch. Test duplicate email and failed audit rollback. |
-| Operator recovery | The provider reset flow expects a token. `setPassword` needs a session and cannot replace an existing credential. Use the isolated internal adapter and provider password API. Verify the saved credential, profile version and lock state, audit reference and absence of sessions. Test locked and deactivated accounts and rollback. |
+| Boundary                                         | Reason and regression check                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Password verification and session creation hooks | Count only failed library verifications for eligible snapshots. Reject a missing or different subject. Carry the pre-verification access version and force a deadline relative to creation. Test stale failures, stale inserts, lockout and exact expiry.                                                                               |
+| Signed cookie helper                             | A pathless server endpoint calls `getSignedCookie` with the configured cookie name and secret. Standard session retrieval can discard expired rows before classification. Test tampering, different secrets and expiry before and after cleanup.                                                                                        |
+| Sign-in and logout                               | Native sign-in includes a raw token and identity. Return only approved JSON and cookie headers. Native logout catches adapter errors. Confirm the session row is absent before reporting success or forwarding clearing cookies.                                                                                                        |
+| Staged signup                                    | The memory adapter and disabled auto-sign-in stage the identity and credential. Persist them with the profile and audit in one D1 batch. Test duplicate email and failed audit rollback.                                                                                                                                                |
+| Operator recovery                                | The provider reset flow expects a token. `setPassword` needs a session and cannot replace an existing credential. Use the isolated internal adapter and provider password API. Verify the saved credential, profile version and lock state, audit reference and absence of sessions. Test locked and deactivated accounts and rollback. |
 
 For each application route, validate the credential and expiration on the server, load the current profile and confirm it is active, create ActorContext, authorize the action and target, then run the use case. Caching must never bypass revocation. Inactive accounts and accounts without profiles cannot obtain usable sessions. Update lastLoginAt only after successful login. Owner and Admin share the same policy. Only the Owner will control feature activation in the future. The guard must deny access by default, including when dependencies fail. Never report a database error as session expiration.
 
@@ -66,7 +66,7 @@ For critical mutations, commit a minimal action, resource ID, actor ID when avai
 
 ## Required administrative scripts
 
-Deliver two reusable scripts in `infrastructure/scripts/` with instructions for local and authorized remote execution. See the [operator guide](../../../orient-system-be/README.md) for exact target and safety requirements.
+Deliver two reusable scripts in `infrastructure/scripts/` with instructions for local and authorized remote execution. See the [operator guide](../../README.md#installation-and-remote-operations) for exact target and safety requirements.
 
 ```bash
 pnpm user:create --instance demo --env local
@@ -91,7 +91,7 @@ Origin-based rate limiting and automation controls supplement the global account
 
 ## D1 consistency and the last Owner
 
-Lockout, deactivation, and reset must invalidate sessions and block new usable sessions during mutations. On partial failure, deny access, report failure, and plan reconciliation. D1 lacks traditional interactive transactions. `batch()` is atomic for supported statements, but an UPDATE affecting zero rows does not automatically fail (Architecture.md §4.2). Test the strategy against real Workers/D1 behavior. Do not assume multiple library calls are atomic.
+Lockout, deactivation, and reset must invalidate sessions and block new usable sessions during mutations. On partial failure, deny access, report failure, and plan reconciliation. D1 lacks traditional interactive transactions. `batch()` is atomic for supported statements, but an UPDATE affecting zero rows does not automatically fail ([Architecture.md](../../../specifications/all/Architecture.md) §4.2). Test the strategy against real Workers/D1 behavior. Do not assume multiple library calls are atomic.
 
 Prevent both Owner and Admin from intentionally removing the last active Owner through deactivation or a role change. Automatic lockout applies even to the last Owner, potentially leaving no active Owner until protected recovery. Never ignore the tenth failure to preserve an Owner. Read the current role on every authorization check.
 
@@ -112,4 +112,4 @@ Run the [local checks](05-Acceptance-Criteria.md#local-verification-map) before 
 
 ## References
 
-See general Architecture.md §§2–5, 8–9, and 11, Models.md §7, and API.md §§1.2 and 3. Earlier technical references include [Better Auth sessions](https://better-auth.com/docs/concepts/session-management), [Options](https://better-auth.com/docs/reference/options), [Email & Password](https://better-auth.com/docs/authentication/email-password), [Cloudflare D1 API](https://developers.cloudflare.com/d1/worker-api/d1-database/), and [Drizzle D1](https://orm.drizzle.team/docs/sqlite/connect-cloudflare-d1). For upgrade checks, compare the pinned package source and behavior against the integration tests.
+See general [Architecture.md](../../../specifications/all/Architecture.md) §§2–5, 8–9, and 11, [Models.md](../../../specifications/all/Models.md) §7, and [API.md](../../../specifications/all/API.md) §§1.2 and 3. Earlier technical references include [Better Auth sessions](https://better-auth.com/docs/concepts/session-management), [Options](https://better-auth.com/docs/reference/options), [Email & Password](https://better-auth.com/docs/authentication/email-password), [Cloudflare D1 API](https://developers.cloudflare.com/d1/worker-api/d1-database/), and [Drizzle D1](https://orm.drizzle.team/docs/sqlite/connect-cloudflare-d1). For upgrade checks, compare the pinned package source and behavior against the integration tests.

@@ -119,7 +119,7 @@ A website with a cart may use API data and open WhatsApp via `https://wa.me/<num
 
 ## 3. Sessions and users — first backend increment
 
-See the [Manager contract](../login/BE/03-API.md) and run `pnpm --silent openapi` in `orient-system-be` for the five implemented operations. Only two Better Auth operations are exposed. Their success responses and login denial have their own shapes. Session and profile operations use the application envelope.
+See the [Manager contract](../../orient-system-be/specifications/login/03-API.md) and run `pnpm --silent openapi` in `orient-system-be` for the five implemented operations. Only two Better Auth operations are exposed. Their success responses and login denial have their own shapes. Session and profile operations use the application envelope.
 
 Owner and Admin can change names, roles and active status, including for peers. All roles can edit their own name. Protect the last active Owner against intentional removal. Recovery and provisioning use protected scripts. User listing, public registration, separate role endpoints, grants and feature flags are outside this contract.
 

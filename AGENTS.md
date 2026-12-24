@@ -24,5 +24,5 @@ Keep working instructions in these three AGENTS.md files. Use each package READM
 Start with the relevant layer and feature. Read only the sections needed for the task.
 
 - For Manager work, use the [Manager documents](orient-system-management/documents/README.md). Temporary implementation material lives in `orient-system-management/specifications/`.
-- For backend work, use the [backend decisions](orient-system-be/documents/README.md) and applicable feature specifications, such as [login](specifications/login/BE/README.md).
+- For backend work, use the [backend decisions](orient-system-be/documents/README.md) and the relevant feature in `orient-system-be/specifications/`, such as [login](orient-system-be/specifications/login/README.md).
 - For shared context, consult [product scope](specifications/all/Product.md), [functionality](specifications/all/Functionalities.md), [architecture](specifications/all/Architecture.md), [models](specifications/all/Models.md) or [API](specifications/all/API.md).

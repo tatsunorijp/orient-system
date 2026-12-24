@@ -81,7 +81,7 @@ Keep `WebsiteSettings` and branding fields out of the database. Each customer's 
 | lastLoginAt | datetime? | Server-generated |
 | createdAt, updatedAt | datetime | Server-generated |
 
-Better Auth owns credentials, immutable normalized email and sessions. The `staff_users` profile links to the identity by `authSubject`. A trigger mirrors name changes to the identity. Keep technical links and security fields out of DTOs. See the [login model](../login/BE/02-User-Model.md) for lockout, version guards and fixed seven-day sessions. Owner and Admin have equal authority. Intentional last-Owner removal is prohibited. Automatic lockout still applies.
+Better Auth owns credentials, immutable normalized email and sessions. The `staff_users` profile links to the identity by `authSubject`. A trigger mirrors name changes to the identity. Keep technical links and security fields out of DTOs. See the [login model](../../orient-system-be/specifications/login/02-User-Model.md) for lockout, version guards and fixed seven-day sessions. Owner and Admin have equal authority. Intentional last-Owner removal is prohibited. Automatic lockout still applies.
 
 UserPermission and grants below are deferred.
 

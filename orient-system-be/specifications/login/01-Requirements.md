@@ -8,26 +8,26 @@ Orient System provides a common management system with independent single-tenant
 
 ## Functional requirements
 
-| ID | Requirement | Status |
-|---|---|---|
-| AUTH-01 | Authenticate with Better Auth. | Confirmed |
-| AUTH-02 | Allow login only by email and password. Do not accept a username or name. | Confirmed |
-| AUTH-03 | Each session expires seven days (604800 s) after token creation without automatic renewal. | Confirmed |
-| AUTH-04 | Each login creates an independent session. Persist multiple concurrent valid sessions for the same account. | Confirmed |
-| AUTH-05 | Logout revokes only the current server session and clears the client credential. | Confirmed by the general documents |
-| AUTH-06 | Use an administrative script for manual password recovery without automated email. Resetting the password revokes all sessions. | Confirmed. Local recovery tested. Remote validation pending |
-| AUTH-07 | Defer two-factor authentication. | Confirmed |
-| AUTH-08 | Protect administrative resources on the server, verify that the account is active, and prepare for incremental authorization. | Confirmed |
-| AUTH-09 | Retrieve the authenticated identity and session. | Confirmed in the general contracts |
-| AUTH-10 | Deactivation prevents login and revokes all sessions. Reactivation cannot restore old sessions. | Confirmed. Revocation prevents restoration |
-| AUTH-11 | Return a specific error for a session known to have expired. The Manager must require a new login. | Confirmed. The API contract details transport and detection |
-| AUTH-12 | Manually create the first Owner with a reusable script and a server-generated ID as described in file 02. | Confirmed |
-| AUTH-13 | Provide an endpoint to edit user data. | Confirmed. Owner and Admin can edit name, role, and isActive. Email is immutable |
-| AUTH-14 | Disable public registration. | Confirmed in the general documents |
-| AUTH-15 | Owner and Admin have equal permissions. Only enabling and disabling features will be exclusive to Owner in the future. | Confirmed |
-| AUTH-16 | Require at least 6 characters with no password composition rules. | Confirmed. “Digits” means characters |
-| AUTH-17 | Lock the account on the tenth consecutive incorrect password, set isActive=false, and revoke all sessions. Only password recovery can unlock it. | Confirmed |
-| AUTH-18 | Deliver administrative scripts to create accounts and recover or reset passwords, including for locked accounts. | Confirmed |
+| ID      | Requirement                                                                                                                                      | Status                                                                           |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| AUTH-01 | Authenticate with Better Auth.                                                                                                                   | Confirmed                                                                        |
+| AUTH-02 | Allow login only by email and password. Do not accept a username or name.                                                                        | Confirmed                                                                        |
+| AUTH-03 | Each session expires seven days (604800 s) after token creation without automatic renewal.                                                       | Confirmed                                                                        |
+| AUTH-04 | Each login creates an independent session. Persist multiple concurrent valid sessions for the same account.                                      | Confirmed                                                                        |
+| AUTH-05 | Logout revokes only the current server session and clears the client credential.                                                                 | Confirmed by the general documents                                               |
+| AUTH-06 | Use an administrative script for manual password recovery without automated email. Resetting the password revokes all sessions.                  | Confirmed. Local recovery tested. Remote validation pending                      |
+| AUTH-07 | Defer two-factor authentication.                                                                                                                 | Confirmed                                                                        |
+| AUTH-08 | Protect administrative resources on the server, verify that the account is active, and prepare for incremental authorization.                    | Confirmed                                                                        |
+| AUTH-09 | Retrieve the authenticated identity and session.                                                                                                 | Confirmed in the general contracts                                               |
+| AUTH-10 | Deactivation prevents login and revokes all sessions. Reactivation cannot restore old sessions.                                                  | Confirmed. Revocation prevents restoration                                       |
+| AUTH-11 | Return a specific error for a session known to have expired. The Manager must require a new login.                                               | Confirmed. The API contract details transport and detection                      |
+| AUTH-12 | Manually create the first Owner with a reusable script and a server-generated ID as described in file 02.                                        | Confirmed                                                                        |
+| AUTH-13 | Provide an endpoint to edit user data.                                                                                                           | Confirmed. Owner and Admin can edit name, role, and isActive. Email is immutable |
+| AUTH-14 | Disable public registration.                                                                                                                     | Confirmed in the general documents                                               |
+| AUTH-15 | Owner and Admin have equal permissions. Only enabling and disabling features will be exclusive to Owner in the future.                           | Confirmed                                                                        |
+| AUTH-16 | Require at least 6 characters with no password composition rules.                                                                                | Confirmed. “Digits” means characters                                             |
+| AUTH-17 | Lock the account on the tenth consecutive incorrect password, set isActive=false, and revoke all sessions. Only password recovery can unlock it. | Confirmed                                                                        |
+| AUTH-18 | Deliver administrative scripts to create accounts and recover or reset passwords, including for locked accounts.                                 | Confirmed                                                                        |
 
 ## Workflows
 
@@ -71,11 +71,11 @@ Email is immutable after creation. “All fields” refers to business fields. T
 
 ## Roles and authorization
 
-| Stored and API value | Responsibility |
-|---|---|
-| `owner` | Same permissions as Admin in this phase. Only Owner will enable or disable features in the future. |
-| `admin` | Same permissions as Owner in this phase, including editing other users and roles. |
-| `user` | Retrieve the current session and edit their own name. Future features will restrict operational access. |
+| Stored and API value | Responsibility                                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------------- |
+| `owner`              | Same permissions as Admin in this phase. Only Owner will enable or disable features in the future.      |
+| `admin`              | Same permissions as Owner in this phase, including editing other users and roles.                       |
+| `user`               | Retrieve the current session and edit their own name. Future features will restrict operational access. |
 
 The latest decision supersedes earlier Admin restrictions in the general documents, including restrictions on managing peers or Owners and Owner-only permissions. Do not introduce additional distinctions between Owner and Admin. The last Owner safeguard applies equally to both roles. Grants and flags are out of scope. The only confirmed future difference is Owner-exclusive control over enabling and disabling features.
 
@@ -85,4 +85,4 @@ Authentication establishes identity. Authorization determines allowed operations
 
 Public registration, social providers, listing and creation via UI or API, full user management, email changes, automated recovery, MFA, permission and flag management, and frontend implementation are excluded. Scripts, administrative role changes via PATCH, profile editing, lockout, and recovery are included.
 
-**Sources** include Functionalities.md §1 and §1.1, Product.md §§4–5, API.md §§1.2 and 3, and the December 23, 2026 annotations in the previous file 01 and review message.
+**Sources** include [Functionalities.md](../../../specifications/all/Functionalities.md) §1 and §1.1, [Product.md](../../../specifications/all/Product.md) §§4–5, [API.md](../../../specifications/all/API.md) §§1.2 and 3, and the December 23, 2026 annotations in the previous file 01 and review message.

@@ -4,5 +4,3 @@ playwright-report/
 test-results/
 blob-report/
 storybook-static/
-# Preserve standalone design references as supplied.
-specifications/**/*.html
