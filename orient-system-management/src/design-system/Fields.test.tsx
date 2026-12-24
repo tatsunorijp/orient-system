@@ -1,0 +1,132 @@
+import { createRef } from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import { TextField } from "./index";
+
+const password = {
+  label: "Access code",
+  type: "password",
+  showPasswordLabel: "Reveal code",
+  hidePasswordLabel: "Conceal code",
+} as const;
+
+test("keeps the native input, ref and uncontrolled form value across visibility changes", () => {
+  const ref = createRef<HTMLInputElement>();
+  const submit = vi.fn();
+  const blur = vi.fn();
+  render(
+    <form aria-label="Example" onSubmit={submit}>
+      <TextField
+        {...password}
+        ref={ref}
+        id="code"
+        name="access"
+        className="custom"
+        autoComplete="current-password"
+        required
+        defaultValue="initial"
+        onBlur={blur}
+      />
+    </form>,
+  );
+  const input = screen.getByLabelText("Access code");
+  expect(ref.current).toBe(input);
+  ref.current?.focus();
+  expect(input).toHaveFocus();
+  expect(input).toHaveAttribute("id", "code");
+  expect(input).toHaveAttribute("type", "password");
+  expect(input).toHaveClass("text-body-small", "custom");
+  expect(input).toBeRequired();
+  expect(input).toHaveValue("initial");
+  fireEvent.change(input, { target: { value: "edited" } });
+  const toggle = screen.getByRole("button", { name: "Reveal code" });
+  expect(toggle).toHaveAttribute("type", "button");
+  expect(toggle).not.toHaveAttribute("aria-pressed");
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAccessibleName("Conceal code");
+  expect(input).toHaveAttribute("type", "text");
+  expect(input).toHaveAttribute("autocomplete", "current-password");
+  expect(input).toHaveFocus();
+  expect(blur).not.toHaveBeenCalled();
+  const form = screen.getByRole<HTMLFormElement>("form");
+  expect(new FormData(form).get("access")).toBe("edited");
+  fireEvent.click(toggle);
+  expect(ref.current).toBe(input);
+  expect(input).toHaveAttribute("type", "password");
+  expect(input).toHaveValue("edited");
+  expect(submit).not.toHaveBeenCalled();
+  toggle.focus();
+  expect(blur).toHaveBeenCalledOnce();
+});
+
+test("preserves controlled edits and combines caller descriptions with the hint or error", () => {
+  const change = vi.fn();
+  function field(value: string, error?: string) {
+    return (
+      <>
+        <span id="help">Example only.</span>
+        <TextField
+          {...password}
+          value={value}
+          onChange={change}
+          aria-describedby="help"
+          placeholder="Enter a code"
+          hint="Check the code."
+          error={error}
+        />
+      </>
+    );
+  }
+  const { rerender } = render(field(""));
+  const input = screen.getByPlaceholderText("Enter a code");
+  expect(input).not.toHaveAttribute("autocomplete");
+  expect(input).toHaveAccessibleDescription("Example only. Check the code.");
+  fireEvent.click(screen.getByRole("button"));
+  fireEvent.change(input, { target: { value: "edited" } });
+  expect(change).toHaveBeenCalledOnce();
+  expect(input).toHaveValue("");
+  rerender(field("edited", "Try again."));
+  expect(input).toHaveValue("edited");
+  expect(input).toBeInvalid();
+  expect(input).toHaveAccessibleDescription("Example only. Try again.");
+  expect(screen.queryByText("Check the code.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Conceal code" }));
+  expect(input).toHaveValue("edited");
+  expect(input).toHaveAttribute("type", "password");
+  expect(change).toHaveBeenCalledOnce();
+});
+
+test("allows read-only visibility and resets it when disabled, even after re-enabling", () => {
+  const props = { ...password, readOnly: true, value: "example" };
+  const { rerender } = render(<TextField {...props} />);
+  const input = screen.getByLabelText("Access code");
+  const toggle = screen.getByRole("button");
+  fireEvent.click(toggle);
+  expect(input).toHaveAttribute("readonly");
+  expect(input).toHaveAttribute("type", "text");
+  rerender(<TextField {...props} disabled />);
+  expect(input).toBeDisabled();
+  expect(toggle).toBeDisabled();
+  expect(toggle).toHaveAccessibleName("Reveal code");
+  fireEvent.click(toggle);
+  expect(input).toHaveAttribute("type", "password");
+  rerender(<TextField {...props} />);
+  expect(toggle).toBeEnabled();
+  expect(input).toHaveAttribute("type", "password");
+});
+
+test("keeps text and email fields free of password actions", () => {
+  const ref = createRef<HTMLInputElement>();
+  render(
+    <>
+      <TextField label="Name" ref={ref} />
+      <TextField label="Email" type="email" autoComplete="email" />
+    </>,
+  );
+  expect(ref.current).toBe(screen.getByRole("textbox", { name: "Name" }));
+  expect(ref.current).toHaveAttribute("type", "text");
+  const email = screen.getByRole("textbox", { name: "Email" });
+  expect(email).toHaveAttribute("type", "email");
+  expect(email).toHaveAttribute("autocomplete", "email");
+  expect(screen.queryByRole("button")).toBeNull();
+});

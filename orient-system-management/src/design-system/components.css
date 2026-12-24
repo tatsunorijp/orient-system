@@ -177,6 +177,23 @@
   [data-ui="field"] input[aria-invalid="true"] {
     padding-inline-end: var(--space-40);
   }
+  [data-ui="field"] [data-password] {
+    --action-space: calc(var(--space-12) + var(--space-24) + var(--space-8));
+  }
+  [data-ui="field"] [data-password] input {
+    padding-inline-end: var(--action-space);
+  }
+  [data-ui="field"] [data-password] input[aria-invalid="true"] {
+    padding-inline-end: calc(var(--action-space) + 18px + var(--space-8));
+  }
+  [data-ui="field"] [data-password] input:disabled {
+    color: var(--text-muted);
+  }
+  [data-ui="field"] [data-password] button {
+    /* Extend the 24px slot into both gaps, accounting for the input's 1px border. */
+    width: var(--space-40);
+    margin-inline: calc(-1 * var(--space-8)) calc(1px - var(--space-8));
+  }
   [data-ui="switch"]:has(:disabled) {
     opacity: 0.44;
   }

@@ -1,7 +1,33 @@
 import { Icon, type IconName } from "./Icon";
-import { useId, type ComponentPropsWithoutRef } from "react";
+import {
+  useId,
+  useState,
+  type ComponentPropsWithoutRef,
+  type Ref,
+} from "react";
 
 type InputProps = Omit<ComponentPropsWithoutRef<"input">, "type" | "size">;
+
+type TextFieldType =
+  | {
+      type: "password";
+      showPasswordLabel: string;
+      hidePasswordLabel: string;
+    }
+  | {
+      type?: "text" | "email" | "search" | "tel" | "url";
+      showPasswordLabel?: never;
+      hidePasswordLabel?: never;
+    };
+
+type TextFieldProps = InputProps &
+  TextFieldType & {
+    label: string;
+    icon?: IconName;
+    hint?: string;
+    error?: string;
+    ref?: Ref<HTMLInputElement>;
+  };
 
 export function TextField({
   label,
@@ -10,25 +36,27 @@ export function TextField({
   error,
   id,
   type = "text",
+  showPasswordLabel,
+  hidePasswordLabel,
+  ref,
+  className,
   "aria-describedby": description,
   ...props
-}: InputProps & {
-  label: string;
-  icon?: IconName;
-  hint?: string;
-  error?: string;
-  type?: "text" | "email" | "search" | "tel" | "url";
-}) {
+}: TextFieldProps) {
   const generated = useId();
   const fieldId = id ?? generated;
   const message = error || hint;
   const messageId = fieldId + "-message";
+  const isPassword = type === "password";
+  const [revealed, setRevealed] = useState(false);
+  if (revealed && (!isPassword || props.disabled)) setRevealed(false);
+
   return (
     <div data-ui="field">
       <label className="text-label" htmlFor={fieldId}>
         {label}
       </label>
-      <div className="relative">
+      <div className="relative min-w-0" data-password={isPassword || undefined}>
         {icon && (
           <span className="absolute start-3 top-1/2 -translate-y-1/2 text-icon-muted pointer-events-none">
             <Icon name={icon} size={18} />
@@ -36,20 +64,39 @@ export function TextField({
         )}
         <input
           {...props}
+          ref={ref}
           data-icon={!!icon}
           id={fieldId}
-          type={type}
-          className="text-body-small"
+          type={revealed ? "text" : type}
+          className={
+            className ? "text-body-small " + className : "text-body-small"
+          }
           aria-invalid={error ? true : props["aria-invalid"]}
           aria-describedby={
             [description, message && messageId].filter(Boolean).join(" ") ||
             undefined
           }
         />
-        {error && (
-          <span className="absolute end-3 top-1/2 -translate-y-1/2 text-error pointer-events-none">
-            <Icon name="CircleAlert" size={18} />
-          </span>
+        {(error || isPassword) && (
+          <div className="pointer-events-none absolute inset-y-0 end-3 flex items-center gap-2">
+            {error && (
+              <span className="text-error">
+                <Icon name="CircleAlert" size={18} />
+              </span>
+            )}
+            {isPassword && (
+              <button
+                type="button"
+                aria-label={revealed ? hidePasswordLabel : showPasswordLabel}
+                disabled={props.disabled}
+                className="pointer-events-auto grid h-full place-items-center text-icon-muted rounded-(--radius-10) focus-visible:-outline-offset-4"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setRevealed(!revealed)}
+              >
+                <Icon name={revealed ? "EyeOff" : "Eye"} size={18} />
+              </button>
+            )}
+          </div>
         )}
       </div>
       {message && (

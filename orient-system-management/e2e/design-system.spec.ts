@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 async function story(page: Page, id: string, theme = "light") {
   await page.goto(
@@ -10,7 +10,213 @@ async function story(page: Page, id: string, theme = "light") {
   await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
 }
 
+function color(
+  target: Locator,
+  property = "color",
+  pseudo: string | null = null,
+) {
+  return target.evaluate(
+    (node, { property, pseudo }) =>
+      getComputedStyle(node, pseudo).getPropertyValue(property),
+    { property, pseudo },
+  );
+}
+
+function contrast(first: string, second: string) {
+  function luminance(color: string) {
+    const rgb = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
+    if (!rgb) throw new Error("Expected an opaque sRGB color, got " + color);
+    const linear = (index: number) => {
+      const c = Number(rgb[index]) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * linear(1) + 0.7152 * linear(2) + 0.0722 * linear(3);
+  }
+  const a = luminance(first);
+  const b = luminance(second);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
 for (const theme of ["light", "dark"]) {
+  test(
+    "warning roles and off Switch contrast in " + theme,
+    async ({ page }) => {
+      await story(page, "controls-inputs--selection", theme);
+      const medium = page.getByRole("switch", { name: "Available" });
+      const small = page.getByRole("switch", { name: "Visible" });
+      await expect(medium).toBeVisible();
+      const warning = await page.evaluate(() => {
+        const probe = document.createElement("span");
+        document.body.append(probe);
+        function resolve(role: string) {
+          probe.style.color = "var(--" + role + ")";
+          return getComputedStyle(probe).color;
+        }
+        const colors = {
+          text: resolve("warning-text"),
+          icon: resolve("warning-icon"),
+          alias: resolve("warning"),
+          fill: resolve("warning-background"),
+          onFill: resolve("on-warning"),
+          surface: resolve("surface"),
+          background: getComputedStyle(document.body).backgroundColor,
+        };
+        probe.remove();
+        return colors;
+      });
+      const light = theme === "light";
+      expect(warning.text).toBe(
+        light ? "rgb(148, 98, 0)" : "rgb(255, 210, 103)",
+      );
+      expect(warning.icon).toBe(warning.text);
+      expect(warning.alias).toBe(warning.text);
+      expect(contrast(warning.text, warning.background)).toBeGreaterThanOrEqual(
+        4.5,
+      );
+      expect(contrast(warning.text, warning.surface)).toBeGreaterThanOrEqual(
+        4.5,
+      );
+      expect(warning.fill).toBe(
+        light ? "rgb(243, 188, 53)" : "rgb(255, 210, 103)",
+      );
+      expect(warning.onFill).toBe("rgb(16, 53, 54)");
+      expect(contrast(warning.onFill, warning.fill)).toBeGreaterThan(7);
+
+      await medium.press("Space");
+      for (const [control, surface] of [
+        [medium, "surface"],
+        [small, "surface-muted"],
+      ] as const) {
+        await expect(control).not.toBeChecked();
+        const adjacent = await page.evaluate((role) => {
+          document.body.style.backgroundColor = "var(--" + role + ")";
+          return getComputedStyle(document.body).backgroundColor;
+        }, surface);
+        const track = await color(control, "background-color");
+        const thumb = await color(control, "background-color", "::before");
+        expect(track).toBe("rgb(112, 132, 132)");
+        expect(thumb).toBe("rgb(255, 255, 255)");
+        expect(contrast(thumb, track)).toBeGreaterThanOrEqual(3);
+        expect(contrast(track, adjacent)).toBeGreaterThanOrEqual(3);
+        await expect(control).toBeFocused();
+        await expect(control).toHaveCSS("outline-width", "2px");
+        expect(
+          contrast(await color(control, "outline-color"), adjacent),
+        ).toBeGreaterThanOrEqual(3);
+        await control.press("Space");
+        await expect(control).toBeChecked();
+        await expect(control).toHaveCSS("background-color", "rgb(0, 123, 126)");
+        await page.keyboard.press("Tab");
+      }
+    },
+  );
+
+  test("password controls fit narrow fields in " + theme, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await story(page, "controls-inputs--fields", theme);
+    await expect(
+      page.getByLabel("Visible example", { exact: true }),
+    ).toHaveAttribute("type", "text");
+    const focused = page.getByLabel("Focused password", { exact: true });
+    await expect(focused).toBeFocused();
+    await expect(focused).toHaveCSS("outline-width", "2px");
+    const input = page.getByLabel("Store password", { exact: true });
+    await expect(input).toHaveCSS("height", "44px");
+    await expect(input).toHaveCSS("border-radius", "10px");
+    await expect(input).toHaveAccessibleDescription(
+      "Choose a different password.",
+    );
+    const toggle = page.getByRole("button", { name: "Show store password" });
+    await expect(toggle).toHaveCSS("width", "40px");
+    await expect(toggle).toHaveCSS("height", "44px");
+    await expect(toggle.locator("svg")).toHaveCSS("width", "18px");
+    await expect(toggle).toHaveCSS(
+      "color",
+      theme === "light" ? "rgb(69, 98, 99)" : "rgb(189, 208, 202)",
+    );
+    const longValue = "x".repeat(80);
+    await input.fill(longValue);
+    await toggle.click();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue(longValue);
+    await expect(input).toHaveAttribute("type", "text");
+    const spacing = await input.evaluate((node) => {
+      const [leading, error, eye] = Array.from(
+        node.parentElement?.querySelectorAll("svg") ?? [],
+        (svg) => svg.getBoundingClientRect(),
+      );
+      if (!leading || !error || !eye) throw new Error("Missing field icons");
+      const rect = node.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      return {
+        start: rect.left + parseFloat(style.paddingLeft) - leading.right,
+        end: error.left - (rect.right - parseFloat(style.paddingRight)),
+        gap: eye.left - error.right,
+      };
+    });
+    expect(spacing.start).toBeGreaterThan(0);
+    expect(spacing.end).toBeGreaterThan(0);
+    expect(spacing.gap).toBeGreaterThanOrEqual(8);
+    await expect(
+      page.getByRole("button", { name: "Show disabled password" }),
+    ).toBeDisabled();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+  });
+
+  test(
+    "password keyboard and native form behavior in " + theme,
+    async ({ page }) => {
+      await story(page, "controls-inputs--fields", theme);
+      await expect(
+        page.getByLabel("Focused password", { exact: true }),
+      ).toBeFocused();
+      const input = page.getByLabel("Password", { exact: true });
+      const field = page.locator('[data-ui="field"]').filter({ has: input });
+      await field.evaluate((node) => {
+        const form = document.createElement("form");
+        form.addEventListener("submit", (event) => {
+          event.preventDefault();
+          form.dataset.submitted = "true";
+        });
+        node.before(form);
+        form.append(node);
+      });
+      const form = page.locator("form").filter({ has: input });
+      await input.fill("example");
+      const toggle = page.getByRole("button", {
+        name: "Show password",
+        exact: true,
+      });
+      await toggle.click();
+      await expect(input).toBeFocused();
+      await page.keyboard.press("Tab");
+      const hide = page.getByRole("button", {
+        name: "Hide password",
+        exact: true,
+      });
+      await expect(hide).toBeFocused();
+      await expect(hide).toHaveCSS("outline-width", "2px");
+      expect(
+        contrast(
+          await color(hide, "outline-color"),
+          await color(input, "background-color"),
+        ),
+      ).toBeGreaterThanOrEqual(3);
+      await page.keyboard.press("Space");
+      await expect(toggle).toBeFocused();
+      await expect(input).toHaveAttribute("type", "password");
+      await page.keyboard.press("Enter");
+      await expect(input).toHaveAttribute("type", "text");
+      await expect(form).not.toHaveAttribute("data-submitted");
+      await page.keyboard.press("Shift+Tab");
+      await expect(input).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(form).toHaveAttribute("data-submitted", "true");
+    },
+  );
+
   test(
     "uses semantic colors and contains modal focus in " + theme,
     async ({ page }) => {

@@ -8,6 +8,7 @@ Follow the [repository instructions](../AGENTS.md) throughout this package, incl
 - Follow the [state ownership rules](documents/state-management.md). React Router and TanStack Query are planned for application core. Keep local state local and use Context for simple shared UI state. Adding a global store requires an approved decision.
 - Use the backend's versioned OpenAPI contracts. Keep business rules and authorization on the server. Never persist authentication tokens in browser storage.
 - For visual work, follow the [design system guide](documents/design-system/README.md). Verify the relevant Figma nodes in both themes. Use our own components, semantic tokens and the inherited document theme. Keep business logic and network access out of the design system. Preserve accessible names, keyboard behavior and responsive layouts. Maintain stories and tests alongside components.
+- Keep Storybook examples focused on individual components. Group variants with their component, such as password inputs under Fields. Include only the supporting controls needed to demonstrate behavior, such as a button that opens a dialog. Do not publish component compositions, usage scenarios or test fixtures as stories. Use Playwright to test the existing stories and keep extra test setup in the tests.
 
 ## Documentation and scope
 

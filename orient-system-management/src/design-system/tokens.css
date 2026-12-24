@@ -52,6 +52,7 @@
   --palette-white: #ffffff;
   --palette-yellow300: #ffd267;
   --palette-yellow400: #f3bc35;
+  --palette-yellow700: #946200;
   --radius-10: 10px;
   --radius-12: 12px;
   --radius-16: 16px;
@@ -96,6 +97,7 @@
   --mint: var(--palette-mint50);
   --mint-hover: var(--palette-mint100);
   --on-primary: var(--palette-white);
+  --on-warning: var(--palette-teal900);
   --primary: var(--palette-teal600);
   --primary-hover: var(--palette-teal800);
   --primary-soft: var(--palette-teal50);
@@ -111,7 +113,10 @@
   --text: var(--palette-teal900);
   --text-muted: var(--palette-teal700);
   --transparent: var(--palette-transparent);
-  --warning: var(--palette-yellow400);
+  --warning: var(--warning-text);
+  --warning-background: var(--palette-yellow400);
+  --warning-icon: var(--palette-yellow700);
+  --warning-text: var(--palette-yellow700);
   --white: var(--palette-white);
 }
 
@@ -134,6 +139,7 @@
   --mint: var(--palette-mint50);
   --mint-hover: var(--palette-mint100);
   --on-primary: var(--palette-white);
+  --on-warning: var(--palette-teal900);
   --primary: var(--palette-teal600);
   --primary-hover: var(--palette-teal800);
   --primary-soft: var(--palette-teal50);
@@ -145,11 +151,14 @@
   --surface: var(--palette-slate900);
   --surface-muted: var(--palette-gray900);
   --switch-thumb: var(--palette-white);
-  --switch-track: var(--palette-slate400);
+  --switch-track: var(--palette-slate500);
   --text: var(--palette-teal50);
   --text-muted: var(--palette-slate200);
   --transparent: var(--palette-transparent);
-  --warning: var(--palette-yellow300);
+  --warning: var(--warning-text);
+  --warning-background: var(--palette-yellow300);
+  --warning-icon: var(--palette-yellow300);
+  --warning-text: var(--palette-yellow300);
   --white: var(--palette-white);
 }
 
@@ -172,6 +181,7 @@
   --color-mint: var(--mint);
   --color-mint-hover: var(--mint-hover);
   --color-on-primary: var(--on-primary);
+  --color-on-warning: var(--on-warning);
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
   --color-primary-soft: var(--primary-soft);
@@ -185,6 +195,9 @@
   --color-text-muted: var(--text-muted);
   --color-transparent: var(--transparent);
   --color-warning: var(--warning);
+  --color-warning-background: var(--warning-background);
+  --color-warning-icon: var(--warning-icon);
+  --color-warning-text: var(--warning-text);
   --color-white: var(--white);
   --text-button-label: 14px;
   --text-button-label--line-height: 20px;

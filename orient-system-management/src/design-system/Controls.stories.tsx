@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { StoryObj } from "@storybook/react-vite";
 import {
   TextField,
   Checkbox,
@@ -9,31 +10,86 @@ import {
   Separator,
 } from "./index";
 export default { title: "Controls/Inputs" };
-export function Fields() {
-  return (
-    <div className="grid gap-4 max-w-80">
-      <TextField label="Name" placeholder="Enter a name" />
-      <TextField
-        label="Search"
-        icon="Search"
-        type="search"
-        placeholder="Find items"
-      />
-      <TextField
-        label="Description"
-        hint="Use a short description."
-        defaultValue="Evening selection"
-      />
-      <TextField
-        label="Reference"
-        defaultValue="A15"
-        error="This reference is already in use."
-      />
-      <TextField label="Status" disabled placeholder="Unavailable" />
-      <TextField label="Code" readOnly value="A16" />
-    </div>
-  );
+
+function passwordProps(label: string) {
+  return {
+    type: "password" as const,
+    label,
+    showPasswordLabel: "Show " + label.toLowerCase(),
+    hidePasswordLabel: "Hide " + label.toLowerCase(),
+  };
 }
+
+export const Fields: StoryObj = {
+  render: () => (
+    <div className="grid max-w-2xl grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
+      <div className="grid max-w-80 content-start gap-4">
+        <TextField label="Name" placeholder="Enter a name" />
+        <TextField label="Email" type="email" placeholder="name@example.com" />
+        <TextField
+          label="Search"
+          icon="Search"
+          type="search"
+          placeholder="Find items"
+        />
+        <TextField
+          label="Description"
+          hint="Use a short description."
+          defaultValue="Evening selection"
+        />
+        <TextField
+          label="Reference"
+          defaultValue="A15"
+          error="This reference is already in use."
+        />
+        <TextField label="Status" disabled placeholder="Unavailable" />
+        <TextField label="Code" readOnly value="A16" />
+      </div>
+      <div className="grid max-w-80 content-start gap-4">
+        <TextField
+          {...passwordProps("Password")}
+          placeholder="Enter a password"
+        />
+        <TextField
+          {...passwordProps("Filled password")}
+          defaultValue="Sample-01"
+        />
+        <TextField
+          {...passwordProps("Visible example")}
+          defaultValue="Sample-02"
+        />
+        <TextField
+          {...passwordProps("Focused password")}
+          defaultValue="Sample-03"
+          hint="Use the button to check the value."
+        />
+        <TextField
+          {...passwordProps("Store password")}
+          icon="Store"
+          defaultValue="Sample-04"
+          error="Choose a different password."
+        />
+        <TextField
+          {...passwordProps("Disabled password")}
+          disabled
+          defaultValue="Sample-05"
+        />
+        <TextField
+          {...passwordProps("Read-only password")}
+          readOnly
+          value="Sample-06"
+        />
+      </div>
+    </div>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Show visible example" }),
+    );
+    canvas.getByLabelText("Focused password").focus({ preventScroll: true });
+  },
+};
+
 export function Selection() {
   return (
     <div className="grid justify-items-start gap-3 max-w-80">
