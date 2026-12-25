@@ -11,7 +11,7 @@ export function Button({
   icon,
   ...props
 }: ActionProps & {
-  variant?: "primary" | "secondary" | "tertiary";
+  variant?: "primary" | "secondary" | "tertiary" | "danger";
   icon?: ReactNode;
 }) {
   return (

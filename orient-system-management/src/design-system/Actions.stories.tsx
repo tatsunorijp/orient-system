@@ -12,7 +12,7 @@ const meta = {
   argTypes: {
     variant: {
       control: "select",
-      options: ["primary", "secondary", "tertiary"],
+      options: ["primary", "secondary", "tertiary", "danger"],
     },
     size: { control: "radio", options: ["small", "medium", "large"] },
     icon: { control: false },
@@ -25,16 +25,23 @@ export function Sizes() {
     <div className="grid gap-6">
       {(["small", "medium", "large"] as const).map((size) => (
         <div key={size} className="flex flex-wrap gap-3 items-center">
-          {(["primary", "secondary", "tertiary"] as const).map((variant) => (
-            <Button
-              key={variant}
-              size={size}
-              variant={variant}
-              icon={<Icon name="Plus" size={size === "small" ? 16 : 20} />}
-            >
-              Add item
-            </Button>
-          ))}
+          {(["primary", "secondary", "tertiary", "danger"] as const).map(
+            (variant) => (
+              <Button
+                key={variant}
+                size={size}
+                variant={variant}
+                icon={
+                  <Icon
+                    name={variant === "danger" ? "Trash2" : "Plus"}
+                    size={size === "small" ? 16 : 20}
+                  />
+                }
+              >
+                {variant === "danger" ? "Remove item" : "Add item"}
+              </Button>
+            ),
+          )}
           <IconButton size={size} aria-label="Edit">
             <Icon name="Pencil" size={size === "small" ? 16 : 20} />
           </IconButton>

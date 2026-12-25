@@ -1,35 +1,13 @@
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
-import {
-  BrowserRouter,
-  Link,
-  Navigate,
-  Route,
-  Routes,
-  useLocation,
-} from "react-router";
+import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router";
 import { ThemeProvider, type createThemeController } from "../design-system";
 import { copy } from "./copy";
 import { ProtectedLayout } from "./layouts/ProtectedLayout";
 import { PublicLayout } from "./layouts/PublicLayout";
 import { Configuration } from "./providers/Configuration";
 import { ErrorBoundary } from "./providers/ErrorBoundary";
-import { dashboard, login } from "./router/paths";
-import { SessionGuard } from "./router/SessionGuard";
-
-function LoginPlaceholder() {
-  const { state } = useLocation();
-  return (
-    <>
-      <h1 className="text-heading-1">{copy.manager}</h1>
-      {state?.expired === true && (
-        <p role="status" className="text-body">
-          {copy.expired}
-        </p>
-      )}
-      <p className="text-body text-text-muted">{copy.login}</p>
-    </>
-  );
-}
+import { account, dashboard, login } from "./router/paths";
+import { LoginRoute, AccountRoute, SessionGuard } from "./router/SessionGuard";
 
 function NotFound() {
   return (
@@ -60,12 +38,13 @@ export function App({
             <Routes>
               <Route path="/" element={<Navigate to={dashboard} replace />} />
               <Route element={<PublicLayout />}>
-                <Route path={login} element={<LoginPlaceholder />} />
                 <Route path="*" element={<NotFound />} />
               </Route>
               <Route element={<Configuration />}>
+                <Route path={login} element={<LoginRoute />} />
                 <Route element={<SessionGuard />}>
                   <Route element={<ProtectedLayout />}>
+                    <Route path={account} element={<AccountRoute />} />
                     <Route
                       path={dashboard}
                       element={

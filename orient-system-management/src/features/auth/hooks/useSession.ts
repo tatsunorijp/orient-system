@@ -10,6 +10,9 @@ import { useApiClient } from "../../../shared/api/context";
 import {
   lookupSession,
   requestSignIn,
+  requestSignOut,
+  sessionDenial,
+  signInRejection,
   type SignInInput,
   type Lookup,
 } from "../api/session";
@@ -29,28 +32,85 @@ function reconcilePrivateData(client: QueryClient, result: Lookup) {
   }
 }
 
-// Keep credentials out of both the query cache and the mutation cache.
-export async function signIn(
+// Each client has at most one cookie-changing request. Readers may wait for
+// its completion, but the gate never holds credentials or queues another POST.
+const transitions = new WeakMap<QueryClient, Promise<void>>();
+const sessionFilter = { queryKey: sessionKey, exact: true };
+
+export class AuthBusyError extends Error {}
+
+export function signIn(
   client: QueryClient,
   request: ApiClient,
   credentials: SignInInput,
   signal: AbortSignal,
 ) {
-  let result: Lookup;
-  try {
-    const session = await requestSignIn(request, credentials, signal);
-    result = { status: "verified", session, fromSignIn: true };
-  } catch (error) {
-    // A malformed success may already have changed the browser cookie.
-    if (!(error instanceof ApiError && error.kind === "response")) throw error;
-    await replaceSession(client, { status: "unverified" });
-    throw error;
-  }
-  await replaceSession(client, result);
+  return changeSession(client, signal, "signIn", async () => ({
+    status: "verified",
+    session: await requestSignIn(request, credentials, signal),
+    handoff: true,
+  }));
 }
 
-async function replaceSession(client: QueryClient, result: Lookup) {
-  await client.cancelQueries({ queryKey: sessionKey, exact: true });
+export function signOut(
+  client: QueryClient,
+  request: ApiClient,
+  signal: AbortSignal,
+) {
+  return changeSession(client, signal, "signOut", async () => {
+    await requestSignOut(request, signal);
+    return { status: "denied", expired: false };
+  });
+}
+
+async function changeSession(
+  client: QueryClient,
+  signal: AbortSignal,
+  operation: "signIn" | "signOut",
+  send: () => Promise<Lookup>,
+) {
+  if (transitions.has(client)) throw new AuthBusyError();
+  if (signal.aborted) throw new ApiError("cancelled");
+  let release!: () => void;
+  transitions.set(
+    client,
+    new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+  );
+  try {
+    // Cancellation aborts the query synchronously, including any stale GET
+    // whose transport ignores the signal. No await between the final check and write.
+    void client.cancelQueries(sessionFilter);
+    const result = await send();
+    if (signal.aborted) throw new ApiError("cancelled");
+    replaceSession(client, result);
+  } catch (error) {
+    if (!signal.aborted && operation === "signIn" && signInRejection(error))
+      throw error;
+    const denial =
+      !signal.aborted && operation === "signOut" && sessionDenial(error);
+    if (denial) {
+      replaceSession(client, denial);
+      return;
+    }
+    // An abort cannot roll back a sent request or Set-Cookie. Drop all proof
+    // of identity before any independent check of the browser session.
+    if (operation === "signOut") {
+      replaceSession(client, { status: "unverified", signOutFailed: true });
+      void client.invalidateQueries(sessionFilter);
+    } else {
+      replaceSession(client, { status: "unverified" });
+    }
+    throw error;
+  } finally {
+    transitions.delete(client);
+    release();
+  }
+}
+
+function replaceSession(client: QueryClient, result: Lookup) {
+  void client.cancelQueries(sessionFilter);
   reconcilePrivateData(client, result);
   client.setQueryData<Lookup>(sessionKey, result);
 }
@@ -62,7 +122,9 @@ function revalidate(query: Query<Lookup, Error, Lookup, typeof sessionKey>) {
     : false;
 }
 
-export function useSession() {
+export function useSession(
+  entry: "protected" | "login" | "redirect" = "protected",
+) {
   const request = useApiClient();
   const client = useQueryClient();
   const {
@@ -76,18 +138,33 @@ export function useSession() {
   } = useQuery({
     queryKey: sessionKey,
     queryFn: async ({ client, signal }) => {
+      const transition = transitions.get(client);
+      if (transition) await transition;
+      signal.throwIfAborted();
+      const previous = client.getQueryData<Lookup>(sessionKey);
       const result = await lookupSession(request, signal);
       signal.throwIfAborted();
       reconcilePrivateData(client, result);
+      if (entry !== "protected" && result.status === "verified")
+        return { ...result, handoff: true as const };
+      if (
+        previous?.status === "unverified" &&
+        previous.signOutFailed &&
+        result.status !== "denied"
+      ) {
+        return { ...result, signOutFailed: true as const };
+      }
       return result;
     },
     retry: false,
     networkMode: "always",
     refetchOnMount: ({ state }) =>
-      state.data?.status === "verified" &&
-      state.data.fromSignIn &&
       state.status === "success" &&
-      !state.isInvalidated
+      !state.isInvalidated &&
+      ((entry === "protected" &&
+        state.data?.status === "verified" &&
+        state.data.handoff) ||
+        (entry === "redirect" && state.data?.status === "denied"))
         ? false
         : "always",
     refetchOnWindowFocus: revalidate,
@@ -102,18 +179,24 @@ export function useSession() {
   });
 
   // Consume this handoff once. A later protected entry must restore from GET.
-  const fromSignIn = data?.status === "verified" && data.fromSignIn;
+  const handoff =
+    entry === "protected" && data?.status === "verified" && data.handoff;
+  const redirectedDenial = entry === "redirect" && data?.status === "denied";
   useEffect(() => {
-    if (!fromSignIn) return;
-    client.setQueryData<Lookup>(
-      sessionKey,
-      (current) =>
-        current === data
-          ? { status: "verified", session: data.session }
-          : undefined,
-      { updatedAt: dataUpdatedAt },
+    if (!handoff) return;
+    // Let React finish replaying mount effects in Strict Mode before consuming
+    // the marker. A competing result wins the identity check below.
+    queueMicrotask(() =>
+      client.setQueryData<Lookup>(
+        sessionKey,
+        (current) =>
+          current === data
+            ? { status: "verified", session: data.session }
+            : undefined,
+        { updatedAt: dataUpdatedAt },
+      ),
     );
-  }, [client, data, dataUpdatedAt, fromSignIn]);
+  }, [client, data, dataUpdatedAt, handoff]);
 
   // The query's stale timer ends access at the fixed server deadline. Only
   // a new server response can confirm the reason for loss of access.
@@ -123,7 +206,7 @@ export function useSession() {
   }, [mustCheck, isFetching, refetch]);
 
   if (
-    (!isFetchedAfterMount && !fromSignIn) ||
+    (!isFetchedAfterMount && !handoff && !redirectedDenial) ||
     mustCheck ||
     (isFetching && (error || data?.status !== "verified"))
   ) {
@@ -132,6 +215,7 @@ export function useSession() {
   if (error || !data || data.status === "unverified") {
     return {
       status: "error",
+      signOutFailed: data?.status === "unverified" && data.signOutFailed,
       forbidden: error instanceof ApiError && error.status === 403,
       retry: () => void refetch(),
     } as const;

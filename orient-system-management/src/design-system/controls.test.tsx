@@ -106,3 +106,17 @@ test("exposes one native sidebar link and suppresses disabled navigation", () =>
   fireEvent.click(anchor);
   expect(click).toHaveBeenCalledOnce();
 });
+
+test("renders an optional section heading and a non-submitting danger action", () => {
+  render(
+    <Card title="Session" heading="h2">
+      <Button variant="danger">Sign out</Button>
+    </Card>,
+  );
+  expect(
+    screen.getByRole("heading", { name: "Session", level: 2 }),
+  ).toBeVisible();
+  const action = screen.getByRole("button", { name: "Sign out" });
+  expect(action).toHaveAttribute("type", "button");
+  expect(action).toHaveAttribute("data-variant", "danger");
+});

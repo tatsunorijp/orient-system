@@ -4,7 +4,13 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { createApiClient } from "../../../shared/api/client";
 import { ApiClientContext } from "../../../shared/api/context";
-import { sessionKey, signIn, useSession } from "./useSession";
+import {
+  AuthBusyError,
+  sessionKey,
+  signIn,
+  signOut,
+  useSession,
+} from "./useSession";
 
 const apiBaseUrl = "https://api.example.com";
 const request = createApiClient({ apiBaseUrl });
@@ -44,6 +50,7 @@ function setup() {
   return { client, fetch, login, mount };
 }
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -138,4 +145,165 @@ test("distinguishes denial from malformed success, which may have changed the co
   await expect(login()).rejects.toMatchObject({ kind: "response" });
   expect(client.getQueryData(sessionKey)).toEqual({ status: "unverified" });
   expect(client.getQueryData(privateKey)).toBeUndefined();
+});
+
+function holdResponse() {
+  let resolve!: (response: Response) => void;
+  const promise = new Promise<Response>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+test.each(["login", "logout"])(
+  "excludes both kinds of POST during %s per app and releases the gate",
+  async (operation) => {
+    const { client, fetch, login } = setup();
+    const logout = () => signOut(client, request, new AbortController().signal);
+    const pending = holdResponse();
+    fetch.mockReturnValueOnce(pending.promise);
+    const change = operation === "login" ? login() : logout();
+    await expect(login()).rejects.toBeInstanceOf(AuthBusyError);
+    await expect(logout()).rejects.toBeInstanceOf(AuthBusyError);
+    expect(fetch).toHaveBeenCalledOnce();
+    fetch.mockResolvedValueOnce(success());
+    await signIn(
+      new QueryClient(),
+      request,
+      input,
+      new AbortController().signal,
+    );
+    pending.resolve(
+      operation === "login" ? success() : Response.json({ success: true }),
+    );
+    await change;
+    fetch.mockResolvedValueOnce(success());
+    await login();
+    expect(fetch).toHaveBeenCalledTimes(3);
+  },
+);
+
+test("cancellation before dispatch preserves identity, after dispatch evicts private work and ignores late success", async () => {
+  const { client, fetch } = setup();
+  const previous = { status: "verified", session };
+  client.setQueryData(sessionKey, previous);
+  const controller = new AbortController();
+  controller.abort();
+  await expect(
+    signIn(client, request, input, controller.signal),
+  ).rejects.toMatchObject({ kind: "cancelled" });
+  expect(fetch).not.toHaveBeenCalled();
+  expect(client.getQueryData(sessionKey)).toEqual(previous);
+  const work = holdResponse();
+  const abort = vi.fn();
+  const privateRead = client.prefetchQuery({
+    queryKey: privateKey,
+    queryFn: ({ signal }) => {
+      signal.addEventListener("abort", abort);
+      return work.promise;
+    },
+  });
+  const pending = holdResponse();
+  fetch.mockReturnValueOnce(pending.promise);
+  const form = new AbortController();
+  const operation = signIn(client, request, input, form.signal);
+  form.abort();
+  await expect(operation).rejects.toMatchObject({ kind: "cancelled" });
+  expect(client.getQueryData(sessionKey)).toEqual({ status: "unverified" });
+  expect(abort).toHaveBeenCalledOnce();
+  fetch.mockResolvedValueOnce(Response.json({ success: true }));
+  await signOut(client, request, new AbortController().signal);
+  pending.resolve(success());
+  work.resolve(success());
+  await privateRead;
+  expect(client.getQueryData(sessionKey)).toEqual({
+    status: "denied",
+    expired: false,
+  });
+  expect(client.getQueryState(privateKey)).toBeUndefined();
+});
+
+test("timeout with an ignored abort cannot restore the old session", async () => {
+  vi.useFakeTimers();
+  const { client, fetch, login } = setup();
+  client.setQueryData(sessionKey, { status: "verified", session });
+  client.setQueryData(privateKey, "cached");
+  const late = holdResponse();
+  fetch.mockReturnValueOnce(late.promise);
+  const failure = expect(login()).rejects.toMatchObject({ kind: "timeout" });
+  await vi.advanceTimersByTimeAsync(15000);
+  await failure;
+  expect(client.getQueryData(sessionKey)).toEqual({ status: "unverified" });
+  expect(client.getQueryData(privateKey)).toBeUndefined();
+  late.resolve(success());
+  await vi.advanceTimersByTimeAsync(1);
+  expect(client.getQueryData(sessionKey)).toEqual({ status: "unverified" });
+});
+
+test.each(["network", "503", "unknown denial"])(
+  "withholds identity on %s and restores from an independent GET",
+  async (reason) => {
+    const { client, fetch, login, mount } = setup();
+    client.setQueryData(sessionKey, { status: "verified", session });
+    client.setQueryData(privateKey, "cached");
+    if (reason === "network") fetch.mockRejectedValueOnce(new TypeError());
+    else
+      fetch.mockResolvedValueOnce(
+        Response.json({}, { status: reason === "503" ? 503 : 401 }),
+      );
+    await expect(login()).rejects.toThrow();
+    expect(client.getQueryData(sessionKey)).toEqual({ status: "unverified" });
+    expect(client.getQueryData(privateKey)).toBeUndefined();
+    fetch.mockImplementation(async () => Response.json({ data: session }));
+    const observer = mount();
+    await waitFor(() =>
+      expect(observer.result.current).toMatchObject({
+        status: "verified",
+        session,
+      }),
+    );
+    expect(
+      fetch.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
+  },
+);
+
+test("blocks reads during sign-out and cancels obsolete reconciliation before a new POST", async () => {
+  const { client, fetch, login, mount } = setup();
+  fetch.mockImplementation(async () => Response.json({ data: session }));
+  const observer = mount();
+  await waitFor(() => expect(observer.result.current.status).toBe("verified"));
+  const pending = holdResponse();
+  const check = holdResponse();
+  fetch
+    .mockClear()
+    .mockReturnValueOnce(pending.promise)
+    .mockReturnValueOnce(check.promise);
+  const signal = new AbortController();
+  const operation = signOut(client, request, signal.signal);
+  void client.refetchQueries({ queryKey: sessionKey });
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch.mock.calls[0]?.[1]).toMatchObject({
+    method: "POST",
+    body: undefined,
+    headers: undefined,
+  });
+  signal.abort();
+  await expect(operation).rejects.toMatchObject({ kind: "cancelled" });
+  await waitFor(() => expect(observer.result.current.status).toBe("pending"));
+  const read = fetch.mock.calls[1]?.[1];
+  expect(read?.method).toBe("GET");
+  expect(read?.signal?.aborted).toBe(false);
+  fetch.mockResolvedValueOnce(success());
+  await act(login);
+  expect(read?.signal?.aborted).toBe(true);
+  check.resolve(Response.json({}, { status: 401 }));
+  pending.resolve(Response.json({ success: true }));
+  await waitFor(() =>
+    expect(observer.result.current).toMatchObject({
+      status: "verified",
+      session,
+    }),
+  );
+  expect(fetch).toHaveBeenCalledTimes(3);
 });

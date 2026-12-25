@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { isProtectedPath, safeReturnTo } from "./paths";
 
 test("allows only exact known protected destinations", () => {
+  expect(safeReturnTo("/account")).toBe("/account");
   expect(isProtectedPath("/dashboard")).toBe(true);
   expect(safeReturnTo("/dashboard")).toBe("/dashboard");
   for (const path of [
@@ -25,6 +26,9 @@ test("allows only exact known protected destinations", () => {
     "/dashboard/%zz",
     "/dashboard\n",
     "/dashboard#fragment",
+    "/account?token=private",
+    "/account#fragment",
+    "/account/",
     "/dashboard?token=private",
     "/login?returnTo=/dashboard",
   ]) {

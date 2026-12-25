@@ -26,18 +26,39 @@ The IDs below refer to the [Components page](https://www.figma.com/design/iEUU5U
 
 | API                      | Figma nodes               | Behavior                                                                                                                                                                                                                                                                       |
 | ------------------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Icon, Button, IconButton | 21:42, 21:502, 21:593     | 33 named Lucide glyphs with a 24 px default and 1.8 stroke. Icons inherit currentColor. Name icon-only buttons with aria-label. Buttons default to type button.                                                                                                                |
+| Icon, Button, IconButton | 21:42, 21:502, 21:593     | 33 named Lucide glyphs with a 24 px default and 1.8 stroke. Icons inherit currentColor. Name icon-only buttons with aria-label. Buttons default to type button. The outlined danger variant uses error for its border and label.                                               |
+| Avatar                   | 53:8393                   | Decorative initials from a name. Choose small, medium (default) or large. See [Avatar](#avatar).                                                                                                                                                                               |
 | SidebarItem, Tabs        | 21:717, 21:1242, 21:1321  | Links preserve current-page and collapsed names. Controlled tabs use unique IDs and automatic activation with arrows, Home and End. Overflow scrolls inside the tablist.                                                                                                       |
 | TextField                | 21:889, 51:3856           | Pass `value` and `onChange` or `defaultValue`. The React 19 `ref` targets the native input. Error text replaces the hint and preserves external descriptions. See [password fields](#password-fields).                                                                         |
 | Checkbox, Switch         | 21:958, 21:1386           | Native inputs accept checked props. Set mixed on a checkbox for partial selection.                                                                                                                                                                                             |
 | [Select](select.md)      | 50:3627                   | A controlled, single-value combobox with a floating listbox.                                                                                                                                                                                                                   |
 | MultiSelect              | 21:971, 21:1044, 21:1209  | Pass unique option values, selected values, onChange and removeLabel. Chips and options are internal. Tab reaches checkboxes, Space toggles and Escape returns to the trigger.                                                                                                 |
-| Separator, Card, Toast   | 21:1395, 21:1492, 21:1543 | Cards compose optional icons, menu actions and content. Success uses status and error uses alert. The caller owns placement and dismissal.                                                                                                                                     |
+| Separator, Card, Toast   | 21:1395, 21:1492, 21:1543 | Cards compose optional icons, menu actions and content. Pass heading="h2" or "h3" for a section title. The default remains strong. Success uses status and error uses alert. The caller owns placement and dismissal.                                                          |
 | Modal, Alert             | 39:3424, 39:3401          | A controlled native dialog in a body portal focuses Close and restores the opener. Escape and Close call onClose. Backdrop clicks leave it open. Alert adds optional details and actions. Only the explicit action calls its callback. Callers control completion and closing. |
 
 The current Alert places cancel and action on opposite sides without a decorative icon. The older confirmation symbol (34:6978) overlaps this contract. The Modal description calls for translucency while its main fill is opaque. The implementation uses the 30% text fill and 8 px background blur from [screen usage](https://www.figma.com/design/iEUU5UY7G1kyafpqGsN2Jj/Orient-System?node-id=34-8101). Dark mode inherits the active semantic colors. Separate dark dialog masters and dedicated pressed styles were unavailable.
 
 For client-side navigation, pass a native anchor `onClick` handler to SidebarItem alongside `href`. Disabled items omit both. Keep [router integration](../architecture.md#navigation-and-composition) in the app.
+
+### Avatar
+
+The [Avatar](../../src/design-system/Avatar.tsx) uses the first grapheme of the first and last nonempty name parts, one for a single part and a question mark for blank input. Segment after uppercasing as well to contain expanding letters. Keep the initials hidden from assistive technology. Provide a name on the enclosing link when it is the only visible content. The component has no image, presence, theme or navigation state.
+
+| Size   | Light / dark masters | Diameter | Padding  | Inter style          |
+| ------ | -------------------- | -------- | -------- | -------------------- |
+| Small  | 53:8381 / 53:8387    | 32 px    | Space/4  | Caption strong 21:34 |
+| Medium | 53:8383 / 53:8389    | 40 px    | Space/6  | Label 21:31          |
+| Large  | 53:8385 / 53:8391    | 64 px    | Space/12 | Heading 3 21:28      |
+
+Use border-box sizing, Radius/999, centered initials, `selection` fill and `text` foreground in both themes. The [size story](../../src/design-system/Avatar.stories.tsx) inherits the catalog toolbar theme.
+
+### Manager screen reference
+
+The December 25 export uses login 34:7003 and account 34:8507 / 55:3967. The login column is 384 px wide with 32 px group spacing, a 40 px Store mark, Display heading, 20 px field gap and large primary action. Center the remaining groups after omitting recovery. The screen uses email-only copy and the current password TextField. Dark login inherits the shared theme.
+
+Account sidebars 55:3726 / 55:4136 use a 248 px surface plus a 1 px divider, 16 px horizontal and 24 px vertical padding. The profile link uses a medium Avatar and the selected fill on the account route. The content begins 48 px from the divider and 32 px from the top. Use Heading 1, 20 px section gaps and outlined Cards up to 760 px wide with 20 px padding, 10 px gaps and Radius/16. The personal section uses a large Avatar. Preferences use Moon and a medium Switch with an external label. Actions 55:3961 / 55:4379 use the medium button with an error-colored outline and no icon. Both link directly to login.
+
+The desktop landing uses the account shell and only the available destinations. Below the existing medium breakpoint use the mobile disclosure. Reduce main padding to 24 px and then 16 px on narrow screens, allow profile details to wrap and truncate only sidebar names. These responsive rules extend the desktop frames.
 
 ### Password fields
 

@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import {
   QueryClient,
   focusManager,
@@ -14,7 +15,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { createThemeController } from "../design-system";
-import { sessionKey } from "../features/auth";
+import { authCopy, roles, sessionKey } from "../features/auth";
 import { App } from "./App";
 import { copy } from "./copy";
 import { ErrorBoundary } from "./providers/ErrorBoundary";
@@ -84,20 +85,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
   focusManager.setFocused(undefined);
   onlineManager.setOnline(true);
+  localStorage.removeItem("manager.theme");
+  delete document.documentElement.dataset.theme;
   window.history.replaceState(null, "", "/");
 });
 
-test("identifies the Manager on the public route without config, forms or session requests", () => {
-  const { mount, fetch } = start("/login");
+test("keeps the not-found page independent of config and session requests", () => {
+  const { mount, fetch } = start("/unknown");
   mount();
   const main = screen.getByRole("main");
   expect(
-    within(main).getByRole("heading", {
-      level: 1,
-      name: "Orient System Manager",
-    }),
+    within(main).getByRole("heading", { level: 1, name: copy.notFound }),
   ).toBeVisible();
-  expect(screen.getByText(copy.login)).toBeVisible();
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
 });
@@ -118,7 +117,7 @@ test("waits for identity on root redirect and re-entry, reusing only the install
   await screen.findByText(copy.checking);
   expect(screen.queryByRole("navigation")).toBeNull();
   second.resolve(failure(401, "UNAUTHENTICATED"));
-  await screen.findByText(copy.login);
+  await screen.findByRole("heading", { name: authCopy.login });
   expect(fetch).toHaveBeenCalledTimes(3);
 });
 
@@ -144,7 +143,7 @@ test.each(["UNAUTHENTICATED", "SESSION_EXPIRED"])(
     });
     expect(screen.getByRole("heading", { name: copy.dashboard })).toBeVisible();
     pending.resolve(failure(401, code));
-    await screen.findByText(copy.login);
+    await screen.findByRole("heading", { name: authCopy.login });
     expect(screen.queryByText(copy.expired) !== null).toBe(
       code === "SESSION_EXPIRED",
     );
@@ -275,7 +274,7 @@ test("cancels an obsolete session lookup before a new denial wins", async () => 
   await act(async () => {
     await client.invalidateQueries(lookup);
   });
-  await screen.findByText(copy.login);
+  await screen.findByRole("heading", { name: authCopy.login });
   expect(signal?.aborted).toBe(true);
   pending.resolve(success());
   await old;
@@ -302,7 +301,7 @@ test("hides the shell at the fixed deadline and lets only the server identify ex
   expect(screen.queryByRole("navigation")).toBeNull();
   expect(screen.queryByText(copy.expired)).toBeNull();
   next.resolve(failure(401, "UNAUTHENTICATED"));
-  await screen.findByText(copy.login);
+  await screen.findByRole("heading", { name: authCopy.login });
   expect(screen.queryByText(copy.expired)).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(3);
 });
@@ -398,4 +397,373 @@ test("session timeout withholds the shell and recovers with the same identity on
   fireEvent.click(screen.getByRole("button", { name: copy.retry }));
   await screen.findByRole("heading", { name: copy.dashboard });
   expect(fetch).toHaveBeenCalledTimes(4);
+});
+
+const signedOut = () => failure(401, "UNAUTHENTICATED");
+const signedIn = () =>
+  Response.json({
+    redirect: false,
+    data: { user, expiresAt: new Date(Date.now() + 3600000).toISOString() },
+  });
+
+async function fillLogin(password = " x ") {
+  const email = await screen.findByLabelText(authCopy.email);
+  const secret = screen.getByLabelText(authCopy.password);
+  fireEvent.change(email, { target: { value: user.email } });
+  fireEvent.change(secret, { target: { value: password } });
+  return {
+    email,
+    secret,
+    submit: screen.getByRole("button", { name: authCopy.login }),
+  };
+}
+
+test("checks the cookie on login, keeps credentials local and hands off to the requested account once", async () => {
+  const { client, mount, fetch } = start("/account");
+  const post = deferredResponse();
+  fetch.mockResolvedValueOnce(signedOut()).mockReturnValueOnce(post.promise);
+  mount();
+  const { email, secret, submit } = await fillLogin();
+  expect(location.pathname).toBe("/login");
+  expect(email).toHaveAttribute("autocomplete", "username");
+  expect(secret).toHaveAttribute("autocomplete", "current-password");
+  expect(secret).toHaveAttribute("type", "password");
+  expect(screen.queryByText(/recuperar|registrar/i)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: authCopy.show }));
+  expect(secret).toHaveAttribute("type", "text");
+  fireEvent.click(submit);
+  expect(submit).toBeDisabled();
+  expect(secret).toHaveAttribute("type", "password");
+  expect(submit).toHaveTextContent(authCopy.signingIn);
+  fireEvent.click(submit);
+  expect(fetch.mock.calls[2]?.[1]?.body).toBe(
+    JSON.stringify({ email: user.email, password: " x " }),
+  );
+  post.resolve(signedIn());
+  await screen.findByRole("heading", { name: authCopy.account });
+  expect(location.pathname).toBe("/account");
+  expect(secret).toHaveValue("");
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(client.getMutationCache().getAll()).toHaveLength(0);
+  expect(history.state.usr).toBeNull();
+});
+
+test.each(["/account", "https://example.com", "/account?secret=1", "/login"])(
+  "restores existing cookies at login and validates %s before redirect",
+  async (returnTo) => {
+    const { fetch, mount } = start("/login");
+    history.replaceState({ usr: { returnTo } }, "", "/login");
+    fetch.mockResolvedValueOnce(success());
+    mount();
+    await screen.findByRole("heading", {
+      name: returnTo === "/account" ? authCopy.account : copy.dashboard,
+    });
+    expect(location.pathname).toBe(
+      returnTo === "/account" ? "/account" : "/dashboard",
+    );
+    expect(fetch).toHaveBeenCalledTimes(2);
+  },
+);
+
+test("shows the login form only after a confirmed denial and validates fields before dispatch", async () => {
+  const { fetch, mount } = start("/login");
+  fetch
+    .mockRejectedValueOnce(new Error("private details"))
+    .mockResolvedValueOnce(signedOut());
+  mount();
+  expect(await screen.findByRole("alert")).toHaveTextContent(copy.unavailable);
+  expect(screen.queryByRole("textbox")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: authCopy.verify }));
+  const submit = await screen.findByRole("button", { name: authCopy.login });
+  const email = screen.getByLabelText(authCopy.email);
+  const password = screen.getByLabelText(authCopy.password);
+  for (const value of ["", "bad", "a".repeat(250) + "@example.org"]) {
+    fireEvent.change(email, { target: { value } });
+    fireEvent.click(submit);
+    expect(email).toHaveFocus();
+    expect(email).toHaveAccessibleDescription(authCopy.invalidEmail);
+    expect(password).toHaveAccessibleDescription(authCopy.invalidPassword);
+  }
+  await fillLogin("a".repeat(129));
+  fireEvent.click(submit);
+  expect(password).toHaveFocus();
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+test.each([
+  [401, "INVALID_EMAIL_OR_PASSWORD", authCopy.credentials],
+  [422, "VALIDATION_ERROR", authCopy.invalid],
+  [403, "CSRF_INVALID", authCopy.origin],
+  [429, "RATE_LIMITED", authCopy.rateLimit],
+] as const)(
+  "localizes %s without disclosing server details or retrying",
+  async (status, code, message) => {
+    const { fetch, mount } = start("/login");
+    fetch
+      .mockResolvedValueOnce(signedOut())
+      .mockResolvedValueOnce(
+        status === 401
+          ? Response.json({ code, message: "private details" }, { status })
+          : failure(status, code),
+      );
+    mount();
+    const { submit, email } = await fillLogin();
+    fireEvent.click(submit);
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.queryByText("private details")).toBeNull();
+    expect(email).toHaveValue(user.email);
+    expect(submit).toBeEnabled();
+    expect(fetch).toHaveBeenCalledTimes(3);
+  },
+);
+
+test.each(["seconds", "date"])(
+  "honors Retry-After in %s without replaying the password",
+  async (format) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { fetch, mount } = start("/login");
+    const response = failure(429, "RATE_LIMITED");
+    response.headers.set(
+      "Retry-After",
+      format === "seconds" ? "10" : new Date(Date.now() + 10000).toUTCString(),
+    );
+    fetch.mockResolvedValueOnce(signedOut()).mockResolvedValueOnce(response);
+    mount();
+    const { submit } = await fillLogin();
+    fireEvent.click(submit);
+    await screen.findByText(authCopy.rateLimit);
+    await act(() => vi.advanceTimersByTimeAsync(8000));
+    expect(submit).toBeDisabled();
+    await act(() => vi.advanceTimersByTimeAsync(2100));
+    expect(submit).toBeEnabled();
+    expect(fetch).toHaveBeenCalledTimes(3);
+  },
+);
+
+test.each(["503", "malformed", "network"])(
+  "offers GET-only recovery after ambiguous sign-in on %s",
+  async (reason) => {
+    const { fetch, mount, client } = start("/login");
+    fetch.mockResolvedValueOnce(signedOut());
+    if (reason === "network")
+      fetch.mockRejectedValueOnce(new Error("private details"));
+    else
+      fetch.mockResolvedValueOnce(
+        reason === "503"
+          ? failure(503, "SERVICE_UNAVAILABLE")
+          : Response.json({ redirect: false }),
+      );
+    fetch.mockResolvedValueOnce(success());
+    mount();
+    const { submit } = await fillLogin();
+    client.setQueryData(privateKey, "old");
+    fireEvent.click(submit);
+    const retry = await screen.findByRole("button", { name: authCopy.verify });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      reason === "503"
+        ? authCopy.unavailable
+        : reason === "network"
+          ? authCopy.network
+          : authCopy.uncertain,
+    );
+    expect(screen.queryByLabelText(authCopy.password)).toBeNull();
+    expect(client.getQueryData(privateKey)).toBeUndefined();
+    fireEvent.click(retry);
+    await screen.findByRole("heading", { name: copy.dashboard });
+    expect(fetch.mock.calls.slice(1).map(([, init]) => init?.method)).toEqual([
+      "GET",
+      "POST",
+      "GET",
+    ]);
+  },
+);
+
+test.each(["owner", "admin", "user"] as const)(
+  "shows the verified %s account and shares the theme controller",
+  async (role) => {
+    const { fetch, mount } = start();
+    const profile = {
+      ...user,
+      role,
+      name: "N".repeat(120),
+      email: "x".repeat(200) + "@example.org",
+    };
+    fetch.mockResolvedValueOnce(success(profile));
+    mount();
+    const link = await screen.findByRole("link", { name: authCopy.account });
+    expect(link).toHaveTextContent(profile.name);
+    expect(link).toHaveTextContent(roles[role]);
+    fireEvent.click(link);
+    await screen.findByRole("heading", { name: authCopy.account });
+    expect(link).toHaveAttribute("aria-current", "page");
+    const data = within(screen.getByLabelText(authCopy.readOnly));
+    for (const value of [profile.name, profile.email, roles[role]])
+      expect(data.getByText(value)).toBeVisible();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    const toggle = screen.getByRole("switch", { name: authCopy.dark });
+    expect(toggle).toHaveAccessibleDescription(authCopy.appearance);
+    fireEvent.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(localStorage.getItem("manager.theme")).toBe("dark");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  },
+);
+
+test.each(["success", "UNAUTHENTICATED", "SESSION_EXPIRED"])(
+  "clears only private state after sign-out %s",
+  async (outcome) => {
+    const { fetch, mount, client } = start("/account");
+    const pending = deferredResponse();
+    fetch.mockResolvedValueOnce(success()).mockReturnValueOnce(pending.promise);
+    mount();
+    const logout = await screen.findByRole("button", { name: authCopy.logout });
+    const config = client.getQueryData(["config"]);
+    client.setQueryData(privateKey, "cached");
+    fireEvent.click(logout);
+    expect(logout).toBeDisabled();
+    expect(logout).toHaveTextContent(authCopy.signingOut);
+    fireEvent.click(logout);
+    pending.resolve(
+      outcome === "success"
+        ? Response.json({ success: true })
+        : failure(401, outcome),
+    );
+    await screen.findByLabelText(authCopy.email);
+    expect(location.pathname).toBe("/login");
+    expect(screen.queryByText(copy.expired) !== null).toBe(
+      outcome === "SESSION_EXPIRED",
+    );
+    expect(client.getQueryState(privateKey)).toBeUndefined();
+    expect(client.getQueryData(["config"])).toBe(config);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  },
+);
+
+test.each(["active", "denied", "offline"])(
+  "withholds the account after ambiguous logout and handles %s reconciliation",
+  async (outcome) => {
+    const { fetch, mount, client } = start("/account");
+    const check = deferredResponse();
+    fetch.mockResolvedValueOnce(success());
+    if (outcome === "active")
+      fetch.mockResolvedValueOnce(
+        Response.json({ success: true, unexpected: 1 }),
+      );
+    else fetch.mockRejectedValueOnce(new Error("private details"));
+    fetch.mockReturnValueOnce(check.promise);
+    mount();
+    const logout = await screen.findByRole("button", { name: authCopy.logout });
+    client.setQueryData(privateKey, "cached");
+    fireEvent.click(logout);
+    await screen.findByText(copy.checking);
+    expect(screen.queryByText(user.email)).toBeNull();
+    expect(client.getQueryState(privateKey)).toBeUndefined();
+    check.resolve(
+      outcome === "active"
+        ? success()
+        : outcome === "denied"
+          ? signedOut()
+          : failure(503, "SERVICE_UNAVAILABLE"),
+    );
+    if (outcome === "offline") {
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        copy.logoutUnknown,
+      );
+      expect(screen.queryByText(user.email)).toBeNull();
+      fetch.mockResolvedValueOnce(success());
+      fireEvent.click(screen.getByRole("button", { name: copy.retry }));
+    }
+    expect(
+      fetch.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
+    if (outcome !== "denied") {
+      expect(await screen.findByText(authCopy.stillActive)).toHaveAttribute(
+        "role",
+        "alert",
+      );
+      fetch.mockResolvedValueOnce(Response.json({ success: true }));
+      fireEvent.click(screen.getByRole("button", { name: authCopy.logout }));
+    }
+    await screen.findByLabelText(authCopy.email);
+    expect(location.pathname).toBe("/login");
+  },
+);
+
+test("consumes the login handoff once under root Strict Mode", async () => {
+  window.history.replaceState(null, "", "/login");
+  const client = new QueryClient();
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockImplementation(async (url, init) => {
+      if (String(url) === "/config.json")
+        return Response.json({ apiBaseUrl: "https://api.example.com" });
+      if (init?.method === "POST") return signedIn();
+      return signedOut();
+    });
+  vi.stubGlobal("fetch", fetch);
+  render(
+    <StrictMode>
+      <App client={client} theme={createThemeController()} />
+    </StrictMode>,
+  );
+  const { submit } = await fillLogin();
+  fetch.mockClear();
+  fireEvent.click(submit);
+  await screen.findByRole("heading", { name: copy.dashboard });
+  await waitFor(() =>
+    expect(client.getQueryData(sessionKey)).toEqual({
+      status: "verified",
+      session: expect.any(Object),
+    }),
+  );
+  expect(fetch.mock.calls.map(([, init]) => init?.method)).toEqual(["POST"]);
+});
+
+test("leaving login clears the password and an aborted POST cannot redirect an obsolete page", async () => {
+  const { fetch, client, mount } = start("/login");
+  const pending = deferredResponse();
+  fetch.mockResolvedValueOnce(signedOut()).mockReturnValueOnce(pending.promise);
+  const view = mount();
+  const { secret, submit } = await fillLogin();
+  fireEvent.click(submit);
+  view.unmount();
+  expect(secret).toHaveValue("");
+  expect(fetch.mock.calls[2]?.[1]?.signal?.aborted).toBe(true);
+  await waitFor(() =>
+    expect(client.getQueryData(sessionKey)).toEqual({ status: "unverified" }),
+  );
+  window.history.replaceState(null, "", "/missing");
+  mount();
+  pending.resolve(signedIn());
+  await screen.findByRole("heading", { name: copy.notFound });
+  expect(location.pathname).toBe("/missing");
+  expect(client.getQueryData(sessionKey)).toEqual({ status: "unverified" });
+});
+
+test("losing the sign-in response and failing reconciliation never resends credentials", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const { fetch, mount } = start("/login");
+  fetch
+    .mockResolvedValueOnce(signedOut())
+    .mockReturnValueOnce(deferredResponse().promise)
+    .mockResolvedValueOnce(failure(503, "SERVICE_UNAVAILABLE"))
+    .mockResolvedValueOnce(signedOut());
+  mount();
+  const { submit } = await fillLogin("a");
+  fireEvent.click(submit);
+  await act(() => vi.advanceTimersByTimeAsync(15001));
+  await screen.findByText(authCopy.timeout);
+  fireEvent.click(screen.getByRole("button", { name: authCopy.verify }));
+  await screen.findByText(copy.unavailable);
+  expect(screen.queryByLabelText(authCopy.password)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: authCopy.verify }));
+  expect(await screen.findByLabelText(authCopy.email)).toHaveValue(user.email);
+  expect(screen.getByLabelText(authCopy.password)).toHaveValue("");
+  expect(fetch.mock.calls.slice(1).map(([, init]) => init?.method)).toEqual([
+    "GET",
+    "POST",
+    "GET",
+    "GET",
+  ]);
 });

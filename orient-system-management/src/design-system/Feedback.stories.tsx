@@ -8,6 +8,7 @@ export function Cards() {
         <Card
           key={variant}
           title="Item details"
+          heading="h2"
           icon="Package"
           variant={variant}
         >

@@ -29,8 +29,8 @@ function reply(route: Route, status: number, json: unknown) {
   });
 }
 
-function verified(route: Route) {
-  return reply(route, 200, {
+function sessionDocument() {
+  return {
     data: {
       user: {
         id: "8ee7d05f-74ca-4c67-9b14-b758686bbc2d",
@@ -44,10 +44,14 @@ function verified(route: Route) {
       },
       expiresAt: new Date(Date.now() + 3600000).toISOString(),
     },
-  });
+  };
 }
 
-test("loads the built public Manager and its stylesheet without a backend", async ({
+function verified(route: Route) {
+  return reply(route, 200, sessionDocument());
+}
+
+test("loads the built not-found page and stylesheet without a backend", async ({
   page,
 }) => {
   const requests: string[] = [];
@@ -55,11 +59,11 @@ test("loads the built public Manager and its stylesheet without a backend", asyn
     requests.push(route.request().url());
     return route.abort();
   });
-  await page.goto("/login");
+  await page.goto("/missing");
   await expect(page).toHaveTitle("Orient System Manager");
   const main = page.getByRole("main");
   await expect(
-    main.getByRole("heading", { name: "Orient System Manager", level: 1 }),
+    main.getByRole("heading", { name: "Página no encontrada", level: 1 }),
   ).toBeVisible();
   await expect(main).toHaveCSS("display", "grid");
   await expect(main.locator("form,input")).toHaveCount(0);
@@ -96,10 +100,10 @@ test("blocks missing, malformed and unsafe settings until setup is corrected", a
     await expect(page.getByRole("navigation")).toHaveCount(0);
     expect(requests).toEqual([]);
     expect(attempts).toBe(index);
-    await page.getByRole("button", { name: "Try again" }).click();
+    await page.getByRole("button", { name: "Reintentar" }).click();
     await expect.poll(() => attempts).toBe(index + 1);
   }
-  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Inicio" })).toBeVisible();
   expect(requests).toEqual([sessionUrl]);
 });
 
@@ -123,21 +127,21 @@ test("shows pending and retry states, then replaces the protected URL on confirm
     });
   });
   await page.goto("/missing");
-  await page.getByRole("link", { name: "Go to dashboard" }).click();
-  await expect(page.getByRole("status")).toHaveText("Checking your session…");
+  await page.getByRole("link", { name: "Ir al inicio" }).click();
+  await expect(page.getByRole("status")).toHaveText("Verificando tu sesión…");
   await expect(page.getByRole("navigation")).toHaveCount(0);
   release();
-  await expect(page.getByRole("alert")).toContainText("verify your session");
+  await expect(page.getByRole("alert")).toContainText("verificar tu sesión");
   await expect(page.getByText("private details")).toHaveCount(0);
-  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByRole("button", { name: "Reintentar" }).click();
   await expect(page).toHaveURL("/login");
   await expect(page.getByRole("status")).toHaveText(
-    "Your session has expired.",
+    "Tu sesión venció. Volvé a iniciar sesión.",
   );
   await page.goBack();
   await expect(page).toHaveURL("/missing");
   await expect(
-    page.getByRole("heading", { name: "Page not found" }),
+    page.getByRole("heading", { name: "Página no encontrada" }),
   ).toBeVisible();
   expect(lookups).toBe(2);
 });
@@ -155,14 +159,14 @@ test("uses browser history, preserves the document on internal links and recheck
     return verified(route);
   });
   await page.goto("/unknown/nested");
-  const link = page.getByRole("link", { name: "Go to dashboard" });
+  const link = page.getByRole("link", { name: "Ir al inicio" });
   await expect(link).toHaveAttribute("href", "/dashboard");
   await link.click();
-  const dashboard = page.getByRole("heading", { name: "Dashboard", level: 1 });
+  const dashboard = page.getByRole("heading", { name: "Inicio", level: 1 });
   await expect(dashboard).toBeVisible();
   await page.goBack();
   await expect(
-    page.getByRole("heading", { name: "Page not found" }),
+    page.getByRole("heading", { name: "Página no encontrada" }),
   ).toBeVisible();
   await page.goForward();
   await expect(dashboard).toBeVisible();
@@ -181,18 +185,20 @@ for (const theme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: theme });
       await mockSession(page, verified);
       await page.goto("/dashboard#start");
-      const nav = page.getByRole("navigation", { name: "Main navigation" });
-      const link = nav.getByRole("link", { name: "Dashboard" });
+      const nav = page.getByRole("navigation", {
+        name: "Navegación principal",
+      });
+      const link = nav.getByRole("link", { name: "Inicio" });
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       await expect(link).toHaveAttribute("aria-current", "page");
       await expect(link).toHaveAttribute("href", "/dashboard");
-      await expect(link).toHaveCSS("width", "212px");
+      await expect(link).toHaveCSS("width", "216px");
       await page.keyboard.press("Tab");
-      const toggle = page.getByRole("button", { name: "Collapse sidebar" });
+      const toggle = page.getByRole("button", { name: "Contraer menú" });
       await expect(toggle).toBeFocused();
       await page.keyboard.press("Space");
       await expect(link).toHaveCSS("width", "44px");
-      await expect(link).toHaveAttribute("aria-label", "Dashboard");
+      await expect(link).toHaveAttribute("aria-label", "Inicio");
       await page.keyboard.press("Tab");
       await expect(link).toBeFocused();
       await expect(link).toHaveCSS("outline-style", "solid");
@@ -221,16 +227,28 @@ for (const theme of ["light", "dark"] as const) {
       await expect(page).toHaveURL("/dashboard");
       await expect(link).toBeFocused();
       await expect(
-        page.getByRole("button", { name: "Expand sidebar" }),
+        page.getByRole("button", { name: "Expandir menú" }),
       ).toBeVisible();
+      const profile = nav.getByRole("link", { name: "Mi cuenta" });
+      await page.keyboard.press("Tab");
+      await expect(profile).toBeFocused();
+      await expect(profile).toHaveCSS("outline-style", "solid");
+      await expect(profile).toHaveAttribute("href", "/account");
+      await expect(profile).toHaveText("E");
+      await page.keyboard.press("Enter");
+      await expect(profile).toHaveAttribute("aria-current", "page");
+      await expect(
+        page.getByRole("heading", { name: "Mi cuenta" }),
+      ).toBeVisible();
+      await link.click();
       await page.setViewportSize({ width: 320, height: 640 });
       await expect(nav).toHaveCount(0);
-      const menu = page.getByRole("button", { name: "Open navigation" });
+      const menu = page.getByRole("button", { name: "Abrir menú" });
       await menu.focus();
       await page.keyboard.press("Enter");
       await page.keyboard.press("Tab");
       await expect(link).toBeFocused();
-      await expect(link).toHaveText("Dashboard");
+      await expect(link).toHaveText("Inicio");
       await expect(link).toHaveAttribute("aria-current", "page");
       await page.keyboard.press("Escape");
       await expect(menu).toBeFocused();
@@ -239,9 +257,218 @@ for (const theme of ["light", "dark"] as const) {
       await link.click();
       await expect(menu).toBeFocused();
       await expect(nav).toHaveCount(0);
+      await menu.click();
+      await profile.click();
+      await expect(page).toHaveURL("/account");
+      await expect(menu).toBeFocused();
+      await expect(nav).toHaveCount(0);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(320);
     },
   );
 }
+
+for (const theme of ["light", "dark"] as const) {
+  test(
+    "signs in with the keyboard, switches themes, restores and signs out in " +
+      theme,
+    async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      let authenticated = false;
+      let lookups = 0;
+      let submissions = 0;
+      let revocations = 0;
+      await mockSession(page, (route) => {
+        lookups++;
+        return authenticated
+          ? verified(route)
+          : reply(route, 401, {
+              error: { code: "UNAUTHENTICATED", message: "Missing session" },
+            });
+      });
+      await page.route(apiBaseUrl + "/api/auth/sign-in/email", (route) => {
+        expect(route.request().method()).toBe("POST");
+        expect(route.request().postDataJSON()).toEqual({
+          email: "user@example.com",
+          password: " a ",
+        });
+        submissions++;
+        authenticated = true;
+        return reply(route, 200, { redirect: false, ...sessionDocument() });
+      });
+      await page.route(apiBaseUrl + "/api/auth/sign-out", (route) => {
+        expect(route.request().method()).toBe("POST");
+        expect(route.request().postData()).toBeNull();
+        revocations++;
+        authenticated = false;
+        return reply(route, 200, { success: true });
+      });
+      await page.goto("/dashboard");
+      const email = page.getByLabel("Correo electrónico");
+      const password = page.getByLabel("Contraseña", { exact: true });
+      await expect(email).toBeVisible();
+      await expect(page.locator("form")).toHaveCSS("width", "384px");
+      await expect(
+        page.getByRole("button", { name: "Iniciar sesión" }),
+      ).toHaveCSS("height", "52px");
+      await expect(page.getByText(/Recuperar|Registrar/)).toHaveCount(0);
+      await page.keyboard.press("Tab");
+      await expect(email).toBeFocused();
+      await email.fill("user@example.com");
+      await page.keyboard.press("Tab");
+      await expect(password).toBeFocused();
+      await password.fill(" a ");
+      await page.keyboard.press("Tab");
+      await expect(
+        page.getByRole("button", { name: "Mostrar contraseña" }),
+      ).toBeFocused();
+      await page.keyboard.press("Space");
+      await expect(password).toHaveAttribute("type", "text");
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("heading", { name: "Inicio" })).toBeVisible();
+      expect(submissions).toBe(1);
+      expect(lookups).toBe(1);
+      const profile = page.getByRole("link", { name: "Mi cuenta" });
+      await expect(profile).toContainText("Example");
+      await expect(profile).toContainText("Administrador");
+      await profile.focus();
+      await page.keyboard.press("Enter");
+      await expect(profile).toHaveAttribute("aria-current", "page");
+      const cards = page.locator('[data-ui="card"]');
+      await expect(cards).toHaveCount(3);
+      await expect(page.locator("aside")).toHaveCSS("width", "249px");
+      expect(await cards.first().boundingBox()).toMatchObject({
+        x: 297,
+        y: 88,
+      });
+      expect(await profile.boundingBox()).toMatchObject({
+        x: 16,
+        y: 836,
+        width: 216,
+        height: 40,
+      });
+      for (const [index, height] of [331, 122, 152].entries()) {
+        await expect(cards.nth(index)).toHaveCSS("height", height + "px");
+        await expect(cards.nth(index)).toHaveCSS("width", "760px");
+      }
+      expect(lookups).toBe(1);
+      await page.keyboard.press("Tab");
+      const toggle = page.getByRole("switch", { name: "Modo oscuro" });
+      await expect(toggle).toBeFocused();
+      await expect(toggle).toBeChecked({ checked: theme === "dark" });
+      await page.keyboard.press("Space");
+      const preference = theme === "light" ? "dark" : "light";
+      await expect(page.locator("html")).toHaveCSS("color-scheme", preference);
+      await page.reload();
+      await expect(toggle).toBeChecked({ checked: preference === "dark" });
+      expect(lookups).toBe(2);
+      await toggle.focus();
+      await page.keyboard.press("Tab");
+      const logout = page.getByRole("button", { name: "Cerrar sesión" });
+      await expect(logout).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(email).toBeVisible();
+      await expect(page).toHaveURL("/login");
+      expect(revocations).toBe(1);
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-theme",
+        preference,
+      );
+      expect(
+        await page.evaluate(() => ({ ...localStorage, ...sessionStorage })),
+      ).toEqual({ "manager.theme": preference });
+      await page.goBack();
+      await expect(page).toHaveURL("/login");
+      await expect(email).toBeVisible();
+      await expect(page.getByRole("navigation")).toHaveCount(0);
+      await expect(page.getByText("user@example.com")).toHaveCount(0);
+      expect(lookups).toBe(3);
+    },
+  );
+
+  test(
+    "keeps login and long account details readable at narrow widths in " +
+      theme,
+    async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      const doc = sessionDocument();
+      doc.data.user.name = "Á".repeat(120);
+      doc.data.user.email = "a".repeat(240) + "@example.org";
+      let authorized = false;
+      await mockSession(page, (route) =>
+        authorized
+          ? reply(route, 200, doc)
+          : reply(route, 401, {
+              error: { code: "UNAUTHENTICATED", message: "Denied" },
+            }),
+      );
+      for (const width of [320, 720, 768, 1024]) {
+        await page.setViewportSize({ width, height: 450 });
+        authorized = false;
+        await page.goto("/login");
+        await expect(page.getByLabel("Correo electrónico")).toBeVisible();
+        await page.getByRole("button", { name: "Iniciar sesión" }).click();
+        await expect(page.getByLabel("Correo electrónico")).toBeFocused();
+        await expect(page.getByLabel("Correo electrónico")).toHaveAttribute(
+          "aria-invalid",
+          "true",
+        );
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBe(width);
+        authorized = true;
+        await page.goto("/account");
+        await expect(page.getByText(doc.data.user.email)).toBeVisible();
+        if (width < 768)
+          await page.getByRole("button", { name: "Abrir menú" }).click();
+        await expect(
+          page.getByRole("link", { name: "Mi cuenta" }),
+        ).toBeVisible();
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBe(width);
+      }
+    },
+  );
+}
+
+test.describe("200% desktop zoom equivalent", () => {
+  test.use({ viewport: { width: 720, height: 450 }, deviceScaleFactor: 2 });
+  test("allows a GET-only check after a lost sign-in response and keeps every control reachable", async ({
+    page,
+  }) => {
+    let authenticated = false;
+    let posts = 0;
+    await mockSession(page, (route) =>
+      authenticated
+        ? verified(route)
+        : reply(route, 401, {
+            error: { code: "UNAUTHENTICATED", message: "Denied" },
+          }),
+    );
+    await page.route(apiBaseUrl + "/api/auth/sign-in/email", (route) => {
+      posts++;
+      authenticated = true;
+      return route.abort("connectionreset");
+    });
+    await page.goto("/account");
+    await page.getByLabel("Correo electrónico").fill("user@example.com");
+    await page.getByLabel("Contraseña", { exact: true }).fill("a");
+    await page.getByRole("button", { name: "Iniciar sesión" }).click();
+    await expect(page.getByRole("alert")).toContainText("conexión");
+    await expect(page.getByRole("navigation")).toHaveCount(0);
+    await expect(page.getByLabel("Contraseña", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Verificar sesión" }).press("Enter");
+    await expect(page).toHaveURL("/account");
+    const logout = page.getByRole("button", { name: "Cerrar sesión" });
+    await logout.focus();
+    await expect(logout).toBeInViewport();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(720);
+    expect(posts).toBe(1);
+  });
+});

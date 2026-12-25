@@ -19,7 +19,7 @@ function isUtc(value: unknown): value is string {
   );
 }
 
-interface Session {
+export interface Session {
   user: {
     id: string;
     name: string;
@@ -105,9 +105,14 @@ function decodeSessionData(data: unknown): Session | undefined {
 }
 
 export type Lookup =
-  | { status: "verified"; session: Session; fromSignIn?: true }
+  | {
+      status: "verified";
+      session: Session;
+      handoff?: true;
+      signOutFailed?: true;
+    }
   | { status: "denied"; expired: boolean }
-  | { status: "unverified" };
+  | { status: "unverified"; signOutFailed?: true };
 
 export type SignInInput = { email: string; password: string };
 
@@ -127,6 +132,49 @@ export function requestSignIn(
   );
 }
 
+export function decodeSignOut(body: unknown) {
+  if (hasFields(body, ["success"]) && body.success === true) return true;
+}
+
+export function requestSignOut(request: ApiClient, signal: AbortSignal) {
+  return request(
+    "/api/auth/sign-out",
+    { method: "POST", signal },
+    decodeSignOut,
+  );
+}
+
+export function sessionDenial(error: unknown) {
+  if (
+    error instanceof ApiError &&
+    error.kind === "http" &&
+    error.status === 401 &&
+    error.format === "application" &&
+    (error.code === "UNAUTHENTICATED" || error.code === "SESSION_EXPIRED")
+  ) {
+    return {
+      status: "denied",
+      expired: error.code === "SESSION_EXPIRED",
+    } as const;
+  }
+}
+
+// Only documented pre-issuance rejections leave the previous cookie usable.
+export function signInRejection(error: unknown) {
+  if (!(error instanceof ApiError) || error.kind !== "http") return;
+  if (
+    error.format === "native" &&
+    error.status === 401 &&
+    error.code === "INVALID_EMAIL_OR_PASSWORD"
+  )
+    return "credentials";
+  if (error.format !== "application") return;
+  if (error.status === 429 && error.code === "RATE_LIMITED") return "rateLimit";
+  if (error.status === 422 && error.code === "VALIDATION_ERROR")
+    return "invalid";
+  if (error.status === 403 && error.code === "CSRF_INVALID") return "origin";
+}
+
 export async function lookupSession(
   request: ApiClient,
   signal: AbortSignal,
@@ -140,19 +188,10 @@ export async function lookupSession(
     return { status: "verified", session };
   } catch (error) {
     if (error instanceof ApiError) {
-      if (error.status === 401) {
-        if (
-          error.format === "application" &&
-          (error.code === "UNAUTHENTICATED" || error.code === "SESSION_EXPIRED")
-        ) {
-          return {
-            status: "denied",
-            expired: error.code === "SESSION_EXPIRED",
-          };
-        }
+      const denial = sessionDenial(error);
+      if (denial) return denial;
+      if (error.status === 401 || error.kind === "response")
         return { status: "unverified" };
-      }
-      if (error.kind === "response") return { status: "unverified" };
     }
     throw error;
   }

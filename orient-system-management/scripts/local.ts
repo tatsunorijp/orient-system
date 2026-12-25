@@ -62,32 +62,29 @@ async function openManager(
     const page = await browser.newPage({ viewport: null });
     if (credentials) {
       await page.goto(manager + "/login");
-      const status = await page.evaluate(
-        async ({ api, manager, credentials }) => {
-          if (location.origin !== manager)
-            throw new Error("Unexpected origin.");
-          const response = await fetch(api + "/api/auth/sign-in/email", {
-            credentials: "include",
-            redirect: "error",
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(credentials),
-          });
-          return response.status;
-        },
-        { api, manager, credentials },
+      if (new URL(page.url()).origin !== manager)
+        throw new Error("Unexpected origin.");
+      await page
+        .locator('input[autocomplete="username"]')
+        .fill(credentials.email);
+      await page
+        .locator('input[autocomplete="current-password"]')
+        .fill(credentials.password);
+      const response = page.waitForResponse(
+        (res) =>
+          res.url() === api + "/api/auth/sign-in/email" &&
+          res.request().method() === "POST",
+        { timeout: 20000 },
       );
+      await page.locator('button[type="submit"]').click();
+      const status = (await response).status();
       if (status !== 200)
         throw new Error(
           `Sign-in returned HTTP ${status}. Check the local demo account.`,
         );
-    }
-    await page.goto(manager);
-    if (credentials) {
-      await page
-        .getByRole("heading", { name: "Dashboard" })
-        .waitFor({ timeout: 10000 });
-    }
+      await page.waitForURL(manager + "/dashboard", { timeout: 10000 });
+      await page.getByRole("navigation").waitFor({ timeout: 10000 });
+    } else await page.goto(manager);
     console.log("Close the Manager tab or press Ctrl+C to stop both services.");
     await page.waitForEvent("close", { timeout: 0 });
   } finally {

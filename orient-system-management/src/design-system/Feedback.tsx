@@ -7,11 +7,13 @@ interface DismissAction {
 }
 export function Card({
   variant = "outlined",
+  heading: Heading = "strong",
   title,
   icon,
   menu,
   children,
 }: {
+  heading?: "strong" | "h2" | "h3";
   variant?: "outlined" | "elevated" | "plain";
   title: string;
   icon?: IconName;
@@ -26,7 +28,7 @@ export function Card({
             <Icon name={icon} size={20} />
           </span>
         )}
-        <strong className="text-heading-3 grow">{title}</strong>
+        <Heading className="text-heading-3 grow">{title}</Heading>
         {menu && (
           <button
             type="button"

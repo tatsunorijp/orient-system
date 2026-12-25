@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { decodeSession, decodeSignIn } from "./session";
+import { decodeSession, decodeSignIn, decodeSignOut } from "./session";
 
 const user = {
   id: "38438c9b-8896-4dfb-8bfa-d591e444da27",
@@ -102,4 +102,20 @@ test("only sign-in accepts redirect and it must be explicitly false", () => {
   expect(decodeSignIn({ data })).toBeUndefined();
   for (const redirect of [undefined, null, 0, "false", true, "/dashboard"])
     expect(decodeSignIn({ data, redirect })).toBeUndefined();
+});
+
+test("accepts only the exact sign-out success envelope", () => {
+  expect(decodeSignOut({ success: true })).toBe(true);
+  for (const value of [
+    null,
+    true,
+    {},
+    [],
+    { success: 1 },
+    { success: "true" },
+    { success: false },
+    { success: true, token: "unexpected" },
+  ]) {
+    expect(decodeSignOut(value)).toBeUndefined();
+  }
 });

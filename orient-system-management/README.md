@@ -1,6 +1,6 @@
 # Orient System — Manager
 
-The Manager is a React SPA for independent restaurant installations. It can check an existing session and display a protected dashboard placeholder. The [auth feature](src/features/auth/index.ts) can accept the sign-in response into the session query. Sign-in and sign-out controls remain pending.
+The Manager is a React SPA for independent restaurant installations. Sign in with an active account, open the protected dashboard and select the sidebar profile to view your account, switch themes or sign out. The interface is in Spanish.
 
 ## Local setup
 
@@ -14,11 +14,11 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open `/login` at the URL printed by Vite to see the public placeholder without an API. Opening `/` redirects to `/dashboard`. Missing configuration produces a setup message with a retry button. Stop the server with Ctrl+C. The Manager has its own lockfile and requires no repository-wide install.
+Opening `/` redirects to `/dashboard`. The sign-in page at `/login` and both protected routes (`/dashboard` and `/account`) require the installation configuration and API. A missing configuration offers setup retry. Unknown routes work independently. Use the HTTPS setup below for real sessions. Stop the server with Ctrl+C. The Manager has its own lockfile and requires no repository-wide install.
 
 ### Runtime configuration
 
-For local session checks, copy the [public example](config.example.json) from the Manager directory. Keep an existing installation file if present.
+For local authentication, copy the [public example](config.example.json) from the Manager directory. Keep an existing installation file if present.
 
 ```sh
 mkdir -p public
@@ -54,7 +54,7 @@ pnpm test:e2e
 - `pnpm build` generates static assets in `dist/`. Rebuild after changes before testing the production bundle.
 - Install the Chromium headless shell once and again after Playwright upgrades. On Linux, add `--with-deps` to install system dependencies.
 - Run `pnpm storybook` for the local [component catalog](http://localhost:6006). Use its theme toolbar to switch between system, light and dark. Run `pnpm build:storybook` to refresh the isolated static catalog in `storybook-static/`.
-- `pnpm test:e2e` serves the two builds on loopback ports 4173 and 4174. Keep both ports free. Tests cover application routes, session states, responsive navigation and component behavior in Chromium.
+- `pnpm test:e2e` serves the two builds on loopback ports 4173 and 4174. Keep both ports free. Tests cover sign-in, protected routes, the read-only account, theme persistence, sign-out, responsive navigation and component behavior in Chromium. Also follow the [local HTTPS smoke test](documents/testing.md#local-https-smoke-test) for cookie delivery.
 
 ### Local troubleshooting
 

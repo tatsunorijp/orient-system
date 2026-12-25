@@ -342,3 +342,41 @@ test("changes the action variant and theme from the Storybook toolbar", async ({
     "rgb(144, 229, 223)",
   );
 });
+
+for (const theme of ["light", "dark"]) {
+  test(
+    "uses the bound Avatar sizes, typography and contrast in " + theme,
+    async ({ page }) => {
+      await story(page, "avatar--sizes", theme);
+      for (const [size, diameter, padding, font] of [
+        ["small", 32, 4, 12],
+        ["medium", 40, 6, 14],
+        ["large", 64, 12, 18],
+      ] as const) {
+        const avatar = page.locator(
+          '[data-ui="avatar"][data-size="' + size + '"]',
+        );
+        await expect(avatar).toHaveText("AR");
+        await expect(avatar).toHaveCSS("width", diameter + "px");
+        await expect(avatar).toHaveCSS("height", diameter + "px");
+        await expect(avatar).toHaveCSS("padding", padding + "px");
+        await expect(avatar).toHaveCSS("border-radius", "999px");
+        await expect(avatar).toHaveCSS("font-size", font + "px");
+        await expect(avatar).toHaveCSS("font-weight", "600");
+        const fill = await color(avatar, "background-color");
+        expect(fill).toBe(
+          theme === "light" ? "rgb(229, 242, 242)" : "rgb(32, 68, 62)",
+        );
+        expect(contrast(await color(avatar), fill)).toBeGreaterThan(4.5);
+      }
+      await story(page, "controls-actions--sizes", theme);
+      const action = page.getByRole("button", { name: "Remove item" }).nth(1);
+      await expect(action).toHaveCSS("height", "44px");
+      await expect(action).toHaveCSS(
+        "color",
+        theme === "light" ? "rgb(152, 41, 67)" : "rgb(255, 147, 167)",
+      );
+      await expect(action).toHaveCSS("border-color", await color(action));
+    },
+  );
+}

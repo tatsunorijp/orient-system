@@ -13,3 +13,4 @@ export { Card, Toast } from "./Feedback";
 export { Modal, Alert } from "./Modal";
 export { MultiSelect } from "./MultiSelect";
 export { Select, type SelectOption, type SelectProps } from "./Select";
+export { Avatar } from "./Avatar";

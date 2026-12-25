@@ -19,11 +19,11 @@ The check starts both services, verifies HTTPS, the Manager configuration and th
 
 Run one command at a time. Close the Manager tab or press Ctrl+C to stop both services.
 
-| Command           | What opens                                                                          |
-| ----------------- | ----------------------------------------------------------------------------------- |
-| `./dev`           | A fresh Chromium window. The signed-out Manager redirects to the login placeholder. |
-| `./dev --login`   | The protected dashboard after you enter local credentials in the terminal.          |
-| `./dev --servers` | Both servers without a browser. Use Ctrl+C to stop them.                            |
+| Command           | What opens                                                                 |
+| ----------------- | -------------------------------------------------------------------------- |
+| `./dev`           | A fresh Chromium window with the Manager sign-in form.                     |
+| `./dev --login`   | The protected dashboard after you enter local credentials in the terminal. |
+| `./dev --servers` | Both servers without a browser. Use Ctrl+C to stop them.                   |
 
 The Manager runs at [https://localhost:5173](https://localhost:5173) and the API at [https://localhost:8787](https://localhost:8787). Keep the `localhost` hostname and both ports for cookie and origin checks. The API has no home page.
 
@@ -31,13 +31,13 @@ The launcher creates a temporary localhost certificate. Only the Chromium profil
 
 ### Create a test account once
 
-The Manager can check sessions but its sign-in and sign-out controls are still pending. To test protected screens, stop the servers and run `./dev user` in an interactive terminal.
+To test protected screens, stop the servers and run `./dev user` in an interactive terminal.
 
 1. Check that the target is `demo / local / DB / demo-local`. Enter the database ID from [wrangler.json](orient-system-be/wrangler.json), currently `11111111-1111-4111-8111-111111111111`.
 2. Use a fictional email such as `owner@example.com` and a display name such as `Alex Rivera`. Choose `owner` for the first account.
 3. Enter a unique local password twice. Keep it private. There is no shared default password.
 
-Run `./dev --login` and enter that email and password. The launcher submits them from the Manager origin to the real local sign-in endpoint. The Manager verifies the resulting session cookie before showing the dashboard. No test route or authentication bypass is included in the application.
+Run `./dev` and enter the email and password in the browser. Alternatively, `./dev --login` prompts in the terminal and fills the same form. Both use the local API and enter the dashboard from the validated sign-in response. Select your profile to review the account, change the theme or sign out. Reload a protected page to test cookie restoration.
 
 ## Manual startup in two terminals
 
