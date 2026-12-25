@@ -1,1 +1,1 @@
-export { useSession, sessionKey } from "./hooks/useSession";
+export { useSession, sessionKey, signIn } from "./hooks/useSession";

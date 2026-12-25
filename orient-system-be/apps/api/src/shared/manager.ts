@@ -1,3 +1,4 @@
+import { OperationFailure } from "./failure.ts";
 import type { MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
@@ -9,6 +10,7 @@ const managerOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.header("Cache-Control", "no-store");
   const { API_ORIGIN, MANAGER_ORIGIN, BETTER_AUTH_SECRET } = c.env;
   if (
+    !c.env.DB ||
     !BETTER_AUTH_SECRET ||
     BETTER_AUTH_SECRET.length < 32 ||
     ![API_ORIGIN, MANAGER_ORIGIN].every(
@@ -17,9 +19,12 @@ const managerOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
     ) ||
     new URL(c.req.url).origin !== API_ORIGIN
   )
-    throw new HttpError("SERVICE_UNAVAILABLE");
+    throw new OperationFailure("configuration");
   const origin = c.req.header("Origin");
-  if ((origin || c.req.method !== "GET") && origin !== MANAGER_ORIGIN)
+  if (
+    (origin !== undefined || c.req.method !== "GET") &&
+    origin !== MANAGER_ORIGIN
+  )
     throw new HttpError("CSRF_INVALID");
   return cors({
     origin: MANAGER_ORIGIN,

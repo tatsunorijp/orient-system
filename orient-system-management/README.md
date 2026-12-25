@@ -1,6 +1,6 @@
 # Orient System — Manager
 
-The Manager is a React SPA for independent restaurant installations. It can check an existing session and display a protected dashboard placeholder. Sign-in and sign-out are pending.
+The Manager is a React SPA for independent restaurant installations. It can check an existing session and display a protected dashboard placeholder. The [auth feature](src/features/auth/index.ts) can accept the sign-in response into the session query. Sign-in and sign-out controls remain pending.
 
 ## Local setup
 

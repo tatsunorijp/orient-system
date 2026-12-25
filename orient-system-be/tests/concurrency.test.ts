@@ -1,3 +1,6 @@
+import { userRoles } from "../packages/access/roles.ts";
+import { role } from "../packages/contracts/access.ts";
+import { staff } from "../packages/database/schema.ts";
 import {
   lifetimeSeconds,
   maxFailures,
@@ -39,14 +42,21 @@ test("concurrent failures lock even an owner and reset is the only unlock", asyn
   await cookieFor(owner.email);
   expect((await state(owner.id))?.failed_login_attempts).toBe(0);
   for (let i = 1; i <= 8; i++) {
-    expect((await fail()).status).toBe(401);
+    expect(await json(await fail())).toEqual(generic);
     expect(await state(owner.id)).toMatchObject({
       is_active: 1,
       failed_login_attempts: i,
     });
   }
-  const responses = await Promise.all([fail(), fail(), fail()]);
-  for (const r of responses) expect(await json(r)).toEqual(generic);
+  // Consume each body as its request resolves, keeping the three writes concurrent.
+  const requestIds = await Promise.all(
+    [fail(), fail(), fail()].map(async (pending) => {
+      const response = await pending;
+      expect(response.status).toBe(401);
+      expect(await json(response)).toEqual(generic);
+      return response.headers.get("x-request-id");
+    }),
+  );
   expect(await state(owner.id)).toMatchObject({
     failed_login_attempts: 10,
     is_active: 0,
@@ -58,7 +68,7 @@ test("concurrent failures lock even an owner and reset is the only unlock", asyn
     )
     .bind(owner.id)
     .first("request_id");
-  expect(responses.map((r) => r.headers.get("x-request-id"))).toContain(lock);
+  expect(requestIds).toContain(lock);
   expect(await json(await login(owner.email))).toEqual(generic);
   await error(
     await patch(target(owner.id), { isActive: true }, other),
@@ -221,4 +231,25 @@ test("D1 constraints enforce the same lifetime and lock threshold as the domain"
     .bind(maxFailures, id)
     .run();
   await expect(attempts(maxFailures + 1)).rejects.toThrow("lock_state");
+});
+
+test("role definitions match the API, Drizzle metadata and migrated D1 constraint", async () => {
+  expect(role.options).toEqual(userRoles);
+  expect(staff.role.enumValues).toEqual(userRoles);
+  const sql = await db
+    .prepare(
+      "SELECT sql FROM sqlite_schema WHERE type='table' AND name='staff_users'",
+    )
+    .first<string>("sql");
+  const values = sql?.match(/"staff_role" CHECK\(.*? IN \(([^)]+)\)/)?.[1];
+  expect(
+    values?.split(",").map((value) => value.trim().replaceAll("'", "")),
+  ).toEqual(userRoles);
+  const { id } = await create("roles");
+  await expect(
+    db
+      .prepare("UPDATE staff_users SET role='unknown' WHERE id=?")
+      .bind(id)
+      .run(),
+  ).rejects.toThrow("staff_role");
 });

@@ -33,14 +33,40 @@ interface Session {
   expiresAt: string;
 }
 
+function hasFields(
+  value: unknown,
+  fields: string[],
+): value is Record<string, unknown> {
+  return (
+    isRecord(value) &&
+    Object.keys(value).length === fields.length &&
+    fields.every((field) => Object.hasOwn(value, field))
+  );
+}
+
 export function decodeSession(body: unknown): Session | undefined {
-  if (!isRecord(body) || Object.keys(body).length !== 1 || !isRecord(body.data))
-    return;
-  const { user, expiresAt } = body.data;
+  if (hasFields(body, ["data"])) return decodeSessionData(body.data);
+}
+
+export function decodeSignIn(body: unknown): Session | undefined {
+  if (hasFields(body, ["data", "redirect"]) && body.redirect === false)
+    return decodeSessionData(body.data);
+}
+
+function decodeSessionData(data: unknown): Session | undefined {
+  if (!hasFields(data, ["user", "expiresAt"])) return;
+  const { user, expiresAt } = data;
   if (
-    Object.keys(body.data).length !== 2 ||
-    !isRecord(user) ||
-    Object.keys(user).length !== 8 ||
+    !hasFields(user, [
+      "id",
+      "name",
+      "email",
+      "role",
+      "isActive",
+      "lastLoginAt",
+      "createdAt",
+      "updatedAt",
+    ]) ||
     !isUtc(expiresAt) ||
     Date.parse(expiresAt) <= Date.now()
   )
@@ -79,9 +105,27 @@ export function decodeSession(body: unknown): Session | undefined {
 }
 
 export type Lookup =
-  | { status: "verified"; session: Session }
+  | { status: "verified"; session: Session; fromSignIn?: true }
   | { status: "denied"; expired: boolean }
   | { status: "unverified" };
+
+export type SignInInput = { email: string; password: string };
+
+export function requestSignIn(
+  request: ApiClient,
+  credentials: SignInInput,
+  signal: AbortSignal,
+) {
+  return request(
+    "/api/auth/sign-in/email",
+    {
+      method: "POST",
+      json: { email: credentials.email, password: credentials.password },
+      signal,
+    },
+    decodeSignIn,
+  );
+}
 
 export async function lookupSession(
   request: ApiClient,

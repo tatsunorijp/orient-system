@@ -2,6 +2,7 @@ name: Backend validation
 
 on:
   push:
+    branches: [main]
     paths:
       - "orient-system-be/**"
       - ".github/workflows/backend.yml"
@@ -35,5 +36,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: orient-system-be/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
+      - run: pnpm check:static
+      - run: pnpm coverage
+      - run: pnpm --silent openapi > "$RUNNER_TEMP/openapi.json"
       - run: pnpm bundle

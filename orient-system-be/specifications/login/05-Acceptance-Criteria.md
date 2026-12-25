@@ -32,7 +32,7 @@
 | AC-24 | Attempt public registration, public reset, or bypass through native routes                          | Unavailable or denied. No unauthorized user or session                                                                                                       |
 | AC-25 | Reset or deactivate during login                                                                    | No old or unauthorized session survives. Partial failure never reports success                                                                               |
 | AC-26 | Valid session without permission                                                                    | 403 distinct from expiration. Session remains valid                                                                                                          |
-| AC-27 | Database or infrastructure error during validation                                                  | Deny access with 500/503. Never misreport expiration                                                                                                         |
+| AC-27 | Database or infrastructure error during validation                                                  | Deny access with 503. Never misreport expiration                                                                                                             |
 | AC-28 | Inspect logs and private responses                                                                  | No secrets, inappropriate caching, stack traces, or internal details                                                                                         |
 | AC-29 | Create or reset a five-character password                                                           | Reject without creating an account or changing credentials                                                                                                   |
 | AC-30 | Create or reset with exactly six characters, including all digits or all letters                    | Success with no composition requirement. Better Auth handles hashing                                                                                         |
@@ -53,6 +53,7 @@
 | AC-45 | Lockout or reset overlaps a correct login or a failure with an old credential                       | Consistent order per account. No old token survives. Stale failures cannot reactivate the account or affect post-reset state                                 |
 | AC-46 | Reactivate an account deactivated only by Owner or Admin                                            | Allowed under administrative policy. Old sessions stay invalid                                                                                               |
 | AC-47 | Script tries to create a duplicate email with different capitalization                              | Normalization detects and rejects the duplicate without overwriting password, profile, or role                                                               |
+| AC-48 | Post-issuance lookup, validation or cookie preparation fails                                        | Withhold credentials, compensate only the new session and preserve the original error even if cleanup fails                                                  |
 
 ## Test strategy
 
@@ -84,16 +85,17 @@
 
 ## Local verification map
 
-Run `pnpm check` in [the backend](../../README.md). The following map identifies related automated checks. It does not certify remote operations.
+See [coverage scope and thresholds](../../documents/testing.md). Run `pnpm check` in [the backend](../../README.md). The following map identifies related automated checks. It does not certify remote operations.
 
-| Test file under `tests/`                                   | Acceptance criteria                                                                                      |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| [access.test.ts](../../tests/access.test.ts)               | AC-13, 19, 21, 29–30, 41, 44. Domain deadline, edit policy, schemas and target selection                 |
-| [sessions.test.ts](../../tests/sessions.test.ts)           | AC-01, 03–08, 10, 12–13, 16–18, 23, 28, 47. Cookies, replay, expiration and independent sessions         |
-| [authorization.test.ts](../../tests/authorization.test.ts) | AC-09, 14, 19–22, 25–26, 37–41, 46. Two installations, stale actors, competing owner edits and recovery  |
-| [concurrency.test.ts](../../tests/concurrency.test.ts)     | AC-11, 15, 25, 27–36, 42–45. Credential races, lockout, audit rollback, persisted counters and D1 guards |
-| [http.test.ts](../../tests/http.test.ts)                   | AC-02–03, 23–25, 27–28, 42. Origin checks, limits, native route exclusions and stale denial              |
-| [contract.test.ts](../../tests/contract.test.ts)           | AC-01, 03, 05, 07–08, 10, 18–20, 28. Generated schemas against Worker responses                          |
+| Test file under `tests/`                                   | Acceptance criteria                                                                                                    |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| [access.test.ts](../../tests/access.test.ts)               | AC-13, 19, 21, 29–30, 41, 44. Domain deadline, edit policy, schemas and target selection                               |
+| [sessions.test.ts](../../tests/sessions.test.ts)           | AC-01, 03–08, 10, 12–13, 16–18, 23, 28, 47. Cookies, replay, expiration and independent sessions                       |
+| [authorization.test.ts](../../tests/authorization.test.ts) | AC-09, 14, 19–22, 25–26, 37–41, 46. Two installations, stale actors, competing owner edits and recovery                |
+| [concurrency.test.ts](../../tests/concurrency.test.ts)     | AC-11, 15, 25, 27–36, 42–45. Credential races, lockout, audit rollback, persisted counters and D1 guards               |
+| [http.test.ts](../../tests/http.test.ts)                   | AC-02–03, 23–25, 27–28, 42. Origin checks, limits, native route exclusions and stale denial                            |
+| [contract.test.ts](../../tests/contract.test.ts)           | AC-01, 03, 05, 07–08, 10, 18–20, 28. Generated schemas against Worker responses                                        |
+| [issuance.test.ts](../../tests/issuance.test.ts)           | AC-01, 03, 25, 27–28, 48. Scoped compensation, response preparation, classification, redaction and request correlation |
 
 ## Validation still needed
 

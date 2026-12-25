@@ -1,4 +1,4 @@
-import type { UserRole } from "../../../../../../packages/contracts/access.ts";
+import type { UserRole } from "../../../../../../packages/access/roles.ts";
 
 export const lifetimeSeconds = 604800;
 export const maxFailures = 10;

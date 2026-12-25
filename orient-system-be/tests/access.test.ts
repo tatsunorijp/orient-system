@@ -216,7 +216,6 @@ test("recovery refuses to confirm unverified credentials or incomplete revocatio
     { after: before },
   ]) {
     const accounts = {
-      insert: vi.fn(),
       replaceCredential: async () => ({ ...result, ...change }),
     };
     await expect(

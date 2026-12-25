@@ -5,11 +5,14 @@ import {
   editUser,
   userId,
   userDTO,
+  type UserDTO,
+  type SessionDTO,
   invalidLogin,
   sessionResponse,
   signInResponse,
   signedOut,
 } from "../../../../../../packages/contracts/access.ts";
+import { OperationFailure } from "../../../shared/failure.ts";
 import type { Bindings } from "../../../env.ts";
 import {
   HttpError,
@@ -20,22 +23,33 @@ import {
 import type { Access } from "../application/access.ts";
 import type { ActorContext, Profile } from "../domain/policy.ts";
 
-function userData(user: Profile) {
+function userData(user: Profile): UserDTO {
   return {
-    ...user,
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    isActive: user.isActive,
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
     lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
   };
 }
 
-function sessionData({ user, expiresAt }: ActorContext) {
+function sessionData({ user, expiresAt }: ActorContext): SessionDTO {
   return { user: userData(user), expiresAt: new Date(expiresAt).toISOString() };
 }
 
-function setCookies(c: Context<AppEnv>, cookies: string[]) {
-  for (const cookie of cookies)
-    c.header("Set-Cookie", cookie, { append: true });
+function prepareResponse(build: () => Response, cookies: string[] = []) {
+  try {
+    // Mutate only the local success response. A failed append must never
+    // leave partial Set-Cookie headers on the shared Hono context.
+    const response = build();
+    for (const cookie of cookies) response.headers.append("Set-Cookie", cookie);
+    return response;
+  } catch {
+    throw new OperationFailure("contract_serialization");
+  }
 }
 
 export function accessRoutes(
@@ -48,25 +62,34 @@ export function accessRoutes(
     const access = operations(c);
     if (!(await access.allowLogin(c.req.header("CF-Connecting-IP") ?? "local")))
       throw new HttpError("RATE_LIMITED");
-    const issued = await access.signIn(
+    const result = await access.signIn(
       await parseJson(c, credentials),
       c.get("requestId"),
+      (actor, cookies) =>
+        prepareResponse(
+          () =>
+            c.json(
+              signInResponse.parse({
+                redirect: false,
+                data: sessionData(actor),
+              }),
+            ),
+          cookies,
+        ),
+      () => c.set("compensation", "session_compensation"),
     );
-    if (!issued) return c.json(invalidLogin, 401);
-    const body = signInResponse.parse({
-      redirect: false,
-      data: sessionData(issued.actor),
-    });
-    setCookies(c, issued.cookies);
-    return c.json(body);
+    if (result) return result;
+    c.set("failure", invalidLogin.code);
+    return c.json(invalidLogin, 401);
   });
   router.post("/api/auth/sign-out", protect, async (c) => {
-    setCookies(c, await operations(c).signOut(requireActor(c)));
-    return c.json(signedOut);
+    const cookies = await operations(c).signOut(requireActor(c));
+    return prepareResponse(() => c.json(signedOut), cookies);
   });
   router.get("/api/v1/admin/session", (c) => {
-    return c.json(
-      sessionResponse.parse({ data: sessionData(requireActor(c)) }),
+    const actor = requireActor(c);
+    return prepareResponse(() =>
+      c.json(sessionResponse.parse({ data: sessionData(actor) })),
     );
   });
   router.patch("/api/v1/admin/users/me", async (c) => {
@@ -76,7 +99,9 @@ export function accessRoutes(
       await parseJson(c, editMe),
       c.get("requestId"),
     );
-    return c.json({ data: userDTO.parse(userData(user)) });
+    return prepareResponse(() =>
+      c.json({ data: userDTO.parse(userData(user)) }),
+    );
   });
   router.patch("/api/v1/admin/users/:id", async (c) => {
     const access = operations(c);
@@ -90,7 +115,9 @@ export function accessRoutes(
       await parseJson(c, editUser),
       c.get("requestId"),
     );
-    return c.json({ data: userDTO.parse(userData(user)) });
+    return prepareResponse(() =>
+      c.json({ data: userDTO.parse(userData(user)) }),
+    );
   });
   return router;
 }

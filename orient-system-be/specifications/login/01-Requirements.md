@@ -33,10 +33,10 @@ Orient System provides a common management system with independent single-tenant
 
 ### Login
 
-1. The Manager sends `email` and `password` to Better Auth. The prototype should change the label from `Email or username` to `Email`. This delivery includes no frontend changes.
+1. The Manager sends `email` and `password` to Better Auth. The prototype should change the label from `Email or username` to `Email`. The sign-in screen remains deferred.
 2. The backend validates credentials and checks for an active profile. Inactive accounts and accounts without a valid profile cannot obtain a usable session.
 3. On success, persist an independent session in D1, record `lastLoginAt`, set the secure cookie and return the current profile and fixed expiration in the same response.
-4. On failure, return a generic login error without revealing whether the account exists or its status. Do not create a valid session. Count incorrect passwords for active accounts according to the policy below. Apply additional rate limiting to prevent abuse.
+4. On authentication denial, respond with a generic 401 without exposing account status or issuing a cookie. Return 503 for operational failures. After confirmed issuance, attempt [targeted compensation](../../documents/003-session-delivery.md) if the result cannot be delivered. Count incorrect passwords for active accounts according to the policy below. Apply additional rate limiting to prevent abuse.
 
 ### Existing sessions and expiration
 
