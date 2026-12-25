@@ -1,7 +1,10 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { loadConfig, parseConfig } from "./runtime";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 test("normalizes an HTTPS origin and retains a non-default port", () => {
   expect(parseConfig({ apiBaseUrl: "https://API.example.com:443/" })).toEqual({
@@ -48,7 +51,7 @@ test("reads public JSON only from the Manager without credentials or redirects",
   const { signal } = new AbortController();
   await expect(loadConfig(signal)).resolves.toEqual(config);
   expect(fetch).toHaveBeenCalledWith("/config.json", {
-    signal,
+    signal: expect.any(AbortSignal),
     mode: "same-origin",
     credentials: "omit",
     cache: "no-store",
@@ -57,3 +60,27 @@ test("reads public JSON only from the Manager without credentials or redirects",
   await expect(loadConfig(signal)).rejects.toThrow();
   await expect(loadConfig(signal)).rejects.toThrow();
 });
+
+test.each(["timeout", "cancelled"] as const)(
+  "bounds configuration body reads on %s",
+  async (kind) => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const response = Response.json({});
+    const read = vi
+      .spyOn(response, "json")
+      .mockReturnValue(new Promise(() => {}));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(response);
+    vi.stubGlobal("fetch", fetch);
+    const check = expect(
+      loadConfig(controller.signal, 25),
+    ).rejects.toMatchObject({ kind });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(read).toHaveBeenCalledOnce();
+    if (kind === "cancelled") controller.abort();
+    else await vi.advanceTimersByTimeAsync(24);
+    await check;
+    expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);

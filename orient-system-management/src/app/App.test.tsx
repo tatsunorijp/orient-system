@@ -205,6 +205,14 @@ test.each([
 );
 
 test.each([
+  [
+    "native-shaped session denial",
+    () =>
+      Response.json(
+        { code: "SESSION_EXPIRED", message: "unexpected" },
+        { status: 401 },
+      ),
+  ],
   ["unknown denial", () => failure(401, "OTHER")],
   ["non-JSON denial", () => new Response("unexpected", { status: 401 })],
   ["inactive profile", () => success({ ...user, isActive: false })],
@@ -316,4 +324,78 @@ test("recovers from an unexpected render failure without exposing the exception"
   broken = false;
   fireEvent.click(screen.getByRole("button"));
   expect(screen.getByText("Recovered")).toBeVisible();
+});
+
+test("role changes cancel private work and evict data for the same user", async () => {
+  const { mount, client, fetch } = start();
+  fetch
+    .mockResolvedValueOnce(success({ ...user, role: "admin" }))
+    .mockResolvedValueOnce(success());
+  mount();
+  await screen.findByRole("heading", { name: copy.dashboard });
+  client.setQueryData(privateKey, "admin data");
+  const pending = deferredResponse();
+  const abort = vi.fn();
+  const work = client.prefetchQuery({
+    queryKey: privateKey,
+    queryFn: ({ signal }) => {
+      signal.addEventListener("abort", abort);
+      return pending.promise;
+    },
+  });
+  await act(async () => {
+    await client.refetchQueries(lookup);
+  });
+  expect(abort).toHaveBeenCalledOnce();
+  expect(client.getQueryState(privateKey)).toBeUndefined();
+  pending.resolve(success());
+  await work;
+  expect(client.getQueryState(privateKey)).toBeUndefined();
+  expect(client.getQueryData(sessionKey)).toMatchObject({
+    status: "verified",
+    session: { user },
+  });
+  expect(screen.getByRole("heading", { name: copy.dashboard })).toBeVisible();
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+test("profile edits with unchanged identity and role retain private data", async () => {
+  const { mount, client, fetch } = start();
+  fetch
+    .mockResolvedValueOnce(success())
+    .mockResolvedValueOnce(success({ ...user, name: "New name" }));
+  mount();
+  await screen.findByRole("heading", { name: copy.dashboard });
+  client.setQueryData(privateKey, "cached");
+  await act(async () => {
+    await client.refetchQueries(lookup);
+  });
+  expect(client.getQueryData(privateKey)).toBe("cached");
+  expect(client.getQueryData(sessionKey)).toMatchObject({
+    session: { user: { name: "New name" } },
+  });
+});
+
+test("session timeout withholds the shell and recovers with the same identity on manual retry", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const { mount, client, fetch } = start();
+  fetch
+    .mockResolvedValueOnce(success())
+    .mockReturnValueOnce(deferredResponse().promise)
+    .mockResolvedValueOnce(success());
+  mount();
+  await screen.findByRole("heading", { name: copy.dashboard });
+  client.setQueryData(privateKey, "cached");
+  await act(async () => {
+    const lookupWork = client.refetchQueries(lookup);
+    await vi.advanceTimersByTimeAsync(15001);
+    await lookupWork;
+  });
+  expect(await screen.findByRole("alert")).toHaveTextContent(copy.unavailable);
+  expect(screen.queryByRole("navigation")).toBeNull();
+  expect(client.getQueryData(privateKey)).toBe("cached");
+  expect(fetch).toHaveBeenCalledTimes(3);
+  fireEvent.click(screen.getByRole("button", { name: copy.retry }));
+  await screen.findByRole("heading", { name: copy.dashboard });
+  expect(fetch).toHaveBeenCalledTimes(4);
 });

@@ -1,3 +1,5 @@
+import { ApiError, withRequestTimeout } from "../api/transport";
+
 export interface RuntimeConfig {
   readonly apiBaseUrl: string;
 }
@@ -21,14 +23,30 @@ export function parseConfig(value: unknown): RuntimeConfig {
   return { apiBaseUrl: url.origin };
 }
 
-export async function loadConfig(signal: AbortSignal): Promise<RuntimeConfig> {
-  const response = await fetch("/config.json", {
-    signal,
-    mode: "same-origin",
-    credentials: "omit",
-    cache: "no-store",
-    redirect: "error",
-  });
-  if (!response.ok) throw new Error("Manager configuration unavailable.");
-  return parseConfig(await response.json());
+export async function loadConfig(
+  caller: AbortSignal,
+  timeoutMs?: number,
+): Promise<RuntimeConfig> {
+  const value: unknown = await withRequestTimeout(
+    caller,
+    async (signal) => {
+      const response = await fetch("/config.json", {
+        signal,
+        mode: "same-origin",
+        credentials: "omit",
+        cache: "no-store",
+        redirect: "error",
+      });
+      if (!response.ok) throw new ApiError("http", response.status);
+      try {
+        return await response.json();
+      } catch (error) {
+        if (error instanceof SyntaxError)
+          throw new ApiError("response", response.status);
+        throw error;
+      }
+    },
+    timeoutMs,
+  );
+  return parseConfig(value);
 }

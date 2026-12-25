@@ -98,8 +98,8 @@ export async function lookupSession(
     if (error instanceof ApiError) {
       if (error.status === 401) {
         if (
-          error.code === "UNAUTHENTICATED" ||
-          error.code === "SESSION_EXPIRED"
+          error.format === "application" &&
+          (error.code === "UNAUTHENTICATED" || error.code === "SESSION_EXPIRED")
         ) {
           return {
             status: "denied",

@@ -7,7 +7,10 @@ const path = "/api/v1/example";
 const decode = (data: unknown) =>
   isRecord(data) && typeof data.count === "number" ? data.count : undefined;
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 test("rejects destinations outside the API path before sending credentials", async () => {
   const fetch = vi.fn();
@@ -38,6 +41,7 @@ test("forwards the signal and includes cookies without a body or extra headers o
     new URL("https://api.example.com" + path),
     {
       ...get,
+      signal: expect.any(AbortSignal),
       body: undefined,
       headers: undefined,
       credentials: "include",
@@ -153,4 +157,110 @@ test("rejects obsolete results even when the transport ignores cancellation", as
     request(path, { ...get, signal: controller.signal }, decode),
   ).rejects.toMatchObject({ kind: "cancelled" });
   expect(fetch).toHaveBeenCalledOnce();
+});
+
+test("normalizes the native login denial without leaking response fields", async () => {
+  const body = {
+    code: "INVALID_EMAIL_OR_PASSWORD",
+    message: "Invalid email or password",
+  };
+  const fetch = vi.fn().mockResolvedValue(
+    Response.json(body, {
+      status: 401,
+      headers: { "X-Request-Id": "login-id" },
+    }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const pending = request(
+    "/api/auth/sign-in/email",
+    { ...get, method: "POST" },
+    decode,
+  );
+  await expect(pending).rejects.toMatchObject({
+    kind: "http",
+    status: 401,
+    code: body.code,
+    requestId: "login-id",
+    message: "API http failure",
+  });
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+test.each([
+  { code: "private message", message: "secret" },
+  { code: "UNKNOWN", message: { secret: true } },
+  { error: null, code: "SESSION_EXPIRED", message: "secret" },
+  { error: { code: 123, requestId: "private details", message: "secret" } },
+  null,
+])("discards malformed error fields in %j", async (body) => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(Response.json(body, { status: 400 })),
+  );
+  await expect(request(path, get, decode)).rejects.toMatchObject({
+    kind: "http",
+    status: 400,
+    code: undefined,
+    requestId: undefined,
+    message: "API http failure",
+  });
+});
+
+test("bounds a stalled POST without retrying or aborting the caller", async () => {
+  vi.useFakeTimers();
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockReturnValue(new Promise(() => {}));
+  vi.stubGlobal("fetch", fetch);
+  const pending = request(path, { ...get, method: "POST" }, decode);
+  const check = expect(pending).rejects.toMatchObject({ kind: "timeout" });
+  await vi.advanceTimersByTimeAsync(14_999);
+  const signal = fetch.mock.calls[0]?.[1]?.signal;
+  expect(signal?.aborted).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  await check;
+  expect(signal?.aborted).toBe(true);
+  expect(get.signal.aborted).toBe(false);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test.each(["timeout", "cancelled"] as const)(
+  "handles %s during a JSON read",
+  async (kind) => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const response = Response.json({ count: 1 });
+    const json = vi
+      .spyOn(response, "json")
+      .mockReturnValue(new Promise(() => {}));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(response);
+    vi.stubGlobal("fetch", fetch);
+    const pending = request(
+      path,
+      { ...get, signal: controller.signal, timeoutMs: 50 },
+      decode,
+    );
+    const check = expect(pending).rejects.toMatchObject({ kind });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(json).toHaveBeenCalledOnce();
+    if (kind === "cancelled") controller.abort(new Error("private details"));
+    else await vi.advanceTimersByTimeAsync(49);
+    await check;
+    expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
+
+test("detaches the caller and clears the deadline on completion", async () => {
+  vi.useFakeTimers();
+  const controller = new AbortController();
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValue(Response.json({ count: 1 }));
+  vi.stubGlobal("fetch", fetch);
+  await request(path, { ...get, signal: controller.signal }, decode);
+  controller.abort();
+  expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
+  expect(vi.getTimerCount()).toBe(0);
 });

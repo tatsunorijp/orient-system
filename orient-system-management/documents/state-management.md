@@ -28,14 +28,14 @@ Represent initial loading, background refreshing, empty success, error and mutat
 
 The [session query](../src/features/auth/hooks/useSession.ts) owns identity under `["auth", "session"]`. Each protected entry waits for a new lookup, even with a cached success. A verified session rechecks on focus and reconnect. It stays visible during a background check only while valid. The stale timer uses the server's fixed UTC deadline. At that deadline the guard hides the shell and checks again. GET never renews the seven-day session. There is no polling or automatic error retry.
 
-| Lookup result                              | Guard behavior                                                                                           |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| Pending or past the reported deadline      | Show status and withhold protected content.                                                              |
-| Valid active user and future expiry        | Render the protected layout.                                                                             |
-| 401 `UNAUTHENTICATED` or `SESSION_EXPIRED` | Replace identity with a denial and redirect to login. Only the second code shows the expiration message. |
-| Unknown 401 or invalid session document    | Discard identity and offer retry without inferring the cause.                                            |
-| 403, network failure or server error       | Hide the shell and offer manual retry. Preserve cached identity without treating it as proof of access.  |
+| Lookup result                                 | Guard behavior                                                                                           |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Pending or past the reported deadline         | Show status and withhold protected content.                                                              |
+| Valid active user and future expiry           | Render the protected layout.                                                                             |
+| 401 `UNAUTHENTICATED` or `SESSION_EXPIRED`    | Replace identity with a denial and redirect to login. Only the second code shows the expiration message. |
+| Unknown 401 or invalid session document       | Discard identity and offer retry without inferring the cause.                                            |
+| 403, timeout, network failure or server error | Hide the shell and offer manual retry. Preserve cached identity without treating it as proof of access.  |
 
-Prefix other private query keys with `["private"]`. When identity changes, is denied or cannot be decoded, the query removes these entries and cancels their in-flight work. It replaces its own result without removing the active session observer. Preserve cancellation signals so late responses cannot repopulate the cache.
+Prefix other private query keys with `["private"]`. When the user ID or role changes, access is denied by a session 401 or the session cannot be verified from its payload, the query removes these entries and cancels their in-flight work. The protected subtree remounts on ID or role changes to reset local state. Profile edits that preserve both keep the cache. It replaces its own result without removing the active session observer. Preserve cancellation signals so late responses cannot repopulate the cache.
 
 Sign-in and sign-out are pending. When implementing them, cancel outstanding session work, clear private data and sensitive drafts on confirmed loss or change of identity, and fetch the authoritative profile after sign-in. Never persist credentials, cookies or private query data in browser storage.

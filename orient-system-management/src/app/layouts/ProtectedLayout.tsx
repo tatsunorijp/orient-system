@@ -1,23 +1,49 @@
 import { useRef, useState } from "react";
 import { Outlet, useHref, useLinkClickHandler, useMatch } from "react-router";
-import { Icon, IconButton, SidebarItem } from "../../design-system";
+import {
+  Icon,
+  IconButton,
+  SidebarItem,
+  type IconName,
+} from "../../design-system";
 import { copy } from "../copy";
 import { dashboard } from "../router/paths";
 
-function DashboardLink({
-  collapsed,
-  onNavigate,
-}: {
+interface NavigationItem {
+  route: string;
+  label: string;
+  icon: IconName;
+}
+
+const navigation: readonly NavigationItem[] = [
+  { route: dashboard, label: copy.dashboard, icon: "LayoutGrid" },
+];
+
+interface NavigationOptions {
   collapsed?: boolean;
   onNavigate?: () => void;
-}) {
-  const handleClick = useLinkClickHandler(dashboard);
-  const href = useHref(dashboard);
-  const match = useMatch(dashboard);
+}
+
+function NavigationLinks(options: NavigationOptions) {
+  return navigation.map((item) => (
+    <NavigationLink key={item.route} {...item} {...options} />
+  ));
+}
+
+function NavigationLink({
+  route,
+  label,
+  icon,
+  collapsed,
+  onNavigate,
+}: NavigationItem & NavigationOptions) {
+  const handleClick = useLinkClickHandler(route);
+  const href = useHref(route);
+  const match = useMatch(route);
   return (
     <SidebarItem
-      label={copy.dashboard}
-      icon="LayoutGrid"
+      label={label}
+      icon={icon}
       href={href}
       current={!!match}
       collapsed={collapsed}
@@ -63,7 +89,7 @@ function MobileNavigation() {
         aria-label={copy.navigation}
         className="mt-3"
       >
-        <DashboardLink onNavigate={close} />
+        <NavigationLinks onNavigate={close} />
       </nav>
     </header>
   );
@@ -90,7 +116,7 @@ export function ProtectedLayout() {
           aria-label={copy.navigation}
           className={collapsed ? undefined : "w-[212px]"}
         >
-          <DashboardLink collapsed={collapsed} />
+          <NavigationLinks collapsed={collapsed} />
         </nav>
       </aside>
       <MobileNavigation />
