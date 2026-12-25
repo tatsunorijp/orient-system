@@ -29,7 +29,7 @@ const managerOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
   return cors({
     origin: MANAGER_ORIGIN,
     credentials: true,
-    allowMethods: ["GET", "POST", "PATCH"],
+    allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE"],
     allowHeaders: ["Content-Type"],
     exposeHeaders: ["X-Request-Id", "Retry-After"],
   })(c, next);

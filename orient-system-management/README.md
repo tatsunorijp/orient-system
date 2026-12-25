@@ -56,6 +56,8 @@ pnpm test:e2e
 - Run `pnpm storybook` for the local [component catalog](http://localhost:6006). Use its theme toolbar to switch between system, light and dark. Run `pnpm build:storybook` to refresh the isolated static catalog in `storybook-static/`.
 - `pnpm test:e2e` serves the two builds on loopback ports 4173 and 4174. Keep both ports free. Tests cover sign-in, protected routes, the read-only account, theme persistence, sign-out, responsive navigation and component behavior in Chromium. Also follow the [local HTTPS smoke test](documents/testing.md#local-https-smoke-test) for cookie delivery.
 
+The [staging runbook](../orient-system-be/documents/staging.md) covers the separate, sanitized staging build, both configuration templates and the offline dry run. The [future full-stack suite](../specifications/peding-automated-integration-tests.md) is separate from the current intercepted browser tests.
+
 ### Local troubleshooting
 
 If macOS blocks Chromium during Mach port registration, record the launch error and any temporary local flags separately from the CI result. Keep the committed Playwright defaults. If file watcher limits interrupt live reload, rebuild the static catalog before running browser tests.

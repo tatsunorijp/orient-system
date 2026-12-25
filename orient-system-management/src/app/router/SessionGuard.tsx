@@ -66,7 +66,11 @@ export function SessionGuard() {
       return (
         <Outlet
           context={session}
-          key={session.session.user.id + ":" + session.session.user.role}
+          key={[
+            session.session.user.id,
+            session.session.user.role,
+            session.session.expiresAt,
+          ].join(":")}
         />
       );
   }

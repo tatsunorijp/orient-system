@@ -45,7 +45,7 @@ test("reject invalid login payloads, untrusted origins, public signup and other 
   const preflight = await request(me, "OPTIONS");
   expect(preflight.status).toBe(204);
   expect(preflight.headers.get("access-control-allow-methods")).toBe(
-    "GET,POST,PATCH",
+    "GET,POST,PATCH,PUT,DELETE",
   );
   expect(preflight.headers.get("access-control-allow-headers")).toBe(
     "Content-Type",
@@ -194,6 +194,97 @@ test("an actor-dependent route fails closed if the session guard is missing", as
       error: { code: "UNAUTHENTICATED" },
     });
     expect(operation).not.toHaveBeenCalled();
+  } finally {
+    log.mockRestore();
+  }
+});
+
+test.each(["GET", "POST", "PATCH", "PUT", "DELETE"])(
+  "credentialed %s preflights stay inside the Manager origin",
+  async (method) => {
+    const preflight = (from: string) =>
+      server.getWorker().fetch(api + me + "?page=2", {
+        method: "OPTIONS",
+        headers: {
+          origin: from,
+          "Access-Control-Request-Method": method,
+          "Access-Control-Request-Headers": "content-type",
+        },
+      });
+    const allowed = await preflight(origin);
+    expect(allowed.status).toBe(204);
+    expect(await allowed.text()).toBe("");
+    expect(allowed.headers.get("access-control-allow-origin")).toBe(origin);
+    expect(allowed.headers.get("access-control-allow-credentials")).toBe(
+      "true",
+    );
+    expect(
+      allowed.headers.get("access-control-allow-methods")?.split(","),
+    ).toContain(method);
+    expect(allowed.headers.get("cache-control")).toBe("no-store");
+    expect(allowed.headers.get("content-security-policy")).toContain(
+      "frame-ancestors 'none'",
+    );
+    const denied = await preflight(origin + ".invalid");
+    expect(denied.headers.has("access-control-allow-origin")).toBe(false);
+    await error(denied, 403, "CSRF_INVALID");
+    await error(
+      await request(
+        me,
+        method,
+        undefined,
+        "",
+        undefined,
+        "https://other.example.com",
+      ),
+      403,
+      "CSRF_INVALID",
+    );
+    if (method === "PUT" || method === "DELETE") {
+      await error(
+        await request(me, method, undefined, "", undefined, ""),
+        403,
+        "CSRF_INVALID",
+      );
+      await error(
+        await request(me, method, "x".repeat(8193)),
+        413,
+        "FILE_TOO_LARGE",
+      );
+      await error(await request(me, method), 401, "UNAUTHENTICATED");
+    }
+  },
+);
+
+test("applies restrictive response headers to staging including errors without pinning local hosts", async () => {
+  const app = createApp();
+  const log = vi.spyOn(console, "info").mockImplementation(() => {});
+  try {
+    for (const environment of ["staging", "production", "local"]) {
+      const response = await app.request(
+        api + me,
+        { method: "OPTIONS", headers: { origin } },
+        { ...env, ENVIRONMENT: environment },
+      );
+      expect(response.status).toBe(204);
+      expect(response.headers.get("strict-transport-security")).toBe(
+        environment === "local" ? null : "max-age=86400",
+      );
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(response.headers.get("permissions-policy")).toContain("camera=()");
+      expect(response.headers.get("content-security-policy")).toContain(
+        "default-src 'none'",
+      );
+      const missing = await app.request(
+        api + "/missing",
+        {},
+        { ...env, ENVIRONMENT: environment },
+      );
+      expect(missing.headers.get("content-security-policy")).toContain(
+        "frame-ancestors 'none'",
+      );
+      expect(missing.headers.get("cache-control")).toBe("no-store");
+    }
   } finally {
     log.mockRestore();
   }

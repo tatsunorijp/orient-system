@@ -264,3 +264,109 @@ test("detaches the caller and clears the deadline on completion", async () => {
   expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
   expect(vi.getTimerCount()).toBe(0);
 });
+
+test.each(["GET", "POST", "PUT", "PATCH", "DELETE"] as const)(
+  "encodes listing parameters independently of the %s path",
+  async (method) => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(Response.json({ count: 5 }));
+    vi.stubGlobal("fetch", fetch);
+    const options =
+      method === "PUT" || method === "PATCH" || method === "POST"
+        ? { method, json: { count: 5 } }
+        : { method };
+    await expect(
+      request(
+        path,
+        {
+          ...get,
+          ...options,
+          query: {
+            page: 2,
+            search: "../ ?#&=+café",
+            active: false,
+            sort: ["name", "-id"],
+            unused: undefined,
+            "a&b": "",
+          },
+        },
+        decode,
+      ),
+    ).resolves.toBe(5);
+    expect(fetch).toHaveBeenCalledOnce();
+    const [url, init] = fetch.mock.calls[0] ?? [];
+    expect(String(url)).toBe(
+      "https://api.example.com/api/v1/example?page=2&search=..%2F+%3F%23%26%3D%2Bcaf%C3%A9&active=false&sort=name&sort=-id&a%26b=",
+    );
+    expect(init).toMatchObject({
+      method,
+      redirect: "error",
+      credentials: "include",
+      body: "json" in options ? '{"count":5}' : undefined,
+    });
+  },
+);
+
+test("only accepts an empty successful response when the operation declares it", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(new Response(""))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json(null))
+    .mockResolvedValueOnce(new Response(null, { status: 403 }));
+  vi.stubGlobal("fetch", fetch);
+  const options = { ...get, method: "DELETE" } as const;
+  await expect(request(path, options, "empty")).resolves.toBeUndefined();
+  await expect(request(path, options, "empty")).resolves.toBeUndefined();
+  await expect(request(path, options, decode)).rejects.toMatchObject({
+    kind: "response",
+  });
+  await expect(request(path, options, "empty")).rejects.toMatchObject({
+    kind: "response",
+  });
+  await expect(request(path, options, "empty")).rejects.toMatchObject({
+    kind: "http",
+    status: 403,
+  });
+});
+
+test("rejects invalid methods, bodies, non-finite values and raw query strings before fetch", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  for (const extra of [
+    { method: "TRACE" },
+    { json: {} },
+    { method: "DELETE", json: {} },
+    { method: "PATCH" },
+    { method: "PUT", json: null },
+    { method: "POST", json: [] },
+    { query: { page: NaN } },
+    { query: { key: {} } },
+  ]) {
+    await expect(
+      request(path, { ...get, ...(extra as object) }, decode),
+    ).rejects.toMatchObject({ kind: "request" });
+  }
+  for (const destination of [
+    path + "?search=x",
+    "/api//evil",
+    "/api/x\\..\\y",
+    "/api/./y",
+    "/api/%252e%252e/z",
+  ])
+    await expect(request(destination, get, decode)).rejects.toMatchObject({
+      kind: "request",
+    });
+  for (const apiBaseUrl of [
+    "http://example.com",
+    "https://name@example.com",
+    "https://example.com/api",
+    "invalid",
+  ])
+    await expect(
+      createApiClient({ apiBaseUrl })(path, get, decode),
+    ).rejects.toMatchObject({ kind: "request" });
+  expect(fetch).not.toHaveBeenCalled();
+});

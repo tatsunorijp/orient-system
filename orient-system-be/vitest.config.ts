@@ -9,6 +9,7 @@ export default defineConfig({
         "apps/api/src/**/*.ts",
         "packages/**/*.ts",
         "infrastructure/scripts/target.ts",
+        "infrastructure/scripts/staging-target.ts",
       ],
       exclude: ["apps/api/src/env.ts"],
       reporter: ["text", "html", "json-summary"],

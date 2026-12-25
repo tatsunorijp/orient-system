@@ -15,7 +15,15 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { createThemeController } from "../design-system";
-import { authCopy, roles, sessionKey } from "../features/auth";
+import type { ApiClient } from "../shared/api/client";
+import {
+  authCopy,
+  roles,
+  sessionKey,
+  privateQuery,
+  runPrivateMutation,
+  signIn,
+} from "../features/auth";
 import { App } from "./App";
 import { copy } from "./copy";
 import { ErrorBoundary } from "./providers/ErrorBoundary";
@@ -31,11 +39,15 @@ const user = {
   updatedAt: "2025-01-01T12:00:00Z",
 };
 
-function success(profile = user, lifetime = 3600000) {
+const deadline = new Date(Date.now() + 3600000).toISOString();
+function success(profile = user, lifetime?: number) {
   return Response.json({
     data: {
       user: profile,
-      expiresAt: new Date(Date.now() + lifetime).toISOString(),
+      expiresAt:
+        lifetime === undefined
+          ? deadline
+          : new Date(Date.now() + lifetime).toISOString(),
     },
   });
 }
@@ -766,4 +778,215 @@ test("losing the sign-in response and failing reconciliation never resends crede
     "GET",
     "GET",
   ]);
+});
+
+class TabChannel {
+  static connections: TabChannel[] = [];
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  postMessage = vi.fn();
+  close = vi.fn();
+  constructor() {
+    TabChannel.connections.push(this);
+  }
+  receive(data: unknown = "recheck") {
+    this.onmessage?.({ data });
+  }
+}
+function tabs() {
+  TabChannel.connections = [];
+  vi.stubGlobal("BroadcastChannel", TabChannel);
+  return () => {
+    const current = TabChannel.connections.at(-1);
+    if (!current) throw new Error("Expected a connected tab");
+    return current;
+  };
+}
+
+test.each(["SESSION_EXPIRED", "UNAUTHENTICATED"])(
+  "simultaneous private %s responses trigger one denial and keep the safe destination",
+  async (code) => {
+    const channel = tabs();
+    const { mount, client, fetch } = start("/account?token=private#part");
+    fetch.mockResolvedValueOnce(success());
+    mount();
+    await screen.findByText(user.email);
+    const request = client.getQueryData<ApiClient>(["config"]);
+    if (!request) throw new Error("Missing client");
+    const pending = deferredResponse();
+    fetch
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(failure(401, code))
+      .mockResolvedValueOnce(failure(401, code));
+    const obsolete = client.refetchQueries(lookup);
+    const commit = vi.fn();
+    await act(async () => {
+      await Promise.allSettled([
+        client.fetchQuery(
+          privateQuery(client, ["example"], (signal) =>
+            request(
+              "/api/v1/admin/example",
+              { method: "GET", signal },
+              () => true,
+            ),
+          ),
+        ),
+        runPrivateMutation(
+          client,
+          (signal) =>
+            request(
+              "/api/v1/admin/example",
+              { method: "DELETE", signal },
+              "empty",
+            ),
+          commit,
+        ),
+      ]);
+    });
+    await screen.findByLabelText(authCopy.email);
+    expect(location.pathname).toBe("/login");
+    expect(history.state.usr).toEqual({
+      returnTo: "/account",
+      expired: code === "SESSION_EXPIRED",
+    });
+    expect(screen.queryByText(user.email)).toBeNull();
+    expect(Boolean(screen.queryByText(copy.expired))).toBe(
+      code === "SESSION_EXPIRED",
+    );
+    expect(channel().postMessage).toHaveBeenCalledExactlyOnceWith("recheck");
+    expect(commit).not.toHaveBeenCalled();
+    expect(fetch.mock.calls[2]?.[1]?.signal?.aborted).toBe(true);
+    pending.resolve(success());
+    await obsolete;
+    expect(client.getQueryData(sessionKey)).toEqual({
+      status: "denied",
+      expired: code === "SESSION_EXPIRED",
+    });
+    expect(fetch).toHaveBeenCalledTimes(5);
+  },
+);
+
+test("batches tab notices, hides private data, ignores a stale lookup and cleans up under Strict Mode", async () => {
+  const channel = tabs();
+  const { client, fetch } = start("/account");
+  fetch.mockImplementation(async (input) =>
+    String(input) === "/config.json"
+      ? Response.json({ apiBaseUrl: "https://api.example.com" })
+      : success(),
+  );
+  const view = render(
+    <StrictMode>
+      <App client={client} theme={createThemeController()} />
+    </StrictMode>,
+  );
+  await screen.findByText(user.email);
+  expect(TabChannel.connections[0]?.close).toHaveBeenCalledOnce();
+  const stale = deferredResponse();
+  const check = deferredResponse();
+  fetch
+    .mockClear()
+    .mockReturnValueOnce(stale.promise)
+    .mockReturnValueOnce(check.promise);
+  client.setQueryData(privateKey, "sensitive");
+  channel().receive({ authenticated: true });
+  expect(client.getQueryData(privateKey)).toBe("sensitive");
+  act(() => {
+    channel().receive();
+    channel().receive();
+    channel().receive();
+  });
+  await screen.findByText(copy.checking);
+  expect(screen.queryByText(user.email)).toBeNull();
+  expect(client.getQueryData(privateKey)).toBeUndefined();
+  await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+  act(() => channel().receive());
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  check.resolve(
+    success({
+      ...user,
+      id: "9344189d-0a43-4b5b-bc16-6b9d871771a5",
+      email: "other@example.com",
+    }),
+  );
+  await screen.findByText("other@example.com");
+  await act(async () => stale.resolve(signedOut()));
+  expect(screen.getByText("other@example.com")).toBeVisible();
+  expect(channel().postMessage).not.toHaveBeenCalled();
+  view.unmount();
+  expect(channel().onmessage).toBeNull();
+  expect(channel().close).toHaveBeenCalledOnce();
+});
+
+test("a remote change during local login waits for the writer and verifies the winning cookie once", async () => {
+  const channel = tabs();
+  const { mount, client, fetch } = start("/login");
+  const post = deferredResponse();
+  fetch
+    .mockResolvedValueOnce(signedOut())
+    .mockReturnValueOnce(post.promise)
+    .mockResolvedValueOnce(success({ ...user, email: "winner@example.com" }));
+  mount();
+  await screen.findByLabelText(authCopy.email);
+  const request = client.getQueryData<ApiClient>(["config"]);
+  if (!request) throw new Error("Missing client");
+  const login = signIn(
+    client,
+    request,
+    { email: user.email, password: "fictional" },
+    new AbortController().signal,
+  );
+  act(() => {
+    channel().receive();
+    channel().receive();
+  });
+  await screen.findByText(copy.checking);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  await act(async () => {
+    post.resolve(signedIn());
+    await login;
+  });
+  await screen.findByRole("heading", { name: copy.dashboard });
+  expect(client.getQueryData(sessionKey)).toMatchObject({
+    session: { user: { email: "winner@example.com" } },
+  });
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(channel().postMessage).toHaveBeenCalledExactlyOnceWith("recheck");
+});
+
+test("broadcasts only possible cookie changes, never credentials or a rejected login", async () => {
+  const channel = tabs();
+  const { mount, fetch } = start("/login");
+  fetch
+    .mockResolvedValueOnce(signedOut())
+    .mockResolvedValueOnce(
+      Response.json(
+        { code: "INVALID_EMAIL_OR_PASSWORD", message: "Denied" },
+        { status: 401 },
+      ),
+    )
+    .mockRejectedValueOnce(new TypeError());
+  mount();
+  await fillLogin();
+  fireEvent.click(screen.getByRole("button", { name: authCopy.login }));
+  await screen.findByText(authCopy.credentials);
+  expect(channel().postMessage).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: authCopy.login }));
+  await screen.findByText(authCopy.verify);
+  expect(channel().postMessage).toHaveBeenCalledExactlyOnceWith("recheck");
+});
+
+test("without BroadcastChannel a visible login tab checks again and detaches on unmount", async () => {
+  vi.stubGlobal("BroadcastChannel", undefined);
+  const { mount, fetch } = start("/login");
+  fetch.mockResolvedValueOnce(signedOut()).mockResolvedValueOnce(success());
+  const view = mount();
+  await screen.findByLabelText(authCopy.email);
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await screen.findByRole("heading", { name: copy.dashboard });
+  expect(fetch).toHaveBeenCalledTimes(3);
+  view.unmount();
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(fetch).toHaveBeenCalledTimes(3);
 });

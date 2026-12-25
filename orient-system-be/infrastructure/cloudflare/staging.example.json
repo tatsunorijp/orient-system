@@ -1,0 +1,31 @@
+{
+  "name": "orient-<instance>-staging-api",
+  "account_id": "<account-id>",
+  "main": "../../apps/api/src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "api-staging.<zone>", "custom_domain": true }],
+  "triggers": { "crons": ["17 * * * *"] },
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false }
+  },
+  "secrets": { "required": ["BETTER_AUTH_SECRET"] },
+  "vars": {
+    "INSTANCE": "<instance>",
+    "ENVIRONMENT": "staging",
+    "API_ORIGIN": "https://api-staging.<zone>",
+    "MANAGER_ORIGIN": "https://manager-staging.<zone>"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "orient-<instance>-staging-db",
+      "database_id": "<database-id>",
+      "remote": true,
+      "migrations_dir": "../../packages/database/migrations"
+    }
+  ]
+}

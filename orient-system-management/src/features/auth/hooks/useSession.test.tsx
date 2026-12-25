@@ -2,8 +2,9 @@ import { StrictMode, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { createApiClient } from "../../../shared/api/client";
+import { ApiError, createApiClient } from "../../../shared/api/client";
 import { ApiClientContext } from "../../../shared/api/context";
+import { privateQuery, runPrivateMutation } from "../privateOperations";
 import {
   AuthBusyError,
   sessionKey,
@@ -307,3 +308,142 @@ test("blocks reads during sign-out and cancels obsolete reconciliation before a 
   );
   expect(fetch).toHaveBeenCalledTimes(3);
 });
+
+test("same-user logout and login isolate late reads, mutation commits and denials even with identical deadlines", async () => {
+  const { client, fetch, login } = setup();
+  fetch.mockResolvedValueOnce(success());
+  await login();
+  const old = holdResponse();
+  const commit = vi.fn();
+  const read = privateQuery(
+    client,
+    ["example", { page: 1 }],
+    async () => (await old.promise).status,
+  );
+  const pending = client.prefetchQuery(read);
+  const signals: AbortSignal[] = [];
+  const write = runPrivateMutation(
+    client,
+    (signal) => {
+      signals.push(signal);
+      return old.promise;
+    },
+    commit,
+  );
+  const late = runPrivateMutation(
+    client,
+    async () => {
+      await old.promise;
+      throw new ApiError(
+        "http",
+        401,
+        "SESSION_EXPIRED",
+        undefined,
+        undefined,
+        "application",
+      );
+    },
+    commit,
+  );
+  const out = holdResponse();
+  fetch.mockReturnValueOnce(out.promise);
+  const logout = signOut(client, request, new AbortController().signal);
+  expect(signals[0]?.aborted).toBe(true);
+  expect(client.getQueryState(read.queryKey)).toBeUndefined();
+  const send = vi.fn();
+  await expect(runPrivateMutation(client, send, commit)).rejects.toMatchObject({
+    kind: "cancelled",
+  });
+  expect(send).not.toHaveBeenCalled();
+  out.resolve(Response.json({ success: true }));
+  await logout;
+  fetch.mockResolvedValueOnce(success());
+  await login();
+  const current = privateQuery(client, ["example", { page: 1 }], async () => 2);
+  expect(current.queryKey).not.toEqual(read.queryKey);
+  await client.fetchQuery(current);
+  old.resolve(success());
+  await pending;
+  await expect(write).rejects.toMatchObject({ kind: "cancelled" });
+  await expect(late).rejects.toMatchObject({ status: 401 });
+  expect(commit).not.toHaveBeenCalled();
+  expect(client.getQueryData(sessionKey)).toMatchObject({
+    status: "verified",
+    session,
+  });
+  expect(client.getQueryData(current.queryKey)).toBe(2);
+  expect(client.getQueryState(read.queryKey)).toBeUndefined();
+  expect(client.getMutationCache().getAll()).toHaveLength(0);
+});
+
+test("only commits a private write while the role and session are current", async () => {
+  const { client, fetch, login, mount } = setup();
+  fetch.mockResolvedValueOnce(success());
+  await login();
+  const observer = mount();
+  await waitFor(() => expect(observer.result.current.status).toBe("verified"));
+  const commit = vi.fn();
+  await runPrivateMutation(client, async () => "current", commit);
+  expect(commit).toHaveBeenCalledExactlyOnceWith("current");
+  const pending = holdResponse();
+  const operation = runPrivateMutation(client, () => pending.promise, commit);
+  fetch.mockResolvedValueOnce(
+    Response.json({
+      data: { ...session, user: { ...session.user, role: "admin" } },
+    }),
+  );
+  await act(async () => {
+    await client.refetchQueries({ queryKey: sessionKey });
+  });
+  pending.resolve(success());
+  await expect(operation).rejects.toMatchObject({ kind: "cancelled" });
+  expect(commit).toHaveBeenCalledOnce();
+});
+
+test.each([
+  [403, { error: { code: "FORBIDDEN", message: "Denied" } }],
+  [401, { code: "INVALID_EMAIL_OR_PASSWORD", message: "Denied" }],
+  [401, { error: { code: "SESSION_EXPIRED", message: "Denied" } }],
+  [
+    401,
+    { error: { code: "UNAUTHENTICATED", message: "Denied", requestId: "bad" } },
+  ],
+  [
+    401,
+    { error: { code: "OTHER", message: "Denied", requestId: session.user.id } },
+  ],
+  [
+    401,
+    {
+      error: {
+        code: "SESSION_EXPIRED",
+        message: "Denied",
+        requestId: session.user.id,
+        extra: true,
+      },
+    },
+  ],
+  [401, { code: "UNAUTHENTICATED", message: "Denied" }],
+] as const)(
+  "preserves identity and private data on unconfirmed %s %j",
+  async (status, body) => {
+    const { client, fetch, login } = setup();
+    fetch
+      .mockResolvedValueOnce(success())
+      .mockResolvedValueOnce(Response.json(body, { status }));
+    await login();
+    client.setQueryData(privateKey, "current");
+    await expect(
+      client.fetchQuery(
+        privateQuery(client, ["test"], (signal) =>
+          request("/api/v1/admin/test", { method: "GET", signal }, () => true),
+        ),
+      ),
+    ).rejects.toMatchObject({ status });
+    expect(client.getQueryData(privateKey)).toBe("current");
+    expect(client.getQueryData(sessionKey)).toMatchObject({
+      status: "verified",
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  },
+);

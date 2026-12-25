@@ -11,6 +11,11 @@ import {
   createAccount,
   resetPassword,
 } from "../../apps/api/src/modules/access/operator.ts";
+import {
+  stagingInventory,
+  stagingTarget,
+  requireRemoteStaging,
+} from "./staging-target.ts";
 import { checkTarget, checkRemote, selection } from "./target.ts";
 
 export async function run(action: "create" | "reset") {
@@ -18,13 +23,22 @@ export async function run(action: "create" | "reset") {
     const target = selection(process.argv.slice(2));
     if (!process.stdin.isTTY || !process.stdout.isTTY)
       throw new Error("Interactive terminal required");
-    const { CLOUDFLARE_ACCOUNT_ID: accountId, CLOUDFLARE_API_TOKEN: token } =
-      process.env;
-    const binding = checkTarget(
-      target,
-      JSON.parse(await readFile(target.configPath, "utf8")),
-      accountId,
-    );
+    const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+    const token =
+      target.env === "staging"
+        ? process.env.ORIENT_STAGING_API_TOKEN
+        : process.env.CLOUDFLARE_API_TOKEN;
+    const raw: unknown = JSON.parse(await readFile(target.configPath, "utf8"));
+    const binding = checkTarget(target, raw, accountId);
+    if (target.env === "staging") {
+      const staging = stagingTarget(target, stagingInventory(process.env), raw);
+      process.env.CLOUDFLARE_API_TOKEN = requireRemoteStaging(
+        staging.preview,
+        Boolean(process.env.CI),
+        true,
+        token,
+      );
+    }
     if (binding.remote) {
       if (!accountId || !token)
         throw new Error("Cloudflare credentials required");

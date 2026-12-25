@@ -43,7 +43,7 @@ The website consumes only documented public endpoints, using an API base URL con
 
 ### 3.2. Common repository — Orient System
 
-- `orient-system-management/` contains the [Manager SPA](../../orient-system-management/README.md) and its own package manifest and lockfile. Login integration is deferred to a later phase.
+- `orient-system-management/` contains the [Manager SPA](../../orient-system-management/README.md) and its own package manifest and lockfile. It uses the Backend sign-in response and session verification API.
 - `orient-system-be/` is one pnpm workspace with a single package manifest and lockfile. `apps/api/src/index.ts` exposes fetch and scheduled cleanup. `app.ts` composes Hono and the access router. `shared/` contains HTTP helpers and Manager policies.
 - Backend `packages/access/` owns framework-independent role values, `packages/contracts/` holds Zod and OpenAPI, and `packages/database/` holds the Drizzle schema and migrations. Both are source directories. `infrastructure/scripts/` contains operator entry points. `tests/` exercises the Worker and isolated D1 databases.
 - [Manager documents](../../orient-system-management/documents/README.md) and [backend decisions](../../orient-system-be/documents/README.md) hold lasting guidance. Each package keeps feature specifications in its own `specifications/` directory. See the [backend login specification](../../orient-system-be/specifications/login/README.md) for an example. The repository's `specifications/all/` directory contains shared product and technical context.
@@ -129,23 +129,13 @@ Keep installation manifests private and outside this public repository. The foll
 
 Automation generates and validates actual resource identifiers. Protect the mapping. Keep `instanceId` operational and out of business tables. The management repository coordinates provisioning and triggers the website pipeline with a minimal manifest or artifact using narrowly scoped authorization. Avoid broad cross-repository credentials. Keep tokens out of manifests and generated files. Restaurant settings and future flags reside in D1. Deployments preserve them. Store per-instance secrets in Cloudflare and CI secret stores as appropriate.
 
-The following custom scripts are planned and have yet to be implemented.
-
-```bash
-pnpm instance:create --client orient-food --env staging
-pnpm instance:migrate --client orient-food --env staging
-pnpm instance:deploy --client orient-food --env staging
-pnpm instance:status --client orient-food --env staging
-pnpm instance:backup --client orient-food --env staging
-```
-
-Validate the manifest and domain, create or reuse resources idempotently, register bindings, apply migrations, seed missing defaults only, and configure secrets and the private perimeter. Provision the Owner once the access phase ships. Deploy the API, Manager, and website, run smoke tests, and record the version and state. Domains and credentials may require human intervention. Reuse existing resources. Support dry runs and production approval. Start with Wrangler, TypeScript scripts, and the Cloudflare API. Evaluate Terraform or other declarative infrastructure tools later.
+The [staging runbook](../../orient-system-be/documents/staging.md) defines the current private Wrangler manifest, independently pinned resource identifiers and explicit commands. Provisioning and approvals remain manual. From the Backend directory, `pnpm staging dry-run --instance example --env staging` checks both packages without remote changes. The staging wrapper cannot target local or production environments.
 
 ## 7. CI/CD, versions, and recovery
 
 ![Release workflow](assets/releases.svg)
 
-The backend workflow runs frozen installation, linting, formatting, type checks, unit, integration and contract tests with [coverage](../../orient-system-be/documents/testing.md), OpenAPI generation and a Worker bundle dry run on relevant pull requests and main pushes. It has read-only repository access and no deployment step. The remaining release process is planned. Protect the branch and produce immutable release artifacts. Deploy to staging, run smoke and E2E tests, pilot at Orient Food, then roll out gradually per instance. Version repositories independently and record a compatible pair in the manifest. Use additive changes and expand/contract migrations. Apply migrations per database with version tracking, never during requests. Check capacity and cost before rollout. Isolate customer failures to avoid unintended disruption to others. Pause rollout on failures.
+The backend workflow runs frozen installation, linting, formatting, type checks, unit, integration and contract tests with [coverage](../../orient-system-be/documents/testing.md), OpenAPI generation and a Worker bundle dry run on relevant pull requests and main pushes. It has read-only repository access and no deployment step. A separate read-only workflow validates staging templates, SPA delivery and both bundles. Production release automation remains planned. Protect the branch and produce immutable release artifacts. Deploy to staging, run smoke and E2E tests, pilot at Orient Food, then roll out gradually per instance. Version repositories independently and record a compatible pair in the manifest. Use additive changes and expand/contract migrations. Apply migrations per database with version tracking, never during requests. Check capacity and cost before rollout. Isolate customer failures to avoid unintended disruption to others. Pause rollout on failures.
 
 Rolling back a Worker leaves schemas and data unchanged. Prefer forward fixes for destructive migrations, back up before critical changes, and test restoration. Use D1 Time Travel within plan limits, periodic exports to segregated backup storage, R2 and manifest backups, encryption, and access controls. Agree on RPO, RTO, and retention with each customer. Avoid availability or retention promises without a contract. Test restores in isolation. During offboarding, export data and files under the contract, transfer the domain, and revoke credentials. Confirm deletion and apply retention requirements.
 

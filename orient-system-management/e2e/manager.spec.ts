@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page, type Route } from "@playwright/test";
 
-const apiBaseUrl = "https://api.example.test";
+const apiBaseUrl = "https://api-staging.example.test";
+const policy = readFileSync("infrastructure/cloudflare/_headers", "utf8")
+  .match(/Content-Security-Policy: (.+)/)?.[1]
+  ?.replace("<zone>", "example.test");
 const sessionUrl = apiBaseUrl + "/api/v1/admin/session";
 
 async function mockSession(
@@ -276,6 +280,19 @@ for (const theme of ["light", "dark"] as const) {
     async ({ page }) => {
       await page.emulateMedia({ colorScheme: theme });
       await page.setViewportSize({ width: 1440, height: 900 });
+      if (!policy) throw new Error("Missing Manager CSP");
+      const violations: string[] = [];
+      page.on("console", (message) => {
+        if (/content security policy/i.test(message.text()))
+          violations.push(message.text());
+      });
+      await page.route(/\/(dashboard|account)$/, async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({
+          response,
+          headers: { ...response.headers(), "Content-Security-Policy": policy },
+        });
+      });
       let authenticated = false;
       let lookups = 0;
       let submissions = 0;
@@ -285,7 +302,11 @@ for (const theme of ["light", "dark"] as const) {
         return authenticated
           ? verified(route)
           : reply(route, 401, {
-              error: { code: "UNAUTHENTICATED", message: "Missing session" },
+              error: {
+                code: "UNAUTHENTICATED",
+                requestId: "33af96ee-49b1-42d4-88d7-f07e5e42465c",
+                message: "Missing session",
+              },
             });
       });
       await page.route(apiBaseUrl + "/api/auth/sign-in/email", (route) => {
@@ -386,6 +407,7 @@ for (const theme of ["light", "dark"] as const) {
       await expect(page.getByRole("navigation")).toHaveCount(0);
       await expect(page.getByText("user@example.com")).toHaveCount(0);
       expect(lookups).toBe(3);
+      expect(violations).toEqual([]);
     },
   );
 
@@ -402,7 +424,11 @@ for (const theme of ["light", "dark"] as const) {
         authorized
           ? reply(route, 200, doc)
           : reply(route, 401, {
-              error: { code: "UNAUTHENTICATED", message: "Denied" },
+              error: {
+                code: "UNAUTHENTICATED",
+                requestId: "33af96ee-49b1-42d4-88d7-f07e5e42465c",
+                message: "Denied",
+              },
             }),
       );
       for (const width of [320, 720, 768, 1024]) {
@@ -446,7 +472,11 @@ test.describe("200% desktop zoom equivalent", () => {
       authenticated
         ? verified(route)
         : reply(route, 401, {
-            error: { code: "UNAUTHENTICATED", message: "Denied" },
+            error: {
+              code: "UNAUTHENTICATED",
+              requestId: "33af96ee-49b1-42d4-88d7-f07e5e42465c",
+              message: "Denied",
+            },
           }),
     );
     await page.route(apiBaseUrl + "/api/auth/sign-in/email", (route) => {
@@ -471,4 +501,56 @@ test.describe("200% desktop zoom equivalent", () => {
     ).toBe(720);
     expect(posts).toBe(1);
   });
+});
+
+test("two Manager pages reconcile login and logout through the shared browser channel", async ({
+  context,
+  page,
+}) => {
+  const other = await context.newPage();
+  let authenticated = false;
+  const lookups = new Map<Page, number>();
+  for (const tab of [page, other]) {
+    await mockSession(tab, (route) => {
+      lookups.set(tab, (lookups.get(tab) ?? 0) + 1);
+      return authenticated
+        ? verified(route)
+        : reply(route, 401, {
+            error: {
+              code: "UNAUTHENTICATED",
+              requestId: "33af96ee-49b1-42d4-88d7-f07e5e42465c",
+              message: "Denied",
+            },
+          });
+    });
+    await tab.goto("/account");
+    await expect(tab.getByLabel("Correo electrónico")).toBeVisible();
+  }
+  await page.route(apiBaseUrl + "/api/auth/sign-in/email", (route) => {
+    authenticated = true;
+    return reply(route, 200, { redirect: false, ...sessionDocument() });
+  });
+  await other.route(apiBaseUrl + "/api/auth/sign-out", (route) => {
+    authenticated = false;
+    return reply(route, 200, { success: true });
+  });
+  await page.getByLabel("Correo electrónico").fill("user@example.com");
+  await page.getByLabel("Contraseña", { exact: true }).fill("fictional");
+  await page.getByRole("button", { name: "Iniciar sesión" }).click();
+  for (const tab of [page, other]) {
+    await expect(tab).toHaveURL("/account");
+    await expect(
+      tab.getByText("user@example.com", { exact: true }),
+    ).toBeVisible();
+  }
+  expect(lookups.get(page)).toBe(1);
+  expect(lookups.get(other)).toBe(2);
+  await other.getByRole("button", { name: "Cerrar sesión" }).click();
+  for (const tab of [page, other]) {
+    await expect(tab).toHaveURL("/login");
+    await expect(tab.getByRole("navigation")).toHaveCount(0);
+    await expect(tab.getByLabel("Correo electrónico")).toBeVisible();
+  }
+  expect(lookups.get(page)).toBe(2);
+  expect(lookups.get(other)).toBe(2);
 });

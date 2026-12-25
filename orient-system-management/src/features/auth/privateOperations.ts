@@ -1,0 +1,80 @@
+import {
+  queryOptions,
+  type QueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
+import { ApiError } from "../../shared/api/client";
+import { sessionDenial, type Lookup } from "./api/session";
+import { lifecycle, replaceSession, sessionKey } from "./sessionLifecycle";
+
+function requireCurrent(client: QueryClient, generation: number) {
+  const state = lifecycle(client);
+  const query = client.getQueryState<Lookup>(sessionKey);
+  if (
+    generation !== state.generation ||
+    state.writer ||
+    query?.status !== "success" ||
+    query.data?.status !== "verified" ||
+    Date.parse(query.data.session.expiresAt) <= Date.now()
+  )
+    throw new ApiError("cancelled");
+}
+
+async function protectedOperation<T>(
+  client: QueryClient,
+  generation: number,
+  signal: AbortSignal,
+  send: (signal: AbortSignal) => Promise<T>,
+) {
+  requireCurrent(client, generation);
+  try {
+    const result = await send(signal);
+    requireCurrent(client, generation);
+    return result;
+  } catch (error) {
+    const denial = sessionDenial(error);
+    const state = lifecycle(client);
+    if (
+      denial &&
+      !signal.aborted &&
+      state.generation === generation &&
+      !state.writer
+    ) {
+      replaceSession(client, denial);
+      state.notify?.();
+    }
+    throw error;
+  }
+}
+
+export function privateQuery<T>(
+  client: QueryClient,
+  key: QueryKey,
+  load: (signal: AbortSignal) => Promise<T>,
+) {
+  const { generation } = lifecycle(client);
+  return queryOptions({
+    queryKey: ["private", generation, ...key] as const,
+    queryFn: ({ signal }) =>
+      protectedOperation(client, generation, signal, load),
+    retry: false,
+  });
+}
+
+// Keep variables in the caller's closure and out of a retained mutation cache.
+// Any asynchronous preparation belongs in send. Commit is synchronous.
+export async function runPrivateMutation<T>(
+  client: QueryClient,
+  send: (signal: AbortSignal) => Promise<T>,
+  commit: (result: T) => undefined,
+) {
+  const { generation, work } = lifecycle(client);
+  const result = await protectedOperation(
+    client,
+    generation,
+    work.signal,
+    send,
+  );
+  requireCurrent(client, generation);
+  commit(result);
+}

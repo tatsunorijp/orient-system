@@ -17,7 +17,7 @@ Follow the general [API.md](../../../specifications/all/API.md) v0.4 conventions
 | API-05 | PATCH `/api/v1/admin/users/me`   | Valid session, all roles                      | `{name}` returns `200` with the updated UserDTO                                              |
 | API-06 | PATCH `/api/v1/admin/users/{id}` | `owner` or `admin` with identical permissions | `{name?,role?,isActive?}` returns `200` with the updated UserDTO                             |
 
-Use `credentials: "include"`. Send the exact configured Manager Origin on POST, PATCH and OPTIONS. GET accepts an absent Origin and rejects other origins. Credentialed preflight permits GET, POST, PATCH and Content-Type. Send application/json for sign-in and edits. Logout ignores the body. The limit is 8192 bytes. Responses include X-Request-Id, Cache-Control: no-store and X-Content-Type-Options: nosniff. Credentialed CORS exposes `X-Request-Id` and, when present, `Retry-After` to the Manager.
+Use `credentials: "include"`. Send the exact configured Manager Origin on POST, PATCH, PUT, DELETE and OPTIONS. GET accepts an absent Origin and rejects other origins. Credentialed preflight permits GET, POST, PATCH, PUT, DELETE and Content-Type. No new login endpoints are implied. Send application/json for sign-in and edits. Logout ignores the body. The limit is 8192 bytes. Responses include X-Request-Id, Cache-Control: no-store and X-Content-Type-Options: nosniff. Credentialed CORS exposes `X-Request-Id` and, when present, `Retry-After` to the Manager.
 
 The host-only `__Secure-better-auth.session_token` cookie uses Secure, HttpOnly, SameSite=Lax and Path=/. Login sets Max-Age=604800 and logout sets Max-Age=0. No token or technical identity is returned in JSON.
 

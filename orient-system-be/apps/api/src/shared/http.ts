@@ -39,6 +39,14 @@ export const observeRequest: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.set("requestId", requestId);
   c.header("X-Request-Id", requestId);
   c.header("X-Content-Type-Options", "nosniff");
+  c.header(
+    "Content-Security-Policy",
+    "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  );
+  c.header("Referrer-Policy", "no-referrer");
+  c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  if (c.env.ENVIRONMENT !== "local" && c.req.url.startsWith("https://"))
+    c.header("Strict-Transport-Security", "max-age=86400");
   // Downstream errors, including rejected configuration, reach onError before next resolves.
   await next();
   const entry = {

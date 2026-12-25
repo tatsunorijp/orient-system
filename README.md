@@ -71,3 +71,9 @@ Visit [the Manager](https://localhost:5173). A session opened in the launcher's 
 - **Chromium fails to launch.** Run `./dev --check` to test the services independently. On Linux, install missing browser libraries with `pnpm --dir orient-system-management exec playwright install-deps chromium`. For a restricted desktop, use a regular terminal or the two-terminal instructions above.
 - **Forgotten password or locked account.** Follow the [local recovery instructions](orient-system-be/README.md#local-setup). Ten consecutive incorrect passwords lock the account. Running setup again preserves that lock.
 - **More commands.** Run `./dev --help`. For package checks, see [backend verification](orient-system-be/README.md#verification) and [Manager verification](orient-system-management/README.md#verification).
+
+## Verification and staging
+
+Run the [Backend checks](orient-system-be/README.md#verification) and [Manager checks](orient-system-management/README.md#verification) independently. The real API smoke check is `./dev --check`. The [full-stack browser suite](specifications/peding-automated-integration-tests.md) is deferred. Current Playwright scenarios use intercepted responses, including the two-tab test.
+
+After installing both packages, run `pnpm --dir orient-system-be staging dry-run --instance example --env staging` to verify the fictional staging bundles and local Static Assets responses. Follow the [staging runbook](orient-system-be/documents/staging.md) for private inventory, Access, migration, secret, deployment, smoke check and recovery procedures. CI has no deployment credentials.

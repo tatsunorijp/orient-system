@@ -1,6 +1,7 @@
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router";
 import { ThemeProvider, type createThemeController } from "../design-system";
+import { useSessionSync } from "../features/auth";
 import { copy } from "./copy";
 import { ProtectedLayout } from "./layouts/ProtectedLayout";
 import { PublicLayout } from "./layouts/PublicLayout";
@@ -30,6 +31,7 @@ export function App({
   client: QueryClient;
   theme: ReturnType<typeof createThemeController>;
 }) {
+  useSessionSync(client);
   return (
     <ErrorBoundary>
       <ThemeProvider controller={theme}>

@@ -66,20 +66,9 @@ Run `pnpm --silent openapi` to emit OpenAPI 3.1 JSON for all five routes, includ
 
 ## Installation and remote operations
 
-Keep one Worker, database, domain pair and secret per installation and environment. Keep the Manager and API behind a private perimeter until the target environment passes smoke tests. Do not deploy the demo config.
+Use the [staging runbook](documents/staging.md) for the private template, Access, D1, permissions, checkpoints, secrets, smoke tests and recovery. Run `pnpm staging dry-run --instance example --env staging` to verify both bundles locally after installing both packages. Keep a separate Worker pair, dedicated database, domain pair and signing secret per installation and environment. Use the checked-in demo only for local emulation.
 
-1. Create `infrastructure/cloudflare/` if needed. Copy [wrangler.json](wrangler.json) to the ignored path `infrastructure/cloudflare/<instance>.<env>.private.json`. Use `local`, `staging` or `production`. Change the Worker name, `vars.INSTANCE`, `vars.ENVIRONMENT`, both exact HTTPS origins, and the dedicated database name and UUID. Use same-site domains for the Manager and API. Set `main` to `../../apps/api/src/index.ts` and `migrations_dir` to `../../packages/database/migrations`. Adjust or omit the relative JSON schema path.
-2. For remote operation, set the Cloudflare `account_id` and set `remote: true` on the sole D1 binding named `DB`. Omit preview database overrides. Supply scoped `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in the operator's secure environment. The scripts verify the remote name and UUID using Cloudflare's API, then use [Wrangler's binding proxy](https://developers.cloudflare.com/workers/wrangler/api/#getplatformproxy). Production requires typing `PRODUCTION` separately. Keep infrastructure credentials out of Worker bindings.
-3. Confirm the account, database, domains and backup before applying migrations. Set a unique `BETTER_AUTH_SECRET` using Wrangler secrets. Use the commands below with the intended private config. For the first real Owner, enter the installation-specific details from the private provisioning instructions interactively. Never commit a personal seed.
-4. Validate staging with fictional data before production. Verify cookie delivery over the actual domains, CPU budget for password hashing, the scheduled cleanup, remote reset and audit rollback. The local suite runs on workerd with emulated D1. It does not access live Cloudflare resources.
-
-```sh
-config=infrastructure/cloudflare/example.staging.private.json
-pnpm exec wrangler d1 migrations apply DB --remote --config "$config"
-pnpm exec wrangler secret put BETTER_AUTH_SECRET --config "$config"
-pnpm user:create --instance example --env staging
-pnpm user:reset-password --instance example --env staging
-```
+For operator commands select an explicit `--instance` and `--env`. Except for the local demo, the config path is `infrastructure/cloudflare/<instance>.<env>.private.json`. Remote targets require the exact account, a sole remote binding named `DB`, no preview overrides and D1 verification by name and UUID. Staging additionally requires its own pinned inventory and `ORIENT_STAGING_API_TOKEN`. Production operators use separate `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` credentials and type `PRODUCTION` separately. The staging release command cannot target production.
 
 ## Verification
 

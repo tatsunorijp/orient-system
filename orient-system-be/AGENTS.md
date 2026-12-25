@@ -15,4 +15,4 @@ Use strict TypeScript, Hono on Cloudflare Workers, Wrangler, D1, Drizzle ORM and
 
 Keep backend architecture decisions in [documents/](documents/README.md). Update the index when adding a decision. Group feature requirements, contracts and acceptance criteria under `specifications/<feature>/`.
 
-Run `pnpm install --frozen-lockfile`, `pnpm check`, [`pnpm coverage`](documents/testing.md) and `pnpm bundle` from this directory. Use isolated local resources. See [README](README.md) for setup and operator safeguards, [Architecture §§2–4](../specifications/all/Architecture.md) for boundaries and [login](specifications/login/README.md) for access requirements and tests.
+Run `pnpm install --frozen-lockfile`, `pnpm check`, [`pnpm coverage`](documents/testing.md) and `pnpm bundle` from this directory. Use isolated local resources. Follow the [staging runbook](documents/staging.md) for target checks and deployment. Keep CI validation credential-free. See [README](README.md) for setup and operator safeguards, [Architecture §§2–4](../specifications/all/Architecture.md) for boundaries and [login](specifications/login/README.md) for access requirements and tests.

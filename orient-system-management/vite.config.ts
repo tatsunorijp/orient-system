@@ -22,6 +22,9 @@ function localHttps() {
 
 export default defineConfig(({ command, isPreview, mode }) => ({
   plugins: uiPlugins(),
+  // Staging receives only generated assets and a validated public API origin.
+  publicDir: mode === "staging" ? false : "public",
+  envDir: mode === "staging" ? false : undefined,
   server:
     command === "serve" && !isPreview && mode === "development"
       ? localHttps()

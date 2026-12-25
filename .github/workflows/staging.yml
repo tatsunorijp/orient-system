@@ -1,0 +1,40 @@
+name: Staging configuration validation
+
+on:
+  push:
+    paths:
+      - "orient-system-be/**"
+      - "orient-system-management/**"
+      - ".github/workflows/staging.yml"
+  pull_request:
+    paths:
+      - "orient-system-be/**"
+      - "orient-system-management/**"
+      - ".github/workflows/staging.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  dry-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5
+        with:
+          package_json_file: orient-system-be/package.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: orient-system-management/.node-version
+          cache: pnpm
+          cache-dependency-path: |
+            orient-system-be/pnpm-lock.yaml
+            orient-system-management/pnpm-lock.yaml
+      - run: pnpm --dir orient-system-be install --frozen-lockfile
+      - run: pnpm --dir orient-system-management install --frozen-lockfile
+      - run: pnpm --dir orient-system-be staging dry-run --instance example --env staging

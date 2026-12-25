@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "wrangler dev --local-protocol https",
+    "staging": "node infrastructure/scripts/staging.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "wrangler d1 migrations apply DB --local",
     "user:create": "node infrastructure/scripts/create.ts",

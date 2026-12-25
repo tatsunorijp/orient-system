@@ -36,13 +36,41 @@ The [session query](../src/features/auth/hooks/useSession.ts) owns identity unde
 | Unknown 401 or invalid session document       | Discard identity and offer retry without inferring the cause.                                            |
 | 403, timeout, network failure or server error | Hide the shell and offer manual retry. Preserve cached identity without treating it as proof of access.  |
 
-Prefix other private query keys with `["private"]`. When the user ID or role changes, access is denied by a session 401 or the session cannot be verified from its payload, the query removes these entries and cancels their in-flight work. The protected subtree remounts on ID or role changes to reset local state. Profile edits that preserve both keep the cache. It replaces its own result without removing the active session observer. Preserve cancellation signals so late responses cannot repopulate the cache.
+### Private queries and mutations
+
+Import `privateQuery` and `runPrivateMutation` from the [auth entry point](../src/features/auth/index.ts). Keep endpoint-specific HTTP calls and decoders in the owning feature. Use a protected component's QueryClient and configured API client. For example, given a feature's `load` and `save` functions and its public filter values:
+
+```ts
+const options = privateQuery(client, [featureName, "list", filters], (signal) =>
+  load(request, filters, signal),
+);
+const result = useQuery(options);
+
+async function submit() {
+  await runPrivateMutation(
+    client,
+    (signal) => save(request, draft, signal),
+    () => {
+      void client.invalidateQueries({ queryKey: options.queryKey });
+    },
+  );
+}
+```
+
+- The helper builds `["private", generation, ...featureKey]`. Include every filter and resource identifier used by the request. Reuse the returned key for targeted updates. Do not include credentials, session tokens, profile documents or sensitive form inputs. Keep the current session and public configuration under their own keys.
+- The [lifecycle](../src/features/auth/sessionLifecycle.ts) assigns an in-memory generation per QueryClient. Identity comes only from the session query. A new sign-in, logout, invalidation, cross-tab reconciliation, different ID, role or fixed deadline retires the previous generation, aborts private work and removes private queries. An ordinary profile update with the same identity, role and deadline preserves them. The protected subtree remounts on identity, role or deadline changes.
+- Pass the signal to every request. The helpers refuse work without current verified access, while a cookie writer runs or after the deadline. They reject late successes and ignore stale denials, even after a same-user login. Complete asynchronous work inside the sending callback and keep cache writes inside the synchronous commit callback. Handle pending state and duplicate submission locally. No private mutation variables or results are retained in TanStack's mutation cache.
+- A lost response or abort cannot undo a server write. Never replay it automatically. Reconcile the relevant resource from the Backend under a verified session before considering a new submission. Keep private state out of browser storage, history, logs and persisted or offline queues.
+
+### Authentication failures on private operations
+
+[Protected operations](../src/features/auth/privateOperations.ts) use the same denial classifier as session lookup and logout. Only an application 401 with the documented error envelope, UUID request ID and `UNAUTHENTICATED` or `SESSION_EXPIRED` can replace identity with confirmed denial. The first current denial retires the generation and cancels obsolete reads. SessionGuard alone navigates to login, preserving an allowlisted destination. Only confirmed expiry selects the expiration message. A forbidden operation, native login rejection, unknown code or malformed error stays with its caller. The session lookup itself handles unverifiable identity according to the table above. No denial handler retries a request or calls itself through another session lookup.
 
 ### Sign-in and restoration
 
 The [native login form](../src/features/auth/pages/LoginPage.tsx) owns the email and validation feedback. The password stays in the input until submission and clears on success or detachment. Use browser email validity and a 254-character limit. Send the password unchanged, including whitespace, with a length of 1–128 UTF-16 code units. The server normalizes email, checks access and enforces lockout after ten consecutive wrong passwords. Recovery requires an operator.
 
-[Sign-in and sign-out](../src/features/auth/hooks/useSession.ts) share one in-flight operation per QueryClient. A WeakMap holds only a completion promise. A second writer receives AuthBusyError immediately. Reads started during a transition wait for release. Cancel obsolete reads before dispatch and before replacing identity, and check cancellation again before accepting a response. Release the gate in `finally`. Neither writer queues or retries credentials. Keep passwords, tokens and private data out of logs, URLs, persistent storage, router state and mutation variables.
+[Sign-in and sign-out](../src/features/auth/hooks/useSession.ts) share one in-flight operation per QueryClient. A WeakMap holds coordination metadata, including the completion promise, generation, cancellation controller and tab notification callback. A second writer receives AuthBusyError immediately. Reads started during a transition wait for release. Cancel obsolete reads before dispatch and before replacing identity, and check cancellation again before accepting a response. Release the gate in `finally`. Neither writer queues or retries credentials. Keep passwords, tokens and private data out of logs, URLs, persistent storage, router state and mutation variables.
 
 A direct login visit uses GET. A redirect from a confirmed guard denial can reuse that denial. A validated sign-in POST or successful login-page GET seeds a single-use handoff to the protected observer. It consumes the marker after React's mount effects without advancing the timestamp. This avoids another GET even under development Strict Mode. Protected re-entry, refresh, focus, reconnect and the absolute deadline still verify access. The backend remains authoritative for every permission check.
 
@@ -54,4 +82,10 @@ A direct login visit uses GET. A redirect from a confirmed guard denial can reus
 - An uncertain sign-out invalidates the session query and starts a separate GET when observed. The check uses its own signal. A later writer cancels it. A verified active session permits an explicit logout retry with feedback. Confirmed denial finishes the local sign-out. An unavailable check keeps content hidden and offers manual verification.
 - A failed ordinary GET has no cookie-changing intent. The guard still blocks access on infrastructure errors as described above. It cannot recover identity discarded after an uncertain POST without a new verified response.
 
-This coordination covers one running Manager instance. Other tabs share the browser cookie jar. Canceling a prompt or transport cannot roll back server work or rule out late cookie delivery. Revalidation reduces stale access but cannot make separate tabs or network operations atomic. See [backend session delivery](../../orient-system-be/documents/003-session-delivery.md).
+### Browser tabs
+
+The [app subscription](../src/features/auth/sessionSync.ts) uses one origin-scoped BroadcastChannel per mounted Manager. Each installation owns a distinct Manager origin. The only message is the literal `recheck`. Successful or uncertain cookie changes, confirmed private denials and observed changes to a verified session can send it. Known pre-issuance rejections stay local. Never send a reason, user, cookie, token, password or session document.
+
+A receiver immediately discards private work and replaces identity with an unverified result. The active session query checks the Backend after any local writer finishes. An inactive query verifies on next entry. Notices queued together share a read. A newer change cancels an obsolete read. A check started without verified identity cannot echo a notification. The listener, timer and channel are disposed on unmount, including Strict Mode replay.
+
+If BroadcastChannel is unavailable, the visible signed-out page checks again on visibility restoration. Verified pages keep their ordinary focus, reconnect and expiry checks. Back-forward cache restoration triggers reconciliation. There is no storage fallback. Synchronization is best effort across separate tabs and late cookie delivery remains possible. The Backend checks each protected request. See [session delivery](../../orient-system-be/documents/003-session-delivery.md).

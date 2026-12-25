@@ -24,7 +24,8 @@ Use [the local launcher](../../README.md#daily-use) in an isolated checkout with
 1. Open login in each profile. Verify that the credentialed session lookup returns a denial and that the form is usable.
 2. Sign in through the form in each profile. Check for a single sign-in POST, a Secure HttpOnly SameSite=Lax cookie and no extra GET on first entry or when opening the account from the sidebar.
 3. Toggle the theme, reload the account and check both restoration and preference persistence. Direct login with a valid cookie should return to the protected area.
-4. Sign out in one profile. Check cookie removal, Back and refresh with no private view. Refresh the second profile and verify it still has access. Sign it out separately.
+4. Open a second tab in the first profile. Sign out in one tab and verify both tabs hide private content. Sign in again from one tab and verify the other restores through the API.
+5. Sign out in one profile. Check cookie removal, Back and refresh with no private view. Refresh the second profile and verify it still has access. Sign it out separately.
 
 ## Reviewing visual changes
 
@@ -33,3 +34,5 @@ The [catalog Vite config](../.storybook/vite.config.ts) shares the UI plugins an
 ## Continuous integration
 
 The [Manager workflow](../../.github/workflows/manager.yml) runs on changes to this package or its workflow. It installs from the frozen lockfile, runs `pnpm check`, builds the application and Storybook and tests both builds in Chromium. It uses read-only repository permissions, runs independently of backend validation and has no deployment step.
+
+The Manager suite uses intercepted API responses, including the two-page BroadcastChannel test. Both theme flows also apply the staging CSP from the Manager header template. Component tests cover delayed results, concurrent denials, competing writers, role changes, fallback and cleanup. Run `pnpm test:e2e --grep "two Manager pages"` after both builds to isolate the cross-tab case. The [staging validation workflow](../../.github/workflows/staging.yml) checks the actual Static Assets responses locally. The [real full-stack suite](../../specifications/peding-automated-integration-tests.md) remains deferred.

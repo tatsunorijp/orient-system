@@ -13,3 +13,4 @@ These records explain accepted choices. See [Architecture](../../specifications/
 ## Verification
 
 - [Backend testing and coverage](testing.md)
+- [Staging provisioning, security, verification and recovery](staging.md)

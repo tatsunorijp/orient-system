@@ -17,25 +17,16 @@ import {
   type Lookup,
 } from "../api/session";
 
-export const sessionKey = ["auth", "session"] as const;
+import {
+  discardPrivateData,
+  lifecycle,
+  reconcilePrivateData,
+  replaceSession,
+  sessionFilter,
+  sessionKey,
+} from "../sessionLifecycle";
 
-function reconcilePrivateData(client: QueryClient, result: Lookup) {
-  const previous = client.getQueryData<Lookup>(sessionKey);
-  if (
-    result.status !== "verified" ||
-    previous?.status !== "verified" ||
-    previous.session.user.id !== result.session.user.id ||
-    previous.session.user.role !== result.session.user.role
-  ) {
-    // Removing private queries cancels in-flight work. Preserve the session observer.
-    client.removeQueries({ queryKey: ["private"] });
-  }
-}
-
-// Each client has at most one cookie-changing request. Readers may wait for
-// its completion, but the gate never holds credentials or queues another POST.
-const transitions = new WeakMap<QueryClient, Promise<void>>();
-const sessionFilter = { queryKey: sessionKey, exact: true };
+export { sessionKey };
 
 export class AuthBusyError extends Error {}
 
@@ -69,27 +60,33 @@ async function changeSession(
   operation: "signIn" | "signOut",
   send: () => Promise<Lookup>,
 ) {
-  if (transitions.has(client)) throw new AuthBusyError();
+  const state = lifecycle(client);
+  if (state.writer) throw new AuthBusyError();
   if (signal.aborted) throw new ApiError("cancelled");
   let release!: () => void;
-  transitions.set(
-    client,
-    new Promise<void>((resolve) => {
-      release = resolve;
-    }),
-  );
+  state.writer = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let notify = true;
   try {
     // Cancellation aborts the query synchronously, including any stale GET
     // whose transport ignores the signal. No await between the final check and write.
     void client.cancelQueries(sessionFilter);
+    if (operation === "signOut") discardPrivateData(client);
     const result = await send();
     if (signal.aborted) throw new ApiError("cancelled");
-    replaceSession(client, result);
+    if (!state.recheck) replaceSession(client, result);
   } catch (error) {
-    if (!signal.aborted && operation === "signIn" && signInRejection(error))
+    if (!signal.aborted && operation === "signIn" && signInRejection(error)) {
+      notify = false;
       throw error;
+    }
     const denial =
       !signal.aborted && operation === "signOut" && sessionDenial(error);
+    if (state.recheck) {
+      if (denial) return;
+      throw error;
+    }
     if (denial) {
       replaceSession(client, denial);
       return;
@@ -104,15 +101,11 @@ async function changeSession(
     }
     throw error;
   } finally {
-    transitions.delete(client);
+    delete state.writer;
     release();
+    delete state.recheck;
+    if (notify) state.notify?.();
   }
-}
-
-function replaceSession(client: QueryClient, result: Lookup) {
-  void client.cancelQueries(sessionFilter);
-  reconcilePrivateData(client, result);
-  client.setQueryData<Lookup>(sessionKey, result);
 }
 
 function revalidate(query: Query<Lookup, Error, Lookup, typeof sessionKey>) {
@@ -138,7 +131,8 @@ export function useSession(
   } = useQuery({
     queryKey: sessionKey,
     queryFn: async ({ client, signal }) => {
-      const transition = transitions.get(client);
+      const { writer: transition, tabBatch } = lifecycle(client);
+      if (tabBatch) await tabBatch;
       if (transition) await transition;
       signal.throwIfAborted();
       const previous = client.getQueryData<Lookup>(sessionKey);
