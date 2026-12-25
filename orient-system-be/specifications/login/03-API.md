@@ -36,6 +36,8 @@ On success, use the [sign-in response](../../documents/API-Contract.md#sign-in) 
 
 Invalid credentials, missing or inactive profiles, locked accounts and stale login attempts return 401 `{"code":"INVALID_EMAIL_OR_PASSWORD","message":"Invalid email or password"}` without setting a cookie. Reject extra fields including `username`, `role` and `isActive`.
 
+A revoked, inactive or expired session found during issuance gives the same generic 401. Infrastructure or serialization failures return 503 `SERVICE_UNAVAILABLE`. Neither response sets the new cookie. [Compensation](../../documents/003-session-delivery.md) is limited to a confirmed issuance.
+
 Count consecutive incorrect passwords per active account. On the tenth failure, lock the account (isActive=false), record the lock, and revoke all sessions. A correct login resets the counter on an active account. A locked account requires a scripted reset. Public errors must hide the counter and account status. Each source IP has 20 sign-in attempts per UTC minute, including malformed JSON. The next request receives 429 and Retry-After in seconds. Rate limiting is independent of account lockout.
 
 The Manager must never persist authentication tokens in JavaScript storage.

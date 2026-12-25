@@ -20,7 +20,7 @@ No operation takes query parameters. The only path parameter is the profile UUID
 - Send UTF-8 JSON with `Content-Type: application/json` for sign-in and both edits. The body limit is **8192 bytes**. Send only the documented fields. Unknown keys, wrong types and explicit `null` values fail validation.
 - Responses include `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and a server-generated UUID in `X-Request-Id`. The Manager can read `X-Request-Id` and, when present, `Retry-After` across origins.
 
-**Sign-in takes one request.** Use the returned `data.user` and `data.expiresAt` immediately. [Read the session](#read-session) when reopening the Manager, reloading a page or rechecking access. This example shows the successful path and extracts the error code on failure.
+**Sign-in takes one request.** Use the returned `data.user` and `data.expiresAt` immediately. [Read the session](#read-session) when reopening the Manager, reloading a page or rechecking access. This example uses the Manager [sign-in decoder](../../orient-system-management/src/features/auth/api/session.ts) and extracts the error code on failure. Use the configured transport in the application.
 
 ```ts
 async function signIn(
@@ -36,7 +36,9 @@ async function signIn(
   });
   const body = await response.json();
   if (!response.ok) throw new Error(body.error?.code ?? body.code);
-  return body.data;
+  const session = decodeSignIn(body);
+  if (!session) throw new Error("Invalid sign-in response");
+  return session;
 }
 ```
 
@@ -103,6 +105,8 @@ type SessionDTO = {
 ```json
 { "code": "INVALID_EMAIL_OR_PASSWORD", "message": "Invalid email or password" }
 ```
+
+**503** uses the application error envelope and sets no session cookie. The server attempts to discard only the newly confirmed session if lookup or response preparation fails. Earlier sessions remain independent. Preserve the request ID and avoid assuming whether an earlier session is still valid. See [session delivery](003-session-delivery.md).
 
 Two independent limits apply. Avoid automatic sign-in retries.
 

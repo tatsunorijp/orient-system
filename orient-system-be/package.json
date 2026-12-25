@@ -16,7 +16,9 @@
     "typecheck": "tsc -p tsconfig.worker.json && tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "check": "node --run typecheck && eslint . && prettier --check . && vitest run",
+    "check:static": "node --run typecheck && eslint . && prettier --check .",
+    "check": "node --run check:static && node --run test",
+    "coverage": "vitest run --coverage",
     "openapi": "node infrastructure/scripts/openapi.ts",
     "bundle": "wrangler deploy --dry-run --outdir dist"
   },
@@ -31,6 +33,7 @@
     "@eslint/js": "10.0.1",
     "@inquirer/prompts": "10.0.2",
     "@types/node": "22.20.8",
+    "@vitest/coverage-v8": "4.1.12",
     "drizzle-kit": "0.31.11",
     "eslint": "10.17.0",
     "prettier": "3.10.3",

@@ -4,7 +4,11 @@ import { staff, user } from "../../../../../../packages/database/schema.ts";
 import { maxFailures } from "../domain/policy.ts";
 import type { LoginAttempt } from "../application/access.ts";
 
-export async function recordFailure(db: D1Database, attempt: LoginAttempt) {
+export async function recordFailure(
+  db: D1Database,
+  attempt: LoginAttempt,
+  instance?: string,
+) {
   const now = Date.now();
   const update = db
     .prepare(
@@ -31,6 +35,7 @@ export async function recordFailure(db: D1Database, attempt: LoginAttempt) {
   if (result.results[0]?.is_active === 0)
     console.warn({
       action: "account.locked",
+      instance,
       status: "locked",
       requestId: attempt.requestId,
     });

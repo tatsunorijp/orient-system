@@ -25,7 +25,7 @@ export interface Accounts {
 }
 
 export async function provision(
-  accounts: Accounts,
+  accounts: Pick<Accounts, "insert">,
   input: NewAccount,
   id: string,
   requestId: string,
@@ -43,7 +43,10 @@ export async function provision(
   return id;
 }
 
-export async function recover(accounts: Accounts, input: Credentials) {
+export async function recover(
+  accounts: Pick<Accounts, "replaceCredential">,
+  input: Credentials,
+) {
   const { before, after, sessions, verified, auditId } =
     await accounts.replaceCredential(input);
   if (

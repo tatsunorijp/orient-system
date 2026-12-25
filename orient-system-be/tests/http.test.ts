@@ -129,7 +129,7 @@ test("rejects oversized and non-JSON requests and logs configuration failures sa
   await error(result, 503, "SERVICE_UNAVAILABLE");
   const logs = JSON.stringify(server.getLogs());
   expect(logs).toContain(result.headers.get("x-request-id"));
-  expect(logs).toContain("SERVICE_UNAVAILABLE");
+  expect(logs).toContain("configuration");
   expect(logs).not.toContain("private-value");
 });
 

@@ -4,8 +4,13 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { verifyPassword } from "better-auth/crypto";
 import { drizzle } from "drizzle-orm/d1";
 import { recordFailure } from "./login.ts";
-import { findSession } from "./session.ts";
-import type { LoginAttempt, Credentials } from "../application/access.ts";
+import { discardSession, findSession } from "./session.ts";
+import { OperationFailure, runOperation } from "../../../shared/failure.ts";
+import type {
+  IssuedSession,
+  LoginAttempt,
+  Credentials,
+} from "../application/access.ts";
 import { eq } from "drizzle-orm";
 import * as schema from "../../../../../../packages/database/schema.ts";
 import {
@@ -37,7 +42,8 @@ export function authFor(
   env: Pick<
     Bindings,
     "DB" | "API_ORIGIN" | "MANAGER_ORIGIN" | "BETTER_AUTH_SECRET"
-  >,
+  > &
+    Partial<Pick<Bindings, "INSTANCE">>,
   attempt?: LoginAttempt,
 ) {
   const db = drizzle(env.DB);
@@ -58,7 +64,10 @@ export function authFor(
       password: {
         verify: async (input) => {
           const valid = await verifyPassword(input);
-          if (!valid && attempt) await recordFailure(env.DB, attempt);
+          if (!valid && attempt)
+            await runOperation("database", () =>
+              recordFailure(env.DB, attempt, env.INSTANCE),
+            );
           return valid;
         },
       },
@@ -100,14 +109,16 @@ export function authFor(
 }
 
 export async function findCurrent(env: Bindings, headers: Headers) {
-  const token = await authFor(env).api.signedSession({ headers });
+  const token = await runOperation("auth_provider", () =>
+    authFor(env).api.signedSession({ headers }),
+  );
   return token ? findSession(env.DB, token) : null;
 }
 
 // Drizzle wraps the D1 trigger abort in a query error. Other failures must remain observable.
 function staleLogin(error: unknown) {
   for (let i = 0; i < 5 && error instanceof Error; i++, error = error.cause) {
-    if (/\bSTALE_LOGIN\b/.test(error.message)) return true;
+    if (/(?:^|D1_ERROR:\s*)STALE_LOGIN\b/.test(error.message)) return true;
   }
   return false;
 }
@@ -116,24 +127,45 @@ export async function issue(
   env: Bindings,
   body: Credentials,
   attempt?: LoginAttempt,
-) {
-  const auth = authFor(env, attempt);
+): Promise<IssuedSession | null> {
   try {
+    const auth = authFor(env, attempt);
     const { headers, response } = await auth.api.signInEmail({
       body,
       headers: new Headers({ origin: env.MANAGER_ORIGIN }),
       returnHeaders: true,
     });
-    if (response.redirect || !response.token || !headers.has("set-cookie"))
-      throw new Error("Unexpected sign-in response");
-    // Read the committed profile and deadline for this exact session, even
-    // when the browser sent a cookie from an earlier sign-in.
-    const actor = await findSession(env.DB, response.token);
-    return actor ? { actor, cookies: headers.getSetCookie() } : null;
+    const token = response.token;
+    if (typeof token !== "string" || !token)
+      throw new OperationFailure("session_issuance");
+
+    // Bind both operations to the confirmed token before any fallible
+    // response processing. Never use the browser's incoming cookie here.
+    return {
+      async load() {
+        const cookies = await runOperation("session_issuance", async () => {
+          const { authCookies } = await auth.$context;
+          const prefix = authCookies.sessionToken.name + "=";
+          const values = headers
+            .getSetCookie()
+            .filter((value) => value.startsWith(prefix));
+          if (
+            response.redirect !== false ||
+            values.length !== 1 ||
+            !values[0].slice(prefix.length).split(";")[0]
+          )
+            throw new OperationFailure("session_issuance");
+          return values;
+        });
+        return { actor: await findSession(env.DB, token), cookies };
+      },
+      discard: () => discardSession(env.DB, token),
+    };
   } catch (error) {
     if ((isAPIError(error) && error.statusCode === 401) || staleLogin(error))
       return null;
-    throw error;
+    if (error instanceof OperationFailure) throw error;
+    throw new OperationFailure("auth_provider");
   }
 }
 

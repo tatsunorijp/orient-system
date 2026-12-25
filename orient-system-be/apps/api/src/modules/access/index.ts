@@ -1,4 +1,5 @@
 import type { Bindings } from "../../env.ts";
+import { runOperation } from "../../shared/failure.ts";
 import { accessOperations } from "./application/access.ts";
 import { findCurrent, issue, signOut } from "./infrastructure/auth.ts";
 import { capture, limitLogin } from "./infrastructure/login.ts";
@@ -9,14 +10,17 @@ export { accessRoutes } from "./presentation/routes.ts";
 export { cleanup } from "./infrastructure/login.ts";
 
 export function createAccess(env: Bindings, headers: Headers) {
-  return accessOperations(
-    {
-      findCurrent: () => findCurrent(env, headers),
-      allowLogin: (source) => limitLogin(env.DB, source),
-      capture: (email) => capture(env.DB, email),
+  return accessOperations({
+    login: {
+      capture: (email) =>
+        runOperation("database", () => capture(env.DB, email)),
       issue: (input, attempt) => issue(env, input, attempt),
-      revoke: (id) => signOut(env, headers, id),
     },
-    profiles(env.DB),
-  );
+    profiles: profiles(env.DB),
+    readSession: () => findCurrent(env, headers),
+    allowLogin: (source) =>
+      runOperation("database", () => limitLogin(env.DB, source)),
+    revokeSession: (id) =>
+      runOperation("session_revocation", () => signOut(env, headers, id)),
+  });
 }

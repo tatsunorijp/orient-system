@@ -1,0 +1,21 @@
+# Backend testing and coverage
+
+Run these commands from `orient-system-be` with the pinned pnpm version. CI uses Node 22.22.2.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm check
+pnpm coverage
+pnpm --silent openapi
+pnpm bundle
+```
+
+`pnpm check` combines `pnpm check:static` (Worker and full-project type checks, ESLint and Prettier) and an ordinary Vitest run. For one pass with measurement use `pnpm check:static` followed by `pnpm coverage`. Backend CI uses that combination on relevant pull requests and pushes to main, generates the API document and dry-runs bundling. No deployment credentials are needed.
+
+[Vitest configuration](../vitest.config.ts) pins the V8 provider to the Vitest release through the package manifest. Review the console table, open `coverage/index.html` locally for uncovered lines or read `coverage/coverage-summary.json` for machine-readable counts. Aggregate covered and total counts before calculating layer percentages. Do not average file percentages. Reports are ignored by Git.
+
+The measured scope includes production Worker source, module entry points, policy, use cases, adapters, routes, shared code, contracts, role values, Drizzle schema and operator target validation. Binding-only types, configuration, generated output, migrations and snapshots, test utilities and interactive CLI launchers are outside the denominator. Operator account operations themselves run under Vitest.
+
+V8 measures JavaScript executed inside Vitest's Node processes. The [issuance tests](../tests/issuance.test.ts) run the actual Hono application there with a local D1 binding and inject failures at specific boundaries. The other HTTP suites also run the bundled Worker through Wrangler. Code executed only in isolated workerd, SQLite triggers, remote D1 and browser tests contributes no Node hits. Validate those behaviors independently through the [acceptance map](../specifications/login/05-Acceptance-Criteria.md#local-verification-map) and staging. A covered declaration does not prove an invariant.
+
+The initial floors follow observed all-file coverage of about 91% statements, 85% branches, 92% functions and 93% lines. Separate branch floors protect domain, application, infrastructure and contract code. Review missed denial, lockout, recovery, race and rollback paths before adjusting a floor. Explain denominator or toolchain changes in review and keep high-value behavioral assertions. A new module must enter the measured scope even before its tests are complete.

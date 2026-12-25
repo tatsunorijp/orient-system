@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { userRoles } from "../access/roles.ts";
 
-export const role = z.enum(["owner", "admin", "user"]);
+export const role = z.enum(userRoles);
 export const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
 export const name = z
   .string()
@@ -46,7 +47,12 @@ export const signInResponse = sessionResponse.extend({
 });
 export type UserDTO = z.infer<typeof userDTO>;
 export type EditUser = z.infer<typeof editUser>;
-export type UserRole = z.infer<typeof role>;
+export type EditMe = z.infer<typeof editMe>;
+export type SignInRequest = z.infer<typeof credentials>;
+export type SessionDTO = z.infer<typeof sessionDTO>;
+export type SessionResponse = z.infer<typeof sessionResponse>;
+export type SignInResponse = z.infer<typeof signInResponse>;
+export type { UserRole } from "../access/roles.ts";
 
 export { errors, type ErrorCode } from "./errors.ts";
 

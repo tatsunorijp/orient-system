@@ -1,3 +1,4 @@
+import { OperationFailure, type FailureCategory } from "./failure.ts";
 import type { Context, MiddlewareHandler } from "hono";
 import { routePath } from "hono/route";
 import type { z } from "zod";
@@ -10,7 +11,12 @@ import type { ActorContext } from "../modules/access/index.ts";
 
 export type AppEnv = {
   Bindings: Bindings;
-  Variables: { requestId: string; actor?: ActorContext; failure?: string };
+  Variables: {
+    requestId: string;
+    actor?: ActorContext;
+    failure?: FailureCategory | ErrorCode | "INVALID_EMAIL_OR_PASSWORD";
+    compensation?: "session_compensation";
+  };
 };
 
 export class HttpError extends Error {
@@ -43,8 +49,9 @@ export const observeRequest: MiddlewareHandler<AppEnv> = async (c, next) => {
     status: c.res.status,
     durationMs: Date.now() - start,
     failure: c.get("failure"),
+    compensation: c.get("compensation"),
   };
-  if (entry.status >= 500) console.error(entry);
+  if (entry.status >= 500 || entry.compensation) console.error(entry);
   else console.info(entry);
 };
 
@@ -56,7 +63,11 @@ export function errorResponse(
   const [status, message] = errors[code];
   c.set(
     "failure",
-    status === 503 && !(error instanceof HttpError) ? "unexpected" : code,
+    status === 503
+      ? error instanceof OperationFailure
+        ? error.category
+        : "unexpected"
+      : code,
   );
   c.header("Cache-Control", "no-store");
   if (code === "RATE_LIMITED")

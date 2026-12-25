@@ -15,40 +15,72 @@ export type LoginAttempt = {
 };
 export type Credentials = { email: string; password: string };
 
-export interface Sessions {
-  findCurrent(): Promise<ActorContext | null>;
+// Both operations address only the new issuance. Its credential stays in the adapter.
+export interface IssuedSession {
+  load(): Promise<{ actor: ActorContext | null; cookies: string[] }>;
+  discard(): Promise<void>;
+}
+
+interface SignInPorts {
   capture(email: string): Promise<Omit<LoginAttempt, "requestId"> | undefined>;
   issue(
     input: Credentials,
     attempt?: LoginAttempt,
-  ): Promise<{ actor: ActorContext; cookies: string[] } | null>;
-  revoke(sessionId: string): Promise<string[]>;
+  ): Promise<IssuedSession | null>;
+}
+
+export function createSignIn(login: SignInPorts, now = Date.now) {
+  return async function signIn<T>(
+    input: Credentials,
+    requestId: string,
+    prepare: (actor: ActorContext, cookies: string[]) => T,
+    onDiscardFailure: () => void,
+  ): Promise<T | null> {
+    const snapshot = await login.capture(input.email);
+    // Always verify. A rejection or an ambiguous provider failure gives us
+    // no confirmed session to discard.
+    const issued = await login.issue(
+      input,
+      snapshot && { ...snapshot, requestId },
+    );
+    if (!issued) return null;
+
+    let prepared = false;
+    try {
+      const { actor, cookies } = await issued.load();
+      if (!actor || sessionFailure(actor, now())) return null;
+      const result = await prepare(actor, cookies);
+      prepared = true;
+      return result;
+    } finally {
+      if (!prepared) {
+        try {
+          await issued.discard();
+        } catch {
+          onDiscardFailure();
+        }
+      }
+    }
+  };
+}
+
+interface AccessPorts {
+  login: SignInPorts;
+  profiles: Profiles;
+  readSession(): Promise<ActorContext | null>;
+  revokeSession(sessionId: string): Promise<string[]>;
   allowLogin(source: string): Promise<boolean>;
 }
 
-export function accessOperations(
-  sessions: Sessions,
-  profiles: Profiles,
-  now = Date.now,
-) {
+export function accessOperations(ports: AccessPorts, now = Date.now) {
   return {
-    allowLogin: sessions.allowLogin,
-    async signIn(input: Credentials, requestId: string) {
-      const snapshot = await sessions.capture(input.email);
-      // Always invoke the provider, even without an eligible profile.
-      const issued = await sessions.issue(
-        input,
-        snapshot && { ...snapshot, requestId },
-      );
-      // A session revoked during sign-in must give the same generic denial.
-      if (!issued || sessionFailure(issued.actor, now())) return null;
-      return issued;
-    },
+    allowLogin: ports.allowLogin,
+    signIn: createSignIn(ports.login, now),
     async current() {
-      return requireActive(await sessions.findCurrent(), now());
+      return requireActive(await ports.readSession(), now());
     },
     signOut(actor: ActorContext) {
-      return sessions.revoke(actor.sessionId);
+      return ports.revokeSession(actor.sessionId);
     },
     requireAdministrator(actor: ActorContext) {
       if (!policy.canManageUsers(actor)) throw new AccessError("FORBIDDEN");
@@ -59,7 +91,14 @@ export function accessOperations(
       patch: ProfileChanges,
       requestId: string,
     ) {
-      return editProfile(profiles, policy, actor, target, patch, requestId);
+      return editProfile(
+        ports.profiles,
+        policy,
+        actor,
+        target,
+        patch,
+        requestId,
+      );
     },
   };
 }

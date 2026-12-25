@@ -13,6 +13,8 @@ export default {
         action: "access.cleanup",
         instance: env.INSTANCE,
         status: "failed",
+        requestId: crypto.randomUUID(),
+        failure: "database",
         durationMs: Date.now() - start,
       });
       throw new Error("Access cleanup failed");

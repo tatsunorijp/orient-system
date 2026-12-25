@@ -33,7 +33,7 @@ Keep development guidance in `documents/` and temporary feature context in `spec
 
 ### Source responsibilities
 
-Create directories as needed. The [auth feature](../src/features/auth/index.ts) owns the read-only session contract and its interpretation.
+Create directories as needed. The [auth feature](../src/features/auth/index.ts) owns the lookup and sign-in contracts, their shared session decoder and the session query.
 
 | Area                | Responsibility                                                            |
 | ------------------- | ------------------------------------------------------------------------- |
@@ -87,7 +87,9 @@ Shared code cannot depend on features, app or design-system. Design system canno
 
 Place API-dependent public routes and the protected session guard under one [configuration boundary](../src/app/providers/Configuration.tsx). Keep public pages that need no API outside it. The boundary loads same-origin `/config.json` without credentials, redirects or HTTP caching. Its static query validates the origin and creates one client per QueryClient, retained across route changes. Descendants consume the client through [useApiClient](../src/shared/api/context.ts), including beneath nested outlets. Failed setup offers a manual retry before any API call. See [local setup](../README.md#runtime-configuration). When hosting, serve the JSON separately from the SPA fallback and require revalidation or no-store.
 
-The [Fetch client](../src/shared/api/client.ts) accepts root-relative `/api/` paths with simple name or ID segments. It checks the resolved origin, includes cookies, passes the query signal, disables caching and rejects redirects. The browser supplies Origin. The client supports GET, POST and PATCH with JSON headers only for JSON bodies. The sole live operation is GET `/api/v1/admin/session`.
+The [Fetch client](../src/shared/api/client.ts) accepts root-relative `/api/` paths with simple name or ID segments. It checks the resolved origin, includes cookies, passes the query signal, disables caching and rejects redirects. The browser supplies Origin. The client supports GET, POST and PATCH with JSON headers only for JSON bodies. The guard calls GET `/api/v1/admin/session`. The auth feature also exposes `signIn` for POST `/api/auth/sign-in/email`. No form invokes it yet.
+
+[Session validation](../src/features/auth/api/session.ts) checks separate closed envelopes around the same active profile and future UTC deadline. Only sign-in permits and requires `redirect: false`. Keep runtime checks local to preserve independent builds. The backend's inferred types are erased at runtime and do not check account activity or the client clock. Revisit generating a versioned client from OpenAPI if repeated changes across features justify a generation and compatibility pipeline. Avoid importing backend Zod or database packages into the SPA.
 
 [Request deadlines](../src/shared/api/transport.ts) cover Fetch and JSON reads for configuration and API calls. The default is 15 seconds. Override `timeoutMs` only for a documented latency requirement. Caller cancellation aborts the request independently of its deadline. Neither path retries automatically.
 

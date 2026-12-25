@@ -28,7 +28,7 @@ Explicit project decisions and current feature requirements take precedence over
 
 ## Scope and limits
 
-Start with the backend. This increment excludes Manager implementation, public registration, a full user dashboard, grants, flags, MFA, and automated email. It includes administrative editing of names, roles, and account status, creation and recovery scripts, lockout after 10 failures, and session revocation. Owner and Admin have identical permissions. In the future, only the Owner will be able to enable or disable features. These decisions supersede the role restrictions in the general v0.4 documentation. The server generates IDs, technical links, timestamps, and security controls. These fields are read-only. Email is immutable.
+Start with the backend. The Manager decodes both session envelopes. This increment excludes the login UI, public registration, a full user dashboard, grants, flags, MFA, and automated email. It includes administrative editing of names, roles, and account status, creation and recovery scripts, lockout after 10 failures, and session revocation. Owner and Admin have identical permissions. In the future, only the Owner will be able to enable or disable features. These decisions supersede the role restrictions in the general v0.4 documentation. The server generates IDs, technical links, timestamps, and security controls. These fields are read-only. Email is immutable.
 
 Manual recovery, including unlocking the last Owner, must be a protected operation with no public route. Never include real passwords in this documentation. The initial Owner's personal data is for local or private provisioning only. Do not publish the seed file containing those details in a public repository.
 

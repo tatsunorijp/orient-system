@@ -1,3 +1,4 @@
+import { userRoles } from "../access/roles.ts";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -98,7 +99,7 @@ export const staff = sqliteTable(
     id: id(),
     authSubject: subject("auth_subject").unique(),
     name: text("name").notNull(),
-    role: text("role", { enum: ["owner", "admin", "user"] }).notNull(),
+    role: text("role", { enum: userRoles }).notNull(),
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
     failedLoginAttempts: integer("failed_login_attempts").notNull().default(0),
     lockedAt: date("locked_at"),

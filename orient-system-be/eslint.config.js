@@ -19,7 +19,7 @@ const workerImports = {
 };
 
 export default ts.config(
-  { ignores: [".wrangler/**", "dist/**"] },
+  { ignores: [".wrangler/**", "dist/**", "coverage/**"] },
   js.configs.recommended,
   ...ts.configs.recommended,
   {
@@ -37,7 +37,10 @@ export default ts.config(
     },
   },
   {
-    files: ["apps/api/src/modules/*/{domain,application}/**/*.ts"],
+    files: [
+      "apps/api/src/modules/*/{domain,application}/**/*.ts",
+      "packages/access/**/*.ts",
+    ],
     rules: {
       "no-restricted-imports": [
         "error",
@@ -57,6 +60,9 @@ export default ts.config(
                 "@cloudflare/**",
                 "cloudflare:*",
                 "**/env.ts",
+                "zod",
+                "zod/**",
+                "**/packages/contracts/**",
                 "**/packages/database/**",
                 "**/infrastructure/**",
                 "**/presentation/**",

@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   createAccount,
   resetPassword,
@@ -213,3 +213,30 @@ test("separate D1 bindings and secrets, competing last-owner changes and automat
   expect(await owners()).toBe(1);
   expect((await info(cookie)).user.id).toBe(first.id);
 }, 30000);
+
+test("D1 rejects a queued edit after the session deadline even with an earlier application clock", async () => {
+  const { email, id } = await create("queued");
+  const cookie = await cookieFor(email);
+  const actor = await authenticate(env, new Headers({ cookie }));
+  const expired = Date.now() - 60000;
+  await db
+    .prepare("UPDATE auth_sessions SET expires_at=?, created_at=? WHERE id=?")
+    .bind(expired, expired - 604800000, actor.sessionId)
+    .run();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(expired - 1);
+  const requestId = crypto.randomUUID();
+  try {
+    await expect(
+      profiles(db).update(actor, id, { name: "Too late" }, false, requestId),
+    ).rejects.toThrow("FORBIDDEN");
+  } finally {
+    clock.mockRestore();
+  }
+  expect((await state(id))?.name).toBe("Alex");
+  expect(
+    await db
+      .prepare("SELECT id FROM audit_logs WHERE request_id=?")
+      .bind(requestId)
+      .first(),
+  ).toBeNull();
+});
