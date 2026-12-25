@@ -40,7 +40,6 @@ interface Tab {
   label: string;
   panel: ReactNode;
   disabled?: boolean;
-  onClick?: MouseEventHandler<HTMLAnchorElement>;
 }
 export function Tabs({
   label,
