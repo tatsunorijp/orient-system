@@ -1,0 +1,50 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+
+usage() {
+  echo 'Usage: ./dev [setup | user | --login | --servers | --check]'
+  echo '  setup    Install dependencies, configure localhost and migrate local D1'
+  echo '  user     Create a fictional account in the local demo database'
+  echo '  --login  Prompt for a local account and open the authenticated Manager'
+  echo '  --servers Start both services without launching Chromium'
+  echo '  --check  Verify HTTPS, configuration and API access without a browser'
+  echo '  Default  Start both services and open a fresh, signed-out browser'
+}
+
+[ "$#" -le 1 ] || { usage; exit 1; }
+case "${1:-}" in
+  -h|--help) usage; exit 0 ;;
+  setup|user|--login|--servers|--check|'') ;;
+  *) usage; exit 1 ;;
+esac
+
+node_version=$(cat orient-system-management/.node-version)
+if [ "$(node -v)" != "v$node_version" ] || [ "$(pnpm -v)" != "10.34.10" ]; then
+  echo "Use Node.js $node_version and pnpm 10.34.10. See README.md." >&2
+  exit 1
+fi
+
+if ! command -v openssl >/dev/null; then
+  echo "Install OpenSSL to generate local HTTPS certificates." >&2
+  exit 1
+fi
+
+if [ "${1:-}" = setup ]; then
+  pnpm --dir orient-system-be install --frozen-lockfile
+  pnpm --dir orient-system-management install --frozen-lockfile
+  pnpm --dir orient-system-management exec playwright install --no-shell --no-remove chromium
+elif [ ! -x orient-system-be/node_modules/.bin/wrangler ] ||
+     [ ! -x orient-system-management/node_modules/.bin/vite ]; then
+  echo "Run ./dev setup first." >&2
+  exit 1
+fi
+
+cd orient-system-be
+export WRANGLER_SEND_METRICS=false
+export CLOUDFLARE_CF_FETCH_ENABLED=false
+export WRANGLER_HIDE_BANNER=true
+if [ "${1:-}" = user ]; then
+  exec pnpm user:create --instance demo --env local
+fi
+exec node infrastructure/scripts/local.ts "$@"

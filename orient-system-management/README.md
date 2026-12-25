@@ -4,6 +4,8 @@ The Manager is a React SPA for independent restaurant installations. It can chec
 
 ## Local setup
 
+For manual testing with both services, follow the [repository setup guide](../README.md#first-setup). Run `./dev setup` once from the repository root, then `./dev` or `./dev --login`. The commands below cover this package independently.
+
 Use Node.js 26.13.0 (see [.node-version](.node-version)) and pnpm 10.34.10 (see [package.json](package.json)). If pnpm is unavailable, install it with `npm install --global pnpm@10.34.10`. Start from the repository root.
 
 ```sh

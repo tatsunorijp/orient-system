@@ -10,6 +10,8 @@ Use the public access factory and shared session guard for protected routes. Kee
 
 ## Local setup
 
+For manual testing with both services, follow the [repository setup guide](../README.md#first-setup). Run `./dev setup` once from the repository root, then `./dev` or `./dev --login`. The commands below cover this package independently.
+
 Run commands in `orient-system-be`. Use Node 22.22.2+, 24.15+ or 26 and pnpm 10.34.10. The root package owns dependencies for the Worker, contracts, database and scripts. On a machine with dependencies already installed, `node --run check` and `node --run dev` also work without a global pnpm.
 
 ```sh
