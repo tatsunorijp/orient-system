@@ -35,7 +35,7 @@ Orient System provides a common management system with independent single-tenant
 
 1. The Manager sends `email` and `password` to Better Auth. The prototype should change the label from `Email or username` to `Email`. This delivery includes no frontend changes.
 2. The backend validates credentials and checks for an active profile. Inactive accounts and accounts without a valid profile cannot obtain a usable session.
-3. On success, create an independent token, persist the session in D1, set a secure cookie, and record `lastLoginAt`.
+3. On success, persist an independent session in D1, record `lastLoginAt`, set the secure cookie and return the current profile and fixed expiration in the same response.
 4. On failure, return a generic login error without revealing whether the account exists or its status. Do not create a valid session. Count incorrect passwords for active accounts according to the policy below. Apply additional rate limiting to prevent abuse.
 
 ### Existing sessions and expiration

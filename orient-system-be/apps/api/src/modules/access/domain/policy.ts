@@ -49,11 +49,18 @@ export const policy: AuthorizationPolicy = {
     user.isActive && administrators.includes(user.role),
 };
 
+export function sessionFailure(actor: ActorContext, now: number) {
+  if (!actor.user.isActive) return "UNAUTHENTICATED";
+  if (now >= actor.expiresAt) return "SESSION_EXPIRED";
+  return null;
+}
+
 export function requireActive(
   actor: ActorContext | null,
   now: number,
 ): ActorContext {
-  if (!actor?.user.isActive) throw new AccessError("UNAUTHENTICATED");
-  if (now >= actor.expiresAt) throw new AccessError("SESSION_EXPIRED");
+  if (!actor) throw new AccessError("UNAUTHENTICATED");
+  const failure = sessionFailure(actor, now);
+  if (failure) throw new AccessError(failure);
   return actor;
 }

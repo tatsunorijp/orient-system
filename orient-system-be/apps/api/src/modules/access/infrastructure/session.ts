@@ -6,8 +6,6 @@ import {
   user,
 } from "../../../../../../packages/database/schema.ts";
 import type { Profile } from "../domain/policy.ts";
-import type { Bindings } from "../../../env.ts";
-import { authFor } from "./auth.ts";
 
 function project(row: typeof staff.$inferSelect, email: string): Profile {
   return {
@@ -22,10 +20,8 @@ function project(row: typeof staff.$inferSelect, email: string): Profile {
   };
 }
 
-export async function findCurrent(env: Bindings, headers: Headers) {
-  const token = await authFor(env).api.signedSession({ headers });
-  if (!token) return null;
-  const [row] = await drizzle(env.DB)
+export async function findSession(db: D1Database, token: string) {
+  const [row] = await drizzle(db)
     .select({
       staff,
       email: user.email,

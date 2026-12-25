@@ -2,6 +2,7 @@ import {
   AccessError,
   policy,
   requireActive,
+  sessionFailure,
   type ActorContext,
   type ProfileChanges,
 } from "../domain/policy.ts";
@@ -17,7 +18,10 @@ export type Credentials = { email: string; password: string };
 export interface Sessions {
   findCurrent(): Promise<ActorContext | null>;
   capture(email: string): Promise<Omit<LoginAttempt, "requestId"> | undefined>;
-  issue(input: Credentials, attempt?: LoginAttempt): Promise<string[] | null>;
+  issue(
+    input: Credentials,
+    attempt?: LoginAttempt,
+  ): Promise<{ actor: ActorContext; cookies: string[] } | null>;
   revoke(sessionId: string): Promise<string[]>;
   allowLogin(source: string): Promise<boolean>;
 }
@@ -32,7 +36,13 @@ export function accessOperations(
     async signIn(input: Credentials, requestId: string) {
       const snapshot = await sessions.capture(input.email);
       // Always invoke the provider, even without an eligible profile.
-      return sessions.issue(input, snapshot && { ...snapshot, requestId });
+      const issued = await sessions.issue(
+        input,
+        snapshot && { ...snapshot, requestId },
+      );
+      // A session revoked during sign-in must give the same generic denial.
+      if (!issued || sessionFailure(issued.actor, now())) return null;
+      return issued;
     },
     async current() {
       return requireActive(await sessions.findCurrent(), now());

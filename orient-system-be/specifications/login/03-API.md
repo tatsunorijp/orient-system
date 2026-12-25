@@ -10,7 +10,7 @@ Follow the general [API.md](../../../specifications/all/API.md) v0.4 conventions
 
 | ID     | Method and route                 | Access                                        | Input and response                                                                           |
 | ------ | -------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| API-01 | POST `/api/auth/sign-in/email`   | Public, rate limited                          | `{email,password}` returns `{"redirect":false}` and Set-Cookie                               |
+| API-01 | POST `/api/auth/sign-in/email`   | Public, rate limited                          | `{email,password}` returns `{redirect: false, data: SessionDTO}` and Set-Cookie              |
 | API-02 | GET `/api/v1/admin/session`      | Valid session                                 | `200` envelope with authenticated identity                                                   |
 | API-03 | POST `/api/auth/sign-out`        | Current session                               | No body required. Returns `{"success":true}` and clears the cookie after verified revocation |
 | API-04 | Protected application routes     | Valid session and authorization               | Result or structured error                                                                   |
@@ -32,7 +32,9 @@ Content-Type: application/json
 {"email":"user@example.com","password":"<password>"}
 ```
 
-On success, query `/api/v1/admin/session` for the profile. Invalid credentials, missing or inactive profiles, locked accounts and stale login attempts return 401 `{"code":"INVALID_EMAIL_OR_PASSWORD","message":"Invalid email or password"}` without setting a cookie. Reject extra fields including `username`, `role` and `isActive`.
+On success, use the [sign-in response](../../documents/API-Contract.md#sign-in) directly. Its `data` matches the session lookup below and includes the persisted domain profile and the new session's expiration. Keep `redirect: false` for existing clients. Use `GET /api/v1/admin/session` on startup or to revalidate access.
+
+Invalid credentials, missing or inactive profiles, locked accounts and stale login attempts return 401 `{"code":"INVALID_EMAIL_OR_PASSWORD","message":"Invalid email or password"}` without setting a cookie. Reject extra fields including `username`, `role` and `isActive`.
 
 Count consecutive incorrect passwords per active account. On the tenth failure, lock the account (isActive=false), record the lock, and revoke all sessions. A correct login resets the counter on an active account. A locked account requires a scripted reset. Public errors must hide the counter and account status. Each source IP has 20 sign-in attempts per UTC minute, including malformed JSON. The next request receives 429 and Retry-After in seconds. Rate limiting is independent of account lockout.
 

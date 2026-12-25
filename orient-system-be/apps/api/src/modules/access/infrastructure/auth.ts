@@ -4,6 +4,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { verifyPassword } from "better-auth/crypto";
 import { drizzle } from "drizzle-orm/d1";
 import { recordFailure } from "./login.ts";
+import { findSession } from "./session.ts";
 import type { LoginAttempt, Credentials } from "../application/access.ts";
 import { eq } from "drizzle-orm";
 import * as schema from "../../../../../../packages/database/schema.ts";
@@ -98,6 +99,11 @@ export function authFor(
   });
 }
 
+export async function findCurrent(env: Bindings, headers: Headers) {
+  const token = await authFor(env).api.signedSession({ headers });
+  return token ? findSession(env.DB, token) : null;
+}
+
 // Drizzle wraps the D1 trigger abort in a query error. Other failures must remain observable.
 function staleLogin(error: unknown) {
   for (let i = 0; i < 5 && error instanceof Error; i++, error = error.cause) {
@@ -118,10 +124,12 @@ export async function issue(
       headers: new Headers({ origin: env.MANAGER_ORIGIN }),
       returnHeaders: true,
     });
-    // Never forward the native token, identity or arbitrary provider headers.
-    if (response.redirect || !headers.has("set-cookie"))
+    if (response.redirect || !response.token || !headers.has("set-cookie"))
       throw new Error("Unexpected sign-in response");
-    return headers.getSetCookie();
+    // Read the committed profile and deadline for this exact session, even
+    // when the browser sent a cookie from an earlier sign-in.
+    const actor = await findSession(env.DB, response.token);
+    return actor ? { actor, cookies: headers.getSetCookie() } : null;
   } catch (error) {
     if ((isAPIError(error) && error.statusCode === 401) || staleLogin(error))
       return null;

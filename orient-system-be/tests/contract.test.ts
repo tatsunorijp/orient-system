@@ -1,6 +1,11 @@
 import { expect, test } from "vitest";
 import { z } from "zod";
-import { credentials, editMe, editUser } from "../packages/contracts/access.ts";
+import {
+  credentials,
+  editMe,
+  editUser,
+  sessionResponse,
+} from "../packages/contracts/access.ts";
 import { openapi } from "../packages/contracts/openapi.ts";
 import {
   create,
@@ -37,7 +42,7 @@ async function check(
   expect(result.headers.get("x-content-type-options")).toBe("nosniff");
   z.uuid().parse(result.headers.get("x-request-id"));
   const schema = documented.content["application/json"].schema;
-  z.fromJSONSchema(schema).parse(await result.json());
+  return z.fromJSONSchema(schema).parse(await result.json());
 }
 
 test("Worker responses match the generated contract for all five operations", async () => {
@@ -66,7 +71,7 @@ test("Worker responses match the generated contract for all five operations", as
     401,
   );
   const result = await request(signIn, "POST", input);
-  await check(login, result, 200);
+  const signedIn = await check(login, result, 200);
   const cookie = result.headers.get("set-cookie")!.split(";")[0];
   expect(cookie.split("=")[0]).toBe(
     openapi.components.securitySchemes.session.name,
@@ -75,7 +80,8 @@ test("Worker responses match the generated contract for all five operations", as
   expect(
     active.headers.get("access-control-expose-headers")?.split(/,\s*/),
   ).toEqual(["X-Request-Id", "Retry-After"]);
-  await check(session, active, 200);
+  const lookup = sessionResponse.parse(await check(session, active, 200));
+  expect(signedIn).toEqual({ redirect: false, data: lookup.data });
   const padded = { name: `\t${"a".repeat(120)}  ` };
   const edited = await request(me, "PATCH", padded, cookie);
   expect(await edited.clone().json()).toMatchObject({

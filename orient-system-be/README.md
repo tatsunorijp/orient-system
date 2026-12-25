@@ -38,15 +38,19 @@ Run the reset command only when recovery is needed. Keep the verified audit refe
 
 Use `https://localhost:8787` with the local Wrangler certificate. The configured Manager origin is `https://localhost:5173`. Browser requests use `credentials: "include"`. Send the exact Manager Origin on mutations. Use JSON for login and profile edits. Logout needs no body. Responses use `Cache-Control: no-store`.
 
-| Method | Path                       | Behavior                                                                                                             |
-| ------ | -------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| POST   | `/api/auth/sign-in/email`  | Accepts only email and password. Returns a host-only Secure, HttpOnly, SameSite=Lax cookie and `{"redirect":false}`. |
-| GET    | `/api/v1/admin/session`    | Returns the current domain user and UTC expiresAt under data.                                                        |
-| PATCH  | `/api/v1/admin/users/me`   | Changes only the authenticated user's name.                                                                          |
-| PATCH  | `/api/v1/admin/users/{id}` | Owners and admins can change name, role and active status. At least one field is required.                           |
-| POST   | `/api/auth/sign-out`       | Revokes the signed-in session and clears its cookie. Other devices remain signed in.                                 |
+See the [API contract](documents/API-Contract.md) for request fields, role permissions, response examples and error handling.
 
-Run `pnpm --silent openapi` to emit OpenAPI 3.1 JSON for all five routes, including cookies, headers, rate limits and error shapes. The two authentication operations use Better Auth's server API. The pinned sign-in response contains a token and technical identity. The HTTP boundary removes both. Wrong passwords, stale login writes, missing accounts, inactive accounts and missing profiles return the same native `INVALID_EMAIL_OR_PASSWORD` response. No catch-all auth handler, signup, password change, public recovery, user listing or test actor is exposed.
+| Method | Path                       | Behavior                                                                                                                 |
+| ------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| POST   | `/api/auth/sign-in/email`  | Accepts email and password. Sets the session cookie and returns `redirect: false` with the user and expiry under `data`. |
+| GET    | `/api/v1/admin/session`    | Returns the current domain user and UTC expiresAt under data.                                                            |
+| PATCH  | `/api/v1/admin/users/me`   | Changes only the authenticated user's name.                                                                              |
+| PATCH  | `/api/v1/admin/users/{id}` | Owners and admins can change name, role and active status. At least one field is required.                               |
+| POST   | `/api/auth/sign-out`       | Revokes the signed-in session and clears its cookie. Other devices remain signed in.                                     |
+
+Use the session returned by sign-in immediately. GET `/api/v1/admin/session` restores or revalidates an existing session. Both operations return the same `data` shape. The host-only cookie is Secure, HttpOnly and SameSite=Lax.
+
+Run `pnpm --silent openapi` to emit OpenAPI 3.1 JSON for all five routes, including cookies, headers, rate limits and error shapes. The two authentication operations use Better Auth's server API. Its token and technical identity stay out of the JSON response. Wrong passwords, stale login writes, missing accounts, inactive accounts and missing profiles return the same native `INVALID_EMAIL_OR_PASSWORD` response. No catch-all auth handler, signup, password change, public recovery, user listing or test actor is exposed.
 
 ## Consistency and security decisions
 

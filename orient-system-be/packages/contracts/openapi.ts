@@ -7,8 +7,8 @@ import {
   name,
   errors,
   invalidLogin,
-  sessionDTO,
-  signedIn,
+  sessionResponse,
+  signInResponse,
   signedOut,
   userDTO,
   userId,
@@ -144,7 +144,7 @@ export const openapi = {
   openapi: "3.1.0",
   info: {
     title: "Orient Manager access",
-    version: "1.0.0",
+    version: "1.1.0",
     description:
       "Send credentials with requests. Only the exact Manager origin may use credentialed CORS and read X-Request-Id and Retry-After when present. OPTIONS preflight returns 204 and allows GET, POST, PATCH and Content-Type. The session expires seven days after login without refresh. Error envelopes include the response request ID except for native login denial.",
   },
@@ -161,12 +161,12 @@ export const openapi = {
         security: [],
         parameters: [origin],
         description:
-          "20 attempts per source IP per UTC minute, including malformed JSON. Ten consecutive incorrect passwords lock the account until operator recovery. Login accepts 1–128 UTF-16 code units.",
+          "Sets the session cookie and returns the same data as getSession. No follow-up lookup is needed. 20 attempts per source IP per UTC minute, including malformed JSON. Ten consecutive incorrect passwords lock the account until operator recovery. Login accepts 1–128 UTF-16 code units.",
         requestBody: requestBody(credentials),
         responses: {
           ...failures([...common, ...inputErrors, "RATE_LIMITED"]),
           200: success(
-            z.strictObject({ redirect: z.literal(signedIn.redirect) }),
+            signInResponse,
             "Creates an independent session with Max-Age=604800.",
           ),
           401: {
@@ -206,7 +206,7 @@ export const openapi = {
         parameters: [{ ...origin, required: false }],
         responses: {
           ...failures(protectedErrors),
-          200: success(z.strictObject({ data: sessionDTO })),
+          200: success(sessionResponse),
         },
       },
     },
