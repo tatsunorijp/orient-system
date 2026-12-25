@@ -1,10 +1,12 @@
 import { expect, test } from "vitest";
 import { cleanup } from "../apps/api/src/modules/access/infrastructure/login.ts";
 
-import { userDTO } from "../packages/contracts/access.ts";
+import { signInResponse, userDTO } from "../packages/contracts/access.ts";
 import {
   db,
   me,
+  password,
+  signIn,
   request,
   login,
   session,
@@ -17,6 +19,47 @@ import {
   state,
   generic,
 } from "./harness.ts";
+
+test("sign-in returns the new session even when another user's cookie is present", async () => {
+  const previous = await create("previous", "admin");
+  const oldCookie = await cookieFor(previous.email);
+  const { id, email } = await create("next", "user");
+  const response = await request(
+    signIn,
+    "POST",
+    { email, password },
+    oldCookie,
+  );
+  expect(response.status).toBe(200);
+  const { data } = signInResponse.parse(await response.json());
+  expect(data.user).toMatchObject({ id, email, role: "user", isActive: true });
+  expect(data.user.lastLoginAt).toBe(
+    new Date(Number((await state(id))?.last_login_at)).toISOString(),
+  );
+  expect(Date.parse(data.expiresAt) - Date.parse(data.user.lastLoginAt!)).toBe(
+    604800000,
+  );
+  const cookie = response.headers.get("set-cookie")!.split(";")[0];
+  expect(await info(cookie)).toEqual(data);
+  expect((await info(oldCookie)).user.id).toBe(previous.id);
+});
+
+test("revocation before the sign-in response withholds the cookie and profile", async () => {
+  const { email } = await create("revoked");
+  await db
+    .prepare(
+      "CREATE TRIGGER revoke_on_insert AFTER INSERT ON auth_sessions BEGIN DELETE FROM auth_sessions WHERE id=NEW.id; END",
+    )
+    .run();
+  try {
+    const response = await login(email);
+    expect(response.status).toBe(401);
+    expect(await json(response)).toEqual(generic);
+    expect(response.headers.has("set-cookie")).toBe(false);
+  } finally {
+    await db.prepare("DROP TRIGGER revoke_on_insert").run();
+  }
+});
 
 test("initial owner, normalized immutable email, independent deadlines and logout", async () => {
   const { id, email } = await create("a+tag", "owner");

@@ -1,4 +1,8 @@
-# Backend decisions
+# Backend documentation
+
+Use the [API contract](API-Contract.md) to integrate the Manager with the backend. It covers endpoints, access by role, request and response examples, and error handling.
+
+## Backend decisions
 
 These records explain accepted choices. See [Architecture](../../specifications/all/Architecture.md) for the current design and the [login index](../specifications/login/README.md) for behavior and validation.
 

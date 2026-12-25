@@ -1,9 +1,8 @@
 import type { Bindings } from "../../env.ts";
 import { accessOperations } from "./application/access.ts";
-import { issue, signOut } from "./infrastructure/auth.ts";
+import { findCurrent, issue, signOut } from "./infrastructure/auth.ts";
 import { capture, limitLogin } from "./infrastructure/login.ts";
 import { profiles } from "./infrastructure/profiles.ts";
-import { findCurrent } from "./infrastructure/session.ts";
 
 export { AccessError, type ActorContext } from "./domain/policy.ts";
 export { accessRoutes } from "./presentation/routes.ts";

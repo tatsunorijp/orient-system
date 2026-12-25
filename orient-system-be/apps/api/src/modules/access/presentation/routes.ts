@@ -6,7 +6,8 @@ import {
   userId,
   userDTO,
   invalidLogin,
-  signedIn,
+  sessionResponse,
+  signInResponse,
   signedOut,
 } from "../../../../../../packages/contracts/access.ts";
 import type { Bindings } from "../../../env.ts";
@@ -17,15 +18,19 @@ import {
   type AppEnv,
 } from "../../../shared/http.ts";
 import type { Access } from "../application/access.ts";
-import type { Profile } from "../domain/policy.ts";
+import type { ActorContext, Profile } from "../domain/policy.ts";
 
-function dto(user: Profile) {
-  return userDTO.parse({
+function userData(user: Profile) {
+  return {
     ...user,
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
     lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
-  });
+  };
+}
+
+function sessionData({ user, expiresAt }: ActorContext) {
+  return { user: userData(user), expiresAt: new Date(expiresAt).toISOString() };
 }
 
 function setCookies(c: Context<AppEnv>, cookies: string[]) {
@@ -43,23 +48,26 @@ export function accessRoutes(
     const access = operations(c);
     if (!(await access.allowLogin(c.req.header("CF-Connecting-IP") ?? "local")))
       throw new HttpError("RATE_LIMITED");
-    const cookies = await access.signIn(
+    const issued = await access.signIn(
       await parseJson(c, credentials),
       c.get("requestId"),
     );
-    if (!cookies) return c.json(invalidLogin, 401);
-    setCookies(c, cookies);
-    return c.json(signedIn);
+    if (!issued) return c.json(invalidLogin, 401);
+    const body = signInResponse.parse({
+      redirect: false,
+      data: sessionData(issued.actor),
+    });
+    setCookies(c, issued.cookies);
+    return c.json(body);
   });
   router.post("/api/auth/sign-out", protect, async (c) => {
     setCookies(c, await operations(c).signOut(requireActor(c)));
     return c.json(signedOut);
   });
   router.get("/api/v1/admin/session", (c) => {
-    const { user, expiresAt } = requireActor(c);
-    return c.json({
-      data: { user: dto(user), expiresAt: new Date(expiresAt).toISOString() },
-    });
+    return c.json(
+      sessionResponse.parse({ data: sessionData(requireActor(c)) }),
+    );
   });
   router.patch("/api/v1/admin/users/me", async (c) => {
     const user = await operations(c).edit(
@@ -68,7 +76,7 @@ export function accessRoutes(
       await parseJson(c, editMe),
       c.get("requestId"),
     );
-    return c.json({ data: dto(user) });
+    return c.json({ data: userDTO.parse(userData(user)) });
   });
   router.patch("/api/v1/admin/users/:id", async (c) => {
     const access = operations(c);
@@ -82,7 +90,7 @@ export function accessRoutes(
       await parseJson(c, editUser),
       c.get("requestId"),
     );
-    return c.json({ data: dto(user) });
+    return c.json({ data: userDTO.parse(userData(user)) });
   });
   return router;
 }

@@ -15,6 +15,7 @@ import {
   error,
   create,
   state,
+  generic,
 } from "./harness.ts";
 
 test("reject invalid login payloads, untrusted origins, public signup and other native routes", async () => {
@@ -140,14 +141,15 @@ test("stale session insertion is indistinguishable from invalid credentials over
     )
     .run();
   try {
-    const stale = await request(signIn, "POST", { email, password });
-    const unknown = await request(signIn, "POST", {
-      email: "unknown@example.com",
-      password,
-    });
-    expect(stale.status).toBe(401);
-    expect(await stale.json()).toEqual(await unknown.json());
-    expect(stale.headers.has("set-cookie")).toBe(false);
+    for (const address of [email, "unknown@example.com"]) {
+      const denied = await request(signIn, "POST", {
+        email: address,
+        password,
+      });
+      expect(denied.status).toBe(401);
+      expect(await denied.json()).toEqual(generic);
+      expect(denied.headers.has("set-cookie")).toBe(false);
+    }
     expect((await state(id))?.last_login_at).toBeNull();
   } finally {
     await db.prepare("DROP TRIGGER simulate_stale").run();

@@ -3,7 +3,7 @@ import { beforeAll, afterAll, expect } from "vitest";
 import { createTestHarness } from "wrangler";
 import { createAccount } from "../apps/api/src/modules/access/operator.ts";
 import type { Bindings } from "../apps/api/src/env.ts";
-import { sessionDTO } from "../packages/contracts/access.ts";
+import { sessionDTO, signInResponse } from "../packages/contracts/access.ts";
 
 const origin = "https://manager.example.com",
   api = "https://api.example.com";
@@ -109,8 +109,9 @@ async function error(
 }
 async function cookieFor(email: string, pw = password) {
   const res = await login(email, pw);
-  expect(await json(res)).toEqual({ redirect: false });
   expect(res.status).toBe(200);
+  const { data } = signInResponse.parse(await json(res));
+  expect(data.user.email).toBe(email.trim().toLowerCase());
   expect(res.headers.get("cache-control")).toBe("no-store");
   expect(res.headers.get("access-control-allow-origin")).toBe(origin);
   expect(res.headers.get("access-control-allow-credentials")).toBe("true");

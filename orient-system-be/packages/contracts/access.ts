@@ -40,13 +40,16 @@ export const sessionDTO = z.strictObject({
   user: userDTO,
   expiresAt: z.iso.datetime(),
 });
+export const sessionResponse = z.strictObject({ data: sessionDTO });
+export const signInResponse = sessionResponse.extend({
+  redirect: z.literal(false),
+});
 export type UserDTO = z.infer<typeof userDTO>;
 export type EditUser = z.infer<typeof editUser>;
 export type UserRole = z.infer<typeof role>;
 
 export { errors, type ErrorCode } from "./errors.ts";
 
-export const signedIn = { redirect: false } as const;
 export const signedOut = { success: true } as const;
 export const invalidLogin = {
   code: "INVALID_EMAIL_OR_PASSWORD",
