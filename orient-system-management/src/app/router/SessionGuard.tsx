@@ -1,13 +1,12 @@
-import { Navigate, Outlet, useLocation, useOutletContext } from "react-router";
+import { Navigate, Outlet, useLocation } from "react-router";
 import { useSession } from "../../features/auth";
-import type { ApiClient } from "../../shared/api/client";
 import { copy } from "../copy";
 import { Loading, Failure } from "../layouts/PublicLayout";
 import { login, safeReturnTo } from "./paths";
 
 export function SessionGuard() {
   const { pathname } = useLocation();
-  const session = useSession(useOutletContext<ApiClient>());
+  const session = useSession();
   switch (session.status) {
     case "pending":
       return <Loading message={copy.checking} />;
@@ -27,6 +26,10 @@ export function SessionGuard() {
         />
       );
     case "verified":
-      return <Outlet />;
+      return (
+        <Outlet
+          key={session.session.user.id + ":" + session.session.user.role}
+        />
+      );
   }
 }
