@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useQuery, type Query } from "@tanstack/react-query";
-import { ApiError, type ApiClient } from "../../../shared/api/client";
+import { ApiError } from "../../../shared/api/client";
+import { useApiClient } from "../../../shared/api/context";
 import { lookupSession, type Lookup } from "../api/session";
 
 export const sessionKey = ["auth", "session"] as const;
@@ -12,7 +13,8 @@ function revalidate(query: Query<Lookup, Error, Lookup, typeof sessionKey>) {
     : false;
 }
 
-export function useSession(request: ApiClient) {
+export function useSession() {
+  const request = useApiClient();
   const { data, error, isFetching, isFetchedAfterMount, isStale, refetch } =
     useQuery({
       queryKey: sessionKey,
@@ -23,7 +25,8 @@ export function useSession(request: ApiClient) {
         if (
           result.status !== "verified" ||
           previous?.status !== "verified" ||
-          previous.session.user.id !== result.session.user.id
+          previous.session.user.id !== result.session.user.id ||
+          previous.session.user.role !== result.session.user.role
         ) {
           // Removing private queries cancels in-flight work. Keep this observer alive
           // so a denial replaces the session without triggering another lookup.
