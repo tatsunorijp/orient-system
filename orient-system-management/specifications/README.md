@@ -1,5 +1,36 @@
-# Manager implementation context
+# Manager Implementation Context
 
-The only remaining temporary reference is the [Figma export audit](design-system/figma-audit.md). It preserves the original variable IDs, alias chains, styles and component measurements for comparison. For current usage, see the [design system guide](../documents/design-system/README.md) and [Select reference](../documents/design-system/select.md).
+This directory contains temporary implementation specifications for active Manager features.
 
-Group temporary requirements, mockups and acceptance criteria by feature. Remove each entry with its files once review is complete. Keep lasting guidance in [documents](../documents/README.md).
+## Context Rules
+
+- Read only the specifications relevant to the current implementation task.
+- Do not inspect unrelated features or backend implementation context unless an explicit dependency requires it.
+- Add feature-specific requirements, phase instructions, design references, and acceptance criteria only when needed.
+- Use the latest approved Figma and HTML prototypes.
+- Do not retain obsolete prototypes, historical design audits, or superseded implementation plans in this directory.
+- Treat specifications as implementation context, not as authorization to begin unrelated work.
+
+## Permanent Documentation
+
+Use the [Manager documentation](../documents/README.md) for established architecture, coding standards, testing conventions, state management, and permanent decisions.
+
+For visual implementation, consult the [Design System guide](../documents/design-system/README.md).
+
+Follow the [Manager AGENTS.md](../AGENTS.md) and repository instructions.
+
+## Specification Lifecycle
+
+1. Add the required context before starting a feature or implementation phase.
+2. Implement and validate the approved scope.
+3. Review the implementation and resolve outstanding issues.
+4. Transfer relevant permanent decisions into the appropriate documents and tests.
+5. Remove temporary specifications and design references when they are no longer needed.
+
+Historical references may be recovered from Git history or provided again when necessary.
+
+## Active Specifications
+
+There are currently no active Manager implementation specifications.
+
+Catalog implementation context will be added when its frontend development begins.

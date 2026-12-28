@@ -4,11 +4,12 @@ Use the [API contract](API-Contract.md) to integrate the Manager with the backen
 
 ## Backend decisions
 
-These records explain accepted choices. See [Architecture](../../specifications/all/Architecture.md) for the current design and the [login index](../specifications/login/README.md) for behavior and validation.
+These records explain accepted choices. See [Architecture](../../specifications/all/Architecture.md) for the current design and the [Manager API contract](API-Contract.md) for access behavior.
 
 - [001 — Worker runtime and module boundaries](001-worker-modules.md)
 - [002 — Better Auth and atomic D1 writes](002-access-consistency.md)
 - [003 — Session delivery, diagnostics and policy proposals](003-session-delivery.md)
+- [004 — Catalog persistence and write boundaries](004-catalog-persistence.md)
 
 ## Verification
 

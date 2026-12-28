@@ -1,5 +1,14 @@
 import { userRoles } from "../access/roles.ts";
-import { sql } from "drizzle-orm";
+import {
+  inventoryUnits,
+  maxMediaBytes,
+  maxScaledStock,
+  maxTimestampMs,
+  mediaTypes,
+  stockScale,
+  textLimits,
+} from "../catalog/values.ts";
+import { sql, type SQL } from "drizzle-orm";
 import {
   check,
   index,
@@ -7,6 +16,7 @@ import {
   sqliteTable,
   text,
   uniqueIndex,
+  type SQLiteColumn,
 } from "drizzle-orm/sqlite-core";
 
 const id = () => text("id").primaryKey();
@@ -130,3 +140,191 @@ export const limits = sqliteTable("login_limits", {
   window: integer("window").notNull(),
   attempts: integer("attempts").notNull(),
 });
+
+// Catalog. SQLite affinity alone still permits fractional and nonnumeric values.
+// DDL has no bound parameters. Only inline static schema constants.
+const constraint = (name: string, expression: SQL) =>
+  check(name, expression.inlineParams());
+
+function integerRange(
+  column: SQLiteColumn,
+  min = 0,
+  max = Number.MAX_SAFE_INTEGER,
+) {
+  const valid = sql`typeof(${column})='integer' AND ${column} BETWEEN ${min} AND ${max}`;
+  return constraint(
+    `${column.name}_range`,
+    column.notNull ? valid : sql`${column} IS NULL OR (${valid})`,
+  );
+}
+
+const timestampRange = (column: SQLiteColumn) =>
+  integerRange(column, 0, maxTimestampMs);
+
+const catalogFields = () => ({
+  id: id(),
+  name: text("name").notNull(),
+  normalizedName: text("normalized_name").notNull(),
+  description: text("description"),
+  sortOrder: integer("sort_order").notNull(),
+  version: integer("version").notNull().default(1),
+  createdAt: date("created_at").notNull(),
+  lastUpdatedAt: date("last_updated_at").notNull(),
+  deletedAt: date("deleted_at"),
+});
+
+function catalogChecks(
+  t: Record<keyof ReturnType<typeof catalogFields>, SQLiteColumn>,
+) {
+  return [
+    constraint(
+      "display_name",
+      sql`typeof(${t.name})='text' AND ${t.name}=trim(${t.name}) AND length(${t.name}) BETWEEN 1 AND ${textLimits.name}`,
+    ),
+    constraint("search_key", sql`typeof(${t.normalizedName})='text'`),
+    constraint(
+      "description_length",
+      sql`length(${t.description}) BETWEEN 1 AND ${textLimits.description}`,
+    ),
+    integerRange(t.sortOrder),
+    integerRange(t.version, 1),
+    timestampRange(t.createdAt),
+    timestampRange(t.lastUpdatedAt),
+    timestampRange(t.deletedAt),
+    constraint(
+      "chronology",
+      sql`${t.createdAt} <= ${t.lastUpdatedAt} AND
+      (${t.version} > 1 OR ${t.createdAt} = ${t.lastUpdatedAt}) AND
+      (${t.deletedAt} IS NULL OR ${t.deletedAt} BETWEEN ${t.createdAt} AND ${t.lastUpdatedAt})`,
+    ),
+  ];
+}
+
+export const categories = sqliteTable("categories", catalogFields(), (t) => [
+  ...catalogChecks(t),
+  uniqueIndex("active_category_name")
+    .on(t.normalizedName)
+    .where(sql`${t.deletedAt} IS NULL`),
+  index("active_category_order")
+    .on(t.sortOrder, t.id)
+    .where(sql`${t.deletedAt} IS NULL`),
+]);
+
+export const mediaAssets = sqliteTable(
+  "media_assets",
+  {
+    key: text("key").primaryKey(),
+    contentType: text("content_type", { enum: mediaTypes }).notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    createdByUserId: text("created_by_user_id")
+      .notNull()
+      .references(() => staff.id, { onDelete: "restrict" }),
+    createdAt: date("created_at").notNull(),
+  },
+  (t) => [
+    constraint(
+      "asset_key",
+      sql`length(${t.key}) > 0 AND ${t.key} NOT IN ('.','..') AND ${t.key} NOT GLOB '*[^a-zA-Z0-9._~-]*'`,
+    ),
+    constraint("asset_type", sql`${t.contentType} IN ${mediaTypes}`),
+    integerRange(t.sizeBytes, 1, maxMediaBytes),
+    timestampRange(t.createdAt),
+    index("assets_by_creator").on(t.createdByUserId),
+  ],
+);
+
+export const products = sqliteTable(
+  "products",
+  {
+    ...catalogFields(),
+    categoryId: text("category_id").references(() => categories.id, {
+      onDelete: "restrict",
+    }),
+    subtitle: text("subtitle"),
+    imageKey: text("image_key").references(() => mediaAssets.key, {
+      onDelete: "restrict",
+    }),
+    imageUrl: text("image_url"),
+    purchasePrice: integer("purchase_price"),
+    salePrice: integer("sale_price"),
+  },
+  (t) => [
+    ...catalogChecks(t),
+    constraint(
+      "subtitle_length",
+      sql`length(${t.subtitle}) BETWEEN 1 AND ${textLimits.subtitle}`,
+    ),
+    constraint(
+      "paired_image",
+      sql`(${t.imageKey} IS NULL) = (${t.imageUrl} IS NULL)`,
+    ),
+    integerRange(t.purchasePrice),
+    integerRange(t.salePrice),
+    index("products_by_category").on(
+      t.categoryId,
+      t.deletedAt,
+      t.sortOrder,
+      t.id,
+    ),
+    index("active_product_name")
+      .on(t.normalizedName, t.id)
+      .where(sql`${t.deletedAt} IS NULL`),
+    index("products_by_image")
+      .on(t.imageKey)
+      .where(sql`${t.imageKey} IS NOT NULL`),
+  ],
+);
+
+const productReference = () =>
+  text("product_id")
+    .primaryKey()
+    .references(() => products.id, { onDelete: "restrict" });
+const enabled = () => integer("is_enabled", { mode: "boolean" }).notNull();
+
+export const productMenu = sqliteTable(
+  "product_menu",
+  {
+    productId: productReference(),
+    isEnabled: enabled(),
+    isAvailable: integer("is_available", { mode: "boolean" })
+      .notNull()
+      .default(true),
+  },
+  (t) => [integerRange(t.isEnabled, 0, 1), integerRange(t.isAvailable, 0, 1)],
+);
+
+export const productInventory = sqliteTable(
+  "product_inventory",
+  {
+    productId: productReference(),
+    isEnabled: enabled(),
+    unit: text("unit", { enum: inventoryUnits }).notNull(),
+    stockQuantityScaled: integer("stock_quantity_scaled").notNull(),
+    minimumStockScaled: integer("minimum_stock_scaled"),
+  },
+  (t) => [
+    integerRange(t.isEnabled, 0, 1),
+    constraint("inventory_unit", sql`${t.unit} IN ${inventoryUnits}`),
+    integerRange(t.stockQuantityScaled, 0, maxScaledStock),
+    integerRange(t.minimumStockScaled, 0, maxScaledStock),
+    constraint(
+      "whole_quantities",
+      sql`${t.unit} NOT IN ('unit','pair') OR
+    (${t.stockQuantityScaled} % ${stockScale} = 0 AND (${t.minimumStockScaled} IS NULL OR ${t.minimumStockScaled} % ${stockScale} = 0))`,
+    ),
+  ],
+);
+
+export const menuOrder = sqliteTable(
+  "menu_order",
+  {
+    id: integer("id").primaryKey(),
+    orderVersion: integer("order_version").notNull().default(1),
+    lastUpdatedAt: date("last_updated_at").notNull(),
+  },
+  (t) => [
+    constraint("singleton", sql`${t.id} = 1`),
+    integerRange(t.orderVersion, 1),
+    timestampRange(t.lastUpdatedAt),
+  ],
+);

@@ -21,8 +21,8 @@ Use strict TypeScript, pnpm and GitHub Actions for continuous integration. Check
 
 Keep working instructions in these three AGENTS.md files. Use each package README for setup and commands. Record lasting behavior, conventions and decisions in the responsible package's `documents/` directory.
 
-Start with the relevant layer and feature. Read only the sections needed for the task.
+Read only the implementation context relevant to the active task. Do not inspect specifications belonging to unrelated features or application layers unless required by an explicit dependency.
 
 - For Manager work, use the [Manager documents](orient-system-management/documents/README.md). Temporary implementation material lives in `orient-system-management/specifications/`.
-- For backend work, use the [backend decisions](orient-system-be/documents/README.md) and the relevant feature in `orient-system-be/specifications/`, such as [login](orient-system-be/specifications/login/README.md).
+- For backend work, use the [backend decisions](orient-system-be/documents/README.md) and the relevant feature in `orient-system-be/specifications/`.
 - For shared context, consult [product scope](specifications/all/Product.md), [functionality](specifications/all/Functionalities.md), [architecture](specifications/all/Architecture.md), [models](specifications/all/Models.md) or [API](specifications/all/API.md).

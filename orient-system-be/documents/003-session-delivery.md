@@ -48,7 +48,7 @@ Emit a single request event with request ID, instance, route template, method, d
 
 ## Policy proposals requiring approval
 
-The six-character minimum, ten consecutive failures, manual recovery and fixed seven-day sessions remain in force. The native provider hashes a password even for an unknown email in the pinned version. Eligible wrong passwords also require a counter write. Generic responses reduce enumeration signals but cannot guarantee equal latency. Measure distributions on authorized staging traffic. Keep provider upgrade checks in the [login specification](../specifications/login/04-Architecture.md#sessions-and-better-auth).
+The six-character minimum, ten consecutive failures, manual recovery and fixed seven-day sessions remain in force. The native provider hashes a password even for an unknown email in the pinned version. Eligible wrong passwords also require a counter write. Generic responses reduce enumeration signals but cannot guarantee equal latency. Measure distributions on authorized staging traffic. Follow the [provider upgrade checks](002-access-consistency.md#provider-upgrades).
 
 | Priority | Risk and possible change                                                                                        | Trade-off and migration                                                                                                                                                       |
 | -------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

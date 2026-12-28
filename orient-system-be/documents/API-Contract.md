@@ -248,6 +248,6 @@ A network failure or 5xx response does not establish whether the user is signed 
 
 ## Machine-readable contract
 
-Run `pnpm --silent openapi` in `orient-system-be` to print the OpenAPI 3.1 JSON with the operation IDs above, security requirements, headers and schemas. For local testing, see the [setup guide](../../README.md#first-setup). The [access specification](../specifications/login/03-API.md) explains the feature requirements.
+Run `pnpm --silent openapi` in `orient-system-be` to print the OpenAPI 3.1 JSON with the operation IDs above, security requirements, headers and schemas. For local testing, see the [setup guide](../../README.md#first-setup). See [session delivery](003-session-delivery.md) for sign-in failures and cleanup.
 
 When generating a JavaScript client, check that the validator uses Unicode mode (`u`) for the `UserDTO.name` response pattern. It uses `\p{Cc}` to exclude control characters. Without Unicode mode, a validator can reject a valid name such as `Chen` and accept control characters.
