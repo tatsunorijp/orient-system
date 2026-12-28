@@ -9,6 +9,7 @@ These records explain accepted choices. See [Architecture](../../specifications/
 - [001 — Worker runtime and module boundaries](001-worker-modules.md)
 - [002 — Better Auth and atomic D1 writes](002-access-consistency.md)
 - [003 — Session delivery, diagnostics and policy proposals](003-session-delivery.md)
+- [004 — Catalog persistence and write boundaries](004-catalog-persistence.md)
 
 ## Verification
 

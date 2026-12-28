@@ -15,6 +15,20 @@
       "when": 1798046987470,
       "tag": "0001_access_invariants",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798415047588,
+      "tag": "0002_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798415047992,
+      "tag": "0003_menu_order_seed",
+      "breakpoints": true
     }
   ]
 }

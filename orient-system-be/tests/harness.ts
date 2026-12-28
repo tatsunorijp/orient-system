@@ -40,11 +40,12 @@ const server = createTestHarness({
   ],
 });
 let db: D1Database, env: Bindings;
-async function migrate(db: D1Database) {
+async function migrate(db: D1Database, start = 0, end?: number) {
   const dir = "packages/database/migrations";
   for (const file of readdirSync(dir)
     .filter((f) => f.endsWith(".sql"))
-    .sort()) {
+    .sort()
+    .slice(start, end)) {
     const statements = readFileSync(dir + "/" + file, "utf8")
       .split("--> statement-breakpoint")
       .map((s) => s.trim())
@@ -56,7 +57,7 @@ beforeAll(async () => {
   await server.listen();
   env = await server.getWorker<Bindings>().getEnv();
   db = env.DB;
-  await migrate(db);
+  await server.getWorker<Bindings>().applyD1Migrations("DB");
 }, 60000);
 afterAll(() => server.close());
 

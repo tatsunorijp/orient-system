@@ -40,6 +40,7 @@ export default ts.config(
     files: [
       "apps/api/src/modules/*/{domain,application}/**/*.ts",
       "packages/access/**/*.ts",
+      "packages/catalog/**/*.ts",
     ],
     rules: {
       "no-restricted-imports": [
