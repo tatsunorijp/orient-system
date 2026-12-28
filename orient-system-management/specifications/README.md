@@ -31,6 +31,4 @@ Historical references may be recovered from Git history or provided again when n
 
 ## Active Specifications
 
-There are currently no active Manager implementation specifications.
-
-Catalog implementation context will be added when its frontend development begins.
+[Catalog FE-01 — Design System Components](catalog/phases/FE-01-Design-System.md) is active through code review. It covers reusable controls and the visual loading modal. Operation orchestration belongs to FE-02.

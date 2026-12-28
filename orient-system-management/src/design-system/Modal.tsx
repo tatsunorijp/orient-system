@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, useId, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useId,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import { Button, IconButton } from "./Actions";
 import { Icon } from "./Icon";
@@ -11,6 +17,34 @@ interface ModalProps {
   children?: ReactNode;
 }
 
+function useModalDialog(
+  open: boolean,
+  initialFocus?: RefObject<HTMLElement | null>,
+) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!open || !dialog) return;
+    const opener = document.activeElement;
+    const previousDialog = opener?.closest("dialog");
+    dialog.showModal();
+    initialFocus?.current?.focus({ preventScroll: true });
+    return () => {
+      const active = document.activeElement;
+      dialog.close();
+      // A newer dialog may already own focus. Native close normally restores it.
+      if (active !== document.body && !dialog.contains(active)) return;
+      if (opener instanceof HTMLElement && opener.isConnected) {
+        opener.focus({ preventScroll: true });
+      }
+      if (document.activeElement === document.body && previousDialog?.open) {
+        previousDialog.focus({ preventScroll: true });
+      }
+    };
+  }, [open, initialFocus]);
+  return ref;
+}
+
 export function Modal({
   open,
   title,
@@ -19,17 +53,7 @@ export function Modal({
   children,
 }: ModalProps) {
   const id = useId();
-  const ref = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    if (!open || !dialog) return;
-    const opener = document.activeElement;
-    dialog.showModal();
-    return () => {
-      dialog.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    };
-  }, [open]);
+  const ref = useModalDialog(open);
   if (!open) return null;
   return createPortal(
     <dialog
@@ -98,5 +122,60 @@ export function Alert({
         </div>
       )}
     </Modal>
+  );
+}
+
+export function LoadingModal({
+  open,
+  title,
+  description,
+}: {
+  open: boolean;
+  title: string;
+  description?: string;
+}) {
+  const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const ref = useModalDialog(open, heading);
+  if (!open) return null;
+  return createPortal(
+    <dialog
+      data-ui="loading-modal"
+      closedby="none"
+      ref={ref}
+      aria-labelledby={id}
+      aria-describedby={description ? id + "-description" : undefined}
+      onCancel={(event) => event.preventDefault()}
+    >
+      <svg
+        aria-hidden="true"
+        width="40"
+        height="40"
+        viewBox="0 0 40 40"
+        fill="none"
+        strokeWidth="3"
+      >
+        <circle cx="20" cy="20" r="18.5" stroke="var(--border)" />
+        <path
+          d="M20 1.5 A18.5 18.5 0 0 1 38.5 20"
+          stroke="var(--focus)"
+          strokeLinecap="round"
+        />
+      </svg>
+      <div role="status" className="mt-4 grid gap-2">
+        <h2 ref={heading} id={id} className="text-heading-3" tabIndex={-1}>
+          {title}
+        </h2>
+        {description && (
+          <p
+            id={id + "-description"}
+            className="text-body-small text-text-muted"
+          >
+            {description}
+          </p>
+        )}
+      </div>
+    </dialog>,
+    document.body,
   );
 }

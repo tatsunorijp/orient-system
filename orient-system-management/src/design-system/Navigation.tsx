@@ -118,3 +118,43 @@ export function Tabs({
     </div>
   );
 }
+
+export function ExpandableSection({
+  label,
+  expanded,
+  onChange,
+  trailing,
+  children,
+}: {
+  label: string;
+  expanded: boolean;
+  onChange: (expanded: boolean) => void;
+  trailing?: ReactNode;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div data-ui="expandable-section">
+      <div className="flex flex-wrap items-center gap-3 bg-surface-muted px-5 py-2">
+        <button
+          type="button"
+          className="text-heading-3 flex min-h-10 grow basis-40 items-center gap-3 text-start"
+          aria-expanded={expanded}
+          aria-controls={id}
+          onClick={() => onChange(!expanded)}
+        >
+          <Icon name={expanded ? "ChevronDown" : "ChevronRight"} size={16} />
+          {label}
+        </button>
+        {trailing != null && (
+          <div className="text-caption text-text-muted flex flex-wrap items-center gap-2">
+            {trailing}
+          </div>
+        )}
+      </div>
+      <div id={id} hidden={!expanded}>
+        {children}
+      </div>
+    </div>
+  );
+}

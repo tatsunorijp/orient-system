@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { StoryObj } from "@storybook/react-vite";
 import {
   TextField,
+  TextArea,
   Checkbox,
   Switch,
   MultiSelect,
@@ -44,6 +45,24 @@ export const Fields: StoryObj = {
         />
         <TextField label="Status" disabled placeholder="Unavailable" />
         <TextField label="Code" readOnly value="A16" />
+        <TextField label="Cantidad" inputMode="numeric" />
+        <TextField
+          label="Medida"
+          inputMode="decimal"
+          hint="Escribí un valor."
+        />
+        <TextArea
+          label="Notas"
+          placeholder="Opcional"
+          hint="Podés usar varias líneas."
+        />
+        <TextArea
+          label="Resumen"
+          defaultValue="Primera línea"
+          error="Revisá el texto."
+        />
+        <TextArea label="Lectura" value="Texto de ejemplo" readOnly />
+        <TextArea label="Inactivo" placeholder="No disponible" disabled />
       </div>
       <div className="grid max-w-80 content-start gap-4">
         <TextField
