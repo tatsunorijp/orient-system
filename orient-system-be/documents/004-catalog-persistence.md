@@ -26,7 +26,7 @@ Administrative DTOs accept UTC ISO timestamps representable in D1 milliseconds. 
 
 ## Before accepting business writes
 
-**BE-02 is a prerequisite for every catalog mutation**, including deletes, multipart uploads and reorder. Authenticate and authorize before replay. Check a UUID idempotency key for the same actor, operation and request fingerprint before evaluating versions. Reject conflicting reuse. Commit the guarded mutation, audit and replay record atomically in D1. Default retention is 24 hours. Keep credentials and session secrets out of replay records. Access operations need separate review.
+Use [the BE-02 write port](005-idempotency.md) for **every catalog mutation**, including deletes, multipart uploads and reorder. Authenticate and authorize before replay. Check a UUID idempotency key for the same actor, operation and request fingerprint before evaluating versions. Reject conflicting reuse. Commit the guarded mutation, audit and replay record atomically in D1. Default retention is 24 hours. Keep credentials and session secrets out of replay records. See the [Access applicability matrix](005-idempotency.md#access-applicability) for existing writes.
 
 Row checks cannot enforce final state across tables. Immediate triggers for price and membership could reject valid intermediate states. Future use cases must guard against concurrent changes inside the same atomic write.
 

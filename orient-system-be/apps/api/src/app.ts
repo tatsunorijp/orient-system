@@ -1,3 +1,4 @@
+import { IdempotencyError } from "./modules/idempotency/index.ts";
 import { Hono } from "hono";
 import {
   createAccess,
@@ -17,7 +18,9 @@ export function createApp() {
   app.use("*", observeRequest);
   app.onError((error, c) => {
     const code =
-      error instanceof AccessError || error instanceof HttpError
+      error instanceof AccessError ||
+      error instanceof IdempotencyError ||
+      error instanceof HttpError
         ? error.code
         : "SERVICE_UNAVAILABLE";
     return errorResponse(c, code, error);

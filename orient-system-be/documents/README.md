@@ -10,6 +10,7 @@ These records explain accepted choices. See [Architecture](../../specifications/
 - [002 — Better Auth and atomic D1 writes](002-access-consistency.md)
 - [003 — Session delivery, diagnostics and policy proposals](003-session-delivery.md)
 - [004 — Catalog persistence and write boundaries](004-catalog-persistence.md)
+- [005 — Durable idempotency for business writes](005-idempotency.md)
 
 ## Verification
 

@@ -7,6 +7,7 @@ import { profiles } from "./infrastructure/profiles.ts";
 
 export { AccessError, type ActorContext } from "./domain/policy.ts";
 export { accessRoutes } from "./presentation/routes.ts";
+export { currentPermission } from "./infrastructure/session.ts";
 export { cleanup } from "./infrastructure/login.ts";
 
 export function createAccess(env: Bindings, headers: Headers) {

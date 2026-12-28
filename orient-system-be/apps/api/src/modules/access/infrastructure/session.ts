@@ -1,4 +1,5 @@
-import { and, eq } from "drizzle-orm";
+import type { UserRole } from "../../../../../../packages/access/roles.ts";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import {
   staff,
@@ -56,4 +57,19 @@ export async function discardSession(db: D1Database, token: string) {
     store.select({ id: session.id }).from(session).where(exact),
   ]);
   if (remaining.length) throw new Error("Session discard unconfirmed");
+}
+
+// Embed this read in the caller's primary lookup or atomic write. A missing
+// row means the session is revoked, inactive or no longer matches the actor.
+export function currentPermission(
+  actor: ActorContext,
+  roles: readonly UserRole[],
+) {
+  return sql`SELECT CASE
+      WHEN s.expires_at <= max(${Date.now()}, round(unixepoch('subsec') * 1000)) THEN 'SESSION_EXPIRED'
+      WHEN a.role NOT IN ${roles} THEN 'FORBIDDEN'
+      ELSE NULL END AS denial
+    FROM staff_users a JOIN auth_sessions s ON s.user_id=a.auth_subject
+    WHERE a.id=${actor.user.id} AND s.id=${actor.sessionId}
+      AND a.is_active=1 AND s.access_version=a.access_version`;
 }

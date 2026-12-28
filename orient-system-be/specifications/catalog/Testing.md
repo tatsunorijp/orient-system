@@ -1,4 +1,10 @@
-# Catalog BE-01 — testing and acceptance
+# Catalog testing and acceptance
+
+- [BE-02 acceptance matrix](Testing-BE-02.md) covers the shared write infrastructure. Run `pnpm test:idempotency` from the backend.
+- [Backend verification](../../documents/testing.md) describes the suites and the full gate.
+- The BE-01 regression matrix below remains applicable to later phases.
+
+## Models, persistence and contracts
 
 Follow the existing backend testing guide and use the current local D1/Wrangler test harness or extend it narrowly. No external services, production/staging database or R2 required. Use isolated test fixtures with fictional data. A test of a mocked DB does not prove a SQLite constraint.
 
@@ -21,20 +27,6 @@ Follow the existing backend testing guide and use the current local D1/Wrangler 
 
 Include new catalog source, contracts and schema in the existing measured scope; inspect `vitest.config.ts`. Preserve thresholds and meaningful assertions; don't exclude catalog files because application layers are deferred. Report actual coverage by existing convention, including any gaps in runtime-only SQLite invariants. Add focused integration tests using the actual migration SQL and local D1. Test constraints directly, including raw SQL where useful; do not rely only on Zod validation for DB guarantees. Test domain pure functions without mocking framework dependencies. No test-only routes in production.
 
-## Commands
+## Migrations
 
-From `orient-system-be`, with pinned pnpm and supported Node version:
-
-```sh
-pnpm install --frozen-lockfile
-pnpm check
-pnpm coverage
-pnpm --silent openapi
-pnpm bundle
-```
-
-Generate migrations with `pnpm db:generate` using the repository's Drizzle config. Apply locally using the existing harness or `pnpm db:migrate` only against an explicitly isolated local database; verify both upgrade and fresh migration paths. `pnpm bundle` is the existing Wrangler dry-run, not a deployment. Do not apply migrations remotely. Check that migration generation produces no unintended edits to access tables. Run relevant tests after fixes and report actual pass/fail/skip results.
-
-## Final report
-
-List files changed; explain schema choices and migration sequence; identify domain/DB/contract enforcement and deferred cross-table invariants; report commands and results, coverage and gaps; record discrepancies or assumptions; confirm no new callable catalog routes, no auth regressions observed, no remote operations, no commit/push/deploy. Do not claim verification that was not run. Stop after BE-01.
+Generate migrations with `pnpm db:generate` using the repository Drizzle configuration. Test upgrades and fresh installation with the isolated Wrangler harness. Review every schema difference and preserve earlier SQL, snapshots and custom triggers.

@@ -1,3 +1,8 @@
+import {
+  maxOperationLength,
+  maxResponseBytes,
+  maxRetentionMs,
+} from "../idempotency/policy.ts";
 import { userRoles } from "../access/roles.ts";
 import {
   inventoryUnits,
@@ -13,6 +18,7 @@ import {
   check,
   index,
   integer,
+  primaryKey,
   sqliteTable,
   text,
   uniqueIndex,
@@ -326,5 +332,69 @@ export const menuOrder = sqliteTable(
     constraint("singleton", sql`${t.id} = 1`),
     integerRange(t.orderVersion, 1),
     timestampRange(t.lastUpdatedAt),
+  ],
+);
+
+export const idempotencyRecords = sqliteTable(
+  "idempotency_records",
+  {
+    actorId: text("actor_id")
+      .notNull()
+      .references(() => staff.id, { onDelete: "restrict" }),
+    operation: text("operation").notNull(),
+    key: text("key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    responseStatus: integer("response_status").notNull(),
+    responseBody: text("response_body"),
+    createdAt: date("created_at").notNull(),
+    expiresAt: date("expires_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.actorId, t.operation, t.key] }),
+    index("idempotency_expiry").on(t.expiresAt),
+    constraint(
+      "operation_name",
+      sql`typeof(${t.operation})='text'
+      AND length(${t.operation}) BETWEEN 1 AND ${maxOperationLength}
+      AND length(CAST(${t.operation} AS BLOB))=length(${t.operation})
+      AND ${t.operation} NOT GLOB '*[^a-z0-9.]*' AND ${t.operation} GLOB '[a-z]*.v[1-9]*'`,
+    ),
+    constraint(
+      "idempotency_uuid",
+      sql`typeof(${t.key})='text' AND length(CAST(${t.key} AS BLOB))=36
+      AND ${t.key} GLOB '????????-????-[1-8]???-[89ab]???-????????????'
+      AND length(replace(${t.key},'-',''))=32 AND ${t.key} NOT GLOB '*[^0-9a-f-]*'`,
+    ),
+    constraint(
+      "request_digest",
+      sql`typeof(${t.requestHash})='text' AND length(${t.requestHash})=64
+      AND length(CAST(${t.requestHash} AS BLOB))=64 AND ${t.requestHash} NOT GLOB '*[^0-9a-f]*'`,
+    ),
+    constraint(
+      "success_snapshot",
+      sql`(${t.responseStatus}=204 AND ${t.responseBody} IS NULL) OR
+      (${t.responseStatus} IN (200,201) AND typeof(${t.responseBody})='text'
+      AND length(CAST(${t.responseBody} AS BLOB)) <= ${maxResponseBytes}
+      AND instr(${t.responseBody},char(0))=0 AND json_valid(${t.responseBody}) AND json_type(${t.responseBody})='object')`,
+    ),
+    timestampRange(t.createdAt),
+    timestampRange(t.expiresAt),
+    constraint(
+      "retention",
+      sql`${t.expiresAt}-${t.createdAt} BETWEEN 1 AND ${maxRetentionMs}`,
+    ),
+  ],
+);
+
+// Migration 0006 marks expected conflicts before these disjoint checks.
+// Every other attempted insert still fails, leaving no scratch rows.
+export const writeAssertions = sqliteTable(
+  "write_assertions",
+  {
+    failure: text("failure").notNull(),
+  },
+  (t) => [
+    check("idempotency_precondition_failed", sql`${t.failure}<>'precondition'`),
+    check("idempotency_invariant_failed", sql`${t.failure}='precondition'`),
   ],
 );
