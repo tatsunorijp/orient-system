@@ -14,5 +14,22 @@ export interface IdempotentWrite<Input extends SemanticInput> {
   execute(context: WriteContext, input: Input): Promise<Snapshot>;
 }
 
-// Adapters translate this into the operation's version/reference conflict.
-export class PreconditionFailed extends Error {}
+export const assertionReasons = [
+  "VERSION_MISMATCH",
+  "REFERENCE_CHANGED",
+  "UNIQUE_CONFLICT",
+  "MEMBERSHIP_CHANGED",
+] as const;
+
+export type PreconditionReason =
+  (typeof assertionReasons)[number] | "AFFECTED_ROWS_MISMATCH";
+
+// Only the operation adapter knows which conflicts it can safely translate.
+export class PreconditionFailed extends Error {
+  readonly reason: PreconditionReason;
+
+  constructor(reason: PreconditionReason) {
+    super(reason);
+    this.reason = reason;
+  }
+}

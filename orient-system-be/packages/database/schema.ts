@@ -386,8 +386,8 @@ export const idempotencyRecords = sqliteTable(
   ],
 );
 
-// Only failing predicates attempt insertion. These disjoint checks reject
-// every row and distinguish a stale business condition from an internal fault.
+// Migration 0006 marks expected conflicts before these disjoint checks.
+// Every other attempted insert still fails, leaving no scratch rows.
 export const writeAssertions = sqliteTable(
   "write_assertions",
   {

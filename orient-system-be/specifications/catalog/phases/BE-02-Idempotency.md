@@ -11,7 +11,7 @@ Deliver the smallest reusable infrastructure that makes every future Catalog dat
 3. Existing catalog [models](../Models.md) and [contracts](../Contracts.md) only where needed for future integration boundaries; BE-01 is already merged.
 4. Inspect `packages/database/schema.ts`, migration journal/snapshots, `packages/contracts/errors.ts`, `packages/contracts/openapi.ts`, `apps/api/src/shared/{http,manager,failure}.ts`, `apps/api/src/index.ts`, Access public actor interface, guarded writes in Access infrastructure, `tests/harness.ts`, `tests/concurrency.test.ts`, `tests/issuance.test.ts`, migration tests, `vitest.config.ts`, `wrangler.json`, staging template/validation and package scripts.
 
-Baseline reviewed: `5d1be43b1b0df6deecbf5d6175419705c2b568c9`. The user has merged PR #4. Verify current main and do not discard local modifications.
+The BE-02 quality review covers `feature-products/be-02` at `23c8e4baa2c44e7855af08a50381a7a14daca5ac`. Preserve unrelated changes and all historical migrations.
 
 ## Implementation sequence
 
@@ -27,10 +27,13 @@ Baseline reviewed: `5d1be43b1b0df6deecbf5d6175419705c2b568c9`. The user has merg
 - Implement authoritative lookup/replay, conflict detection, expiry, bounded atomic execution and outcome recovery. Recheck authorization at the relevant database boundary. Build trusted response snapshots before the write commits.
 - Integrate header parsing and stable error definitions as reusable opt-in presentation helpers. No production route uses them yet. Preserve existing Access HTTP behavior and OpenAPI paths. Document how a later opted-in route adds CORS support and its required header to OpenAPI.
 - Extend the existing scheduled cleanup entry point, which currently invokes Access cleanup on the hourly cron `17 * * * *`. Keep Access cleanup semantics; run both cleanup tasks independently, report failures safely and fail the scheduled invocation if either fails. Use the current per-instance DB binding. Do not add another cron or cloud service unless an explicit documented dependency requires it.
+- Require trusted preconditions and immediate direct row-count checks on each set-based write. Keep one required audit and one completion. Verify nonempty postconditions after the audit and before completion. Validate the aggregate budgets in [decision 005](../../../documents/005-idempotency.md) before dispatch.
+- Add static assertion markers without changing the historical schema. Reconcile before returning typed conflicts. Fail closed on unknown errors or inconsistent predictions. Incompatible releases may lose replay compatibility. Preserve compatible records and current fingerprint vectors.
 
 ### C. Prove the design with actual D1
 
 - Use a test-only representative mutation that updates a product/category or an isolated fixture counter with a version/precondition, writes the existing audit row and saves the response. Include a multi-statement mutation with a late failure and a guarded zero-row failure after an earlier write. Prefer real Catalog fixture rows when practical. Test-only endpoints, fixtures, triggers and helpers must never be exported or registered by the production Worker. Do not add a permanent demo/counter table or seed to production migrations.
+- Exercise active product unlinking, historical links, soft deletion and one order revision change for empty categories and categories with more than sixteen products. Verify membership changes including equal-count swaps, stale derived counts, trigger effects, postcondition failures and boundary budgets. Keep the example test-only.
 - Exercise two independent callers sharing one local D1, including lost response after commit, races, expired rows and authorization changes. Test instance isolation using the existing second local Worker/binding. Confirm the implementation cannot be bypassed through an exposed unprotected mutation; no new catalog routes are registered.
 - Follow the [acceptance matrix](../Testing-BE-02.md). Maintain all coverage thresholds. Include shared infrastructure and helpers in production coverage scope. Do not use mocks as proof of SQLite/D1 transaction behavior.
 

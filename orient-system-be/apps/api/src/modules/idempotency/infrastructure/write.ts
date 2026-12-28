@@ -1,10 +1,12 @@
 import { sql, type SQL } from "drizzle-orm";
-import { SQLiteSyncDialect } from "drizzle-orm/sqlite-core";
+import { maxStatements, prepare } from "./batch.ts";
 import { AccessError, currentPermission } from "../../access/index.ts";
 import { OperationFailure, runOperation } from "../../../shared/failure.ts";
 import {
+  assertionReasons,
   PreconditionFailed,
   type IdempotentWrite,
+  type PreconditionReason,
   type WriteContext,
 } from "../application/write.ts";
 import { identify } from "../domain/fingerprint.ts";
@@ -17,35 +19,68 @@ import {
 import { databaseTime, expiryPredicate } from "./expiry.ts";
 import { snapshot } from "./snapshot.ts";
 
+export interface Assertion {
+  condition: SQL;
+  reason: (typeof assertionReasons)[number];
+}
+
+export interface WriteStep {
+  statement: SQL;
+  expectedChanges: number;
+}
+
+type RequiredList<T> = readonly [T, ...T[]];
+
 export type WritePlan =
   | { kind: "rejected"; error: Error }
-  | { kind: "noop"; condition: SQL; response: unknown }
+  | { kind: "noop"; preconditions: RequiredList<Assertion>; response: unknown }
   | {
       kind: "change";
-      condition?: SQL;
-      writes: readonly [SQL, ...SQL[]];
+      preconditions: RequiredList<Assertion>;
+      writes: RequiredList<WriteStep>;
       audit: { action: string; resourceId: string };
+      postconditions: RequiredList<SQL>;
       response: unknown;
     };
 
 const now = sql.raw(databaseTime);
 const expired = sql.raw(expiryPredicate);
-const dialect = new SQLiteSyncDialect();
-const encoder = new TextEncoder();
-function prepare(db: D1Database, statement: SQL) {
-  const query = dialect.sqlToQuery(statement);
-  if (query.params.length > 100 || query.sql.length > 16_000)
+const maxStepChanges = 10_000;
+const maxBatchChanges = 20_000;
+
+// Limit each list before expanding it. prepare() checks the entire batch.
+function required<T>(items: readonly T[]) {
+  if (!items.length || items.length > maxStatements)
     throw new OperationFailure("database");
-  let budget = 128 * 1024;
-  for (const value of query.params) {
-    if (value === null || Number.isFinite(value)) continue;
-    if (typeof value !== "string" || value.length > 65_536)
+  return items;
+}
+
+function assertThat(
+  condition: SQL,
+  failure: Assertion["reason"] | "postcondition",
+) {
+  return sql`INSERT INTO write_assertions SELECT ${failure} WHERE NOT coalesce((${condition}), 0)`;
+}
+
+function appendChange(batch: SQL[], writes: readonly WriteStep[]) {
+  let total = 0;
+  for (const { statement, expectedChanges } of writes) {
+    if (
+      !Number.isSafeInteger(expectedChanges) ||
+      expectedChanges < 0 ||
+      expectedChanges > maxStepChanges ||
+      total + expectedChanges > maxBatchChanges
+    )
       throw new OperationFailure("database");
-    const bytes = encoder.encode(value).length;
-    budget -= bytes;
-    if (bytes > 65_536 || budget < 0) throw new OperationFailure("database");
+    total += expectedChanges;
+    // No intervening SQL. SQLite counts direct DML only, excluding triggers.
+    batch.push(
+      statement,
+      sql`INSERT INTO write_assertions SELECT 'AFFECTED_ROWS_MISMATCH' WHERE changes() <> ${expectedChanges}`,
+    );
   }
-  return db.prepare(query.sql).bind(...query.params);
+  // An empty secondary set is valid. A wholly empty effect needs a guarded noop.
+  if (!total) throw new OperationFailure("database");
 }
 
 type Lookup = {
@@ -69,12 +104,11 @@ function scoped(
 
   async function lookup() {
     const row = await runOperation("database", () =>
-      prepare(
-        db,
+      prepare(db, [
         sql`SELECT denial, request_hash, response_status, response_body
         FROM (${permission}) AS permission LEFT JOIN idempotency_records
         ON denial IS NULL AND ${scope} AND NOT (${expired})`,
-      ).first<Lookup>(),
+      ])[0].first<Lookup>(),
     );
     if (!row) throw new AccessError("UNAUTHENTICATED");
     if (row.denial) throw new AccessError(row.denial);
@@ -88,8 +122,6 @@ function scoped(
     plan: Exclude<WritePlan, { kind: "rejected" }>,
     ttl: number,
   ) {
-    if (plan.kind === "noop" && !plan.condition)
-      throw new OperationFailure("database");
     const result = snapshot(
       op,
       op.status,
@@ -100,27 +132,26 @@ function scoped(
       sql`INSERT INTO write_assertions SELECT 'authorization' WHERE NOT EXISTS (${authorized})`,
       sql`DELETE FROM idempotency_records WHERE ${scope} AND ${expired}`,
     ];
-    if (plan.condition)
-      batch.push(
-        sql`INSERT INTO write_assertions SELECT 'precondition' WHERE NOT coalesce((${plan.condition}), 0)`,
-      );
-    if (plan.kind === "change") {
-      if (!plan.writes.length || plan.writes.length > 16)
+    const reasons: PreconditionReason[] = [];
+    for (const { condition, reason } of required(plan.preconditions)) {
+      if (!assertionReasons.includes(reason))
         throw new OperationFailure("database");
-      // changes() refers to the immediately preceding top-level DML, excluding
-      // trigger effects. Every required statement must affect exactly one row.
-      for (const write of plan.writes) {
-        batch.push(
-          write,
-          sql`INSERT INTO write_assertions SELECT 'precondition' WHERE changes() <> 1`,
-        );
-      }
+      reasons.push(reason);
+      batch.push(assertThat(condition, reason));
+    }
+    if (plan.kind === "change") {
+      reasons.push("AFFECTED_ROWS_MISMATCH");
+      appendChange(batch, required(plan.writes));
       batch.push(
         sql`INSERT INTO audit_logs(id,actor_user_id,action,resource_id,request_id,created_at)
           VALUES (${crypto.randomUUID()},${actorId},${plan.audit.action},${plan.audit.resourceId},${requestId},${now})`,
         sql`INSERT INTO write_assertions SELECT 'audit' WHERE changes() <> 1`,
       );
-    }
+      // Check the predicted state after business and audit triggers have run.
+      // A broken prediction is an invariant failure, never a client conflict.
+      for (const condition of required(plan.postconditions))
+        batch.push(assertThat(condition, "postcondition"));
+    } else if (plan.kind !== "noop") throw new OperationFailure("database");
     // Strict insertion arbitrates concurrent winners. A duplicate aborts
     // the entire batch, including any business writes and audit above.
     batch.push(
@@ -129,7 +160,7 @@ function scoped(
         WHERE EXISTS (${authorized})`,
       sql`INSERT INTO write_assertions SELECT 'completion' WHERE changes() <> 1`,
     );
-    const statements = batch.map((statement) => prepare(db, statement));
+    const statements = prepare(db, batch);
     try {
       const acknowledgement = await db.batch(statements);
       if (
@@ -138,13 +169,16 @@ function scoped(
       )
         throw new OperationFailure("database");
     } catch (error) {
-      if (
-        error instanceof Error &&
-        /CHECK constraint failed: idempotency_precondition_failed\b/.test(
-          error.message,
-        )
-      )
-        throw new PreconditionFailed();
+      // Match only complete, reserved trigger errors emitted by migration 0006.
+      // Provider format changes and unrelated SQL constraints fail closed.
+      if (error instanceof Error) {
+        const reason = reasons.find(
+          (name) =>
+            error.message ===
+            `D1_ERROR: IDEMPOTENCY_${name}: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_TRIGGER)`,
+        );
+        if (reason) throw new PreconditionFailed(reason);
+      }
       throw new OperationFailure("database");
     }
     return result;

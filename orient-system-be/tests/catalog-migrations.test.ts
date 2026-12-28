@@ -40,6 +40,7 @@ test("Drizzle history is linked and the catalog leaves the access snapshot intac
     [{ columns: ["actor_id", "operation", "key"] }],
   );
   expect(write_assertions).toBeDefined();
+  expect(snapshots[6].tables).toEqual(snapshots[5].tables);
 });
 
 test("Drizzle checks, foreign keys and indexes match the latest migration snapshot", () => {
@@ -217,8 +218,33 @@ test("an access-only installation keeps its data and triggers on upgrade", async
       )
       .raw();
   const priorTriggers = await triggers();
-  await migrate(other, 5);
+  await migrate(other, 5, 6);
   expect(await triggers()).toEqual(priorTriggers);
+  const key = crypto.randomUUID();
+  await other
+    .prepare(
+      "INSERT INTO idempotency_records VALUES (?,'test.item.v1',?,?,204,NULL,1,86400001)",
+    )
+    .bind(profile, key, "a".repeat(64))
+    .run();
+  const records = () =>
+    other.prepare("SELECT * FROM idempotency_records").raw();
+  const saved = await records();
+  await migrate(other, 6);
+  expect(await records()).toEqual(saved);
+  const upgraded = await triggers();
+  expect(
+    upgraded.filter(([name]) => name !== "idempotency_assertion_reason"),
+  ).toEqual(priorTriggers);
+  expect(upgraded).toHaveLength(priorTriggers.length + 1);
+  await expect(
+    other
+      .prepare("INSERT INTO write_assertions VALUES ('VERSION_MISMATCH')")
+      .run(),
+  ).rejects.toThrow("IDEMPOTENCY_VERSION_MISMATCH");
+  expect(await other.prepare("SELECT * FROM write_assertions").raw()).toEqual(
+    [],
+  );
   await expect(
     other
       .prepare("UPDATE products SET normalized_name='' WHERE id='item'")

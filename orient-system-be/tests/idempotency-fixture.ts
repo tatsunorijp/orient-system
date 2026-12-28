@@ -124,16 +124,42 @@ export function increment(database = db): Plan {
     if (!amount)
       return {
         kind: "noop",
-        condition: sql`EXISTS(SELECT 1 FROM products JOIN product_inventory ON id=product_id WHERE id=${id} AND version=${expectedVersion} AND stock_quantity_scaled=${stock} AND last_updated_at=${updated})`,
+        preconditions: [
+          {
+            reason: "VERSION_MISMATCH",
+            condition: sql`EXISTS(SELECT 1 FROM products JOIN product_inventory ON id=product_id
+            WHERE id=${id} AND deleted_at IS NULL AND version=${expectedVersion}
+              AND stock_quantity_scaled=${stock} AND last_updated_at=${updated})`,
+          },
+        ],
         response: { data: { id, version: expectedVersion, stock, updated } },
       };
     const next = Date.now();
     return {
       kind: "change",
       audit,
+      preconditions: [
+        {
+          reason: "REFERENCE_CHANGED",
+          condition: sql`EXISTS(SELECT 1 FROM products WHERE id=${id} AND deleted_at IS NULL)`,
+        },
+      ],
       writes: [
-        sql`UPDATE product_inventory SET stock_quantity_scaled=stock_quantity_scaled+${amount} WHERE product_id=${id} AND stock_quantity_scaled=${stock}`,
-        sql`UPDATE products SET version=version+1,last_updated_at=${next} WHERE id=${id} AND version=${expectedVersion} AND last_updated_at=${updated}`,
+        {
+          statement: sql`UPDATE product_inventory SET stock_quantity_scaled=stock_quantity_scaled+${amount}
+            WHERE product_id=${id} AND stock_quantity_scaled=${stock}`,
+          expectedChanges: 1,
+        },
+        {
+          statement: sql`UPDATE products SET version=version+1,last_updated_at=${next}
+            WHERE id=${id} AND version=${expectedVersion} AND last_updated_at=${updated}`,
+          expectedChanges: 1,
+        },
+      ],
+      postconditions: [
+        sql`EXISTS(SELECT 1 FROM products JOIN product_inventory ON id=product_id
+          WHERE id=${id} AND deleted_at IS NULL AND version=${expectedVersion + 1}
+            AND stock_quantity_scaled=${stock + amount} AND last_updated_at=${next})`,
       ],
       response: {
         data: {

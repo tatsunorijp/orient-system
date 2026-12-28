@@ -35,10 +35,23 @@ test("DB-17/21/25 opt-in HTTP errors and 204 across independent verified session
     async ({ path: { id }, query: { expectedVersion } }) => ({
       kind: "change",
       response: null,
-      writes: [
-        sql`DELETE FROM product_inventory WHERE product_id=${id}`,
-        sql`DELETE FROM products WHERE id=${id} AND version=${expectedVersion}`,
+      preconditions: [
+        {
+          reason: "VERSION_MISMATCH",
+          condition: sql`EXISTS(SELECT 1 FROM products WHERE id=${id} AND version=${expectedVersion})`,
+        },
       ],
+      writes: [
+        {
+          statement: sql`DELETE FROM product_inventory WHERE product_id=${id}`,
+          expectedChanges: 1,
+        },
+        {
+          statement: sql`DELETE FROM products WHERE id=${id} AND version=${expectedVersion}`,
+          expectedChanges: 1,
+        },
+      ],
+      postconditions: [sql`NOT EXISTS(SELECT 1 FROM products WHERE id=${id})`],
       audit: { action: "test.delete", resourceId: id },
     }),
   );

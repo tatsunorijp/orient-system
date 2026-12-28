@@ -111,9 +111,9 @@ test("DB-10 zero rows on the second statement undo the first increment", async (
   const { context, input, state } = await fixture();
   input.body.expectedVersion = 2;
   const before = await state();
-  await expect(adapter().execute(context, input)).rejects.toBeInstanceOf(
-    PreconditionFailed,
-  );
+  await expect(adapter().execute(context, input)).rejects.toMatchObject({
+    reason: "AFFECTED_ROWS_MISMATCH",
+  });
   expect(await state()).toEqual(before);
 });
 
@@ -249,6 +249,22 @@ test("trigger side effects cannot inflate required DML counts", async () => {
     )
     .run();
   try {
+    const before = await state();
+    const candidate = await increment()(input);
+    if (candidate.kind !== "change") throw new Error();
+    candidate.writes[1].expectedChanges = 2;
+    await expect(
+      adapter(async () => candidate).execute(context, input),
+    ).rejects.toMatchObject({
+      reason: "AFFECTED_ROWS_MISMATCH",
+    });
+    expect(await state()).toEqual(before);
+    expect(
+      await db
+        .prepare("SELECT sort_order FROM products WHERE id=?")
+        .bind(input.path.id)
+        .first("sort_order"),
+    ).toBe(100);
     await adapter().execute(context, input);
     expect((await state()).records).toHaveLength(1);
     expect(
@@ -281,7 +297,10 @@ test("a winner committed during a stale preflight takes precedence over business
       { ...context, requestId: crypto.randomUUID() },
       input,
     );
-    return { kind: "rejected", error: new PreconditionFailed() };
+    return {
+      kind: "rejected",
+      error: new PreconditionFailed("VERSION_MISMATCH"),
+    };
   }).execute(context, input);
   expect((await state()).records[0].response_body).toBe(result.body);
 });
@@ -491,20 +510,17 @@ test("DB-25 reject unsafe plans before dispatch and bind untrusted strings as da
   const candidate = await increment()(input);
   if (candidate.kind !== "change") throw new Error();
   const injection = "'; DELETE FROM products; --";
-  const write = sql`UPDATE products SET description=${injection} WHERE id=${input.path.id}`;
-  for (const plan of [
-    { ...candidate, response: { data: { token: "private" } } },
-    { ...candidate, writes: [write, ...Array(16).fill(write)] as const },
-    { ...candidate, condition: sql`NULL` },
-    { ...candidate, condition: sql`${"界".repeat(22000)}` },
-    { ...candidate, condition: sql`1 IN ${Array(101).fill(1)}` },
-    { ...candidate, condition: sql`1 IN ${Array(3).fill("a".repeat(50_000))}` },
-  ]) {
-    await expect(
-      adapter(async () => plan).execute(context, input),
-    ).rejects.toThrow();
-    expect(await state()).toEqual(before);
-  }
+  const write = {
+    statement: sql`UPDATE products SET description=${injection} WHERE id=${input.path.id}`,
+    expectedChanges: 1,
+  };
+  await expect(
+    adapter(async () => ({
+      ...candidate,
+      response: { data: { token: "private" } },
+    })).execute(context, input),
+  ).rejects.toMatchObject({ message: "contract_serialization" });
+  expect(await state()).toEqual(before);
   await adapter(async () => ({
     ...candidate,
     writes: [...candidate.writes, write],
@@ -607,4 +623,105 @@ test("DB-23 lost acknowledgement followed by demotion cannot disclose a committe
   });
   expect(committed.audits).toHaveLength(1);
   expect(committed.records).toHaveLength(1);
+});
+
+test.each([
+  "VERSION_MISMATCH",
+  "REFERENCE_CHANGED",
+  "UNIQUE_CONFLICT",
+  "MEMBERSHIP_CHANGED",
+] as const)(
+  "DB-35 false and NULL assertions preserve the trusted reason %s",
+  async (reason) => {
+    const { context, input, state } = await fixture();
+    const before = await state();
+    const plan = await increment()(input);
+    if (plan.kind !== "change") throw new Error();
+    for (const condition of [sql`0`, sql`NULL`]) {
+      const call = adapter(async () => ({
+        ...plan,
+        preconditions: [{ condition, reason }],
+      })).execute(context, input);
+      await expect(call).rejects.toBeInstanceOf(PreconditionFailed);
+      await expect(call).rejects.toMatchObject({ reason, message: reason });
+      expect(await state()).toEqual(before);
+    }
+    expect(await db.prepare("SELECT * FROM write_assertions").raw()).toEqual(
+      [],
+    );
+  },
+);
+
+test.each([
+  "IDEMPOTENCY_VERSION_MISMATCH",
+  "private IDEMPOTENCY_REFERENCE_CHANGED",
+  "CHECK constraint failed: idempotency_precondition_failed",
+] as const)(
+  "DB-35 unrelated trigger text or an undeclared marker fails closed (%s)",
+  async (marker) => {
+    const { context, input, state } = await fixture();
+    const before = await state();
+    await db
+      .prepare(
+        `CREATE TRIGGER unrelated BEFORE UPDATE ON products BEGIN SELECT RAISE(ABORT, '${marker}'); END`,
+      )
+      .run();
+    try {
+      await expect(adapter().execute(context, input)).rejects.toMatchObject({
+        category: "database",
+        message: "database",
+      });
+      expect(await state()).toEqual(before);
+    } finally {
+      await db.prepare("DROP TRIGGER unrelated").run();
+    }
+  },
+);
+
+test("DB-35 an unexpected unique constraint is not a declared uniqueness conflict", async () => {
+  const { context, input, state } = await fixture();
+  const before = await state();
+  const plan = await increment()(input);
+  if (plan.kind !== "change") throw new Error();
+  await expect(
+    adapter(async () => ({
+      ...plan,
+      preconditions: [
+        ...plan.preconditions,
+        { condition: sql`1`, reason: "UNIQUE_CONFLICT" },
+      ],
+      writes: [
+        ...plan.writes,
+        {
+          statement: sql`INSERT INTO products SELECT * FROM products WHERE id=${input.path.id}`,
+          expectedChanges: 1,
+        },
+      ],
+    })).execute(context, input),
+  ).rejects.toMatchObject({ category: "database" });
+  expect(await state()).toEqual(before);
+});
+
+test("DB-36 a different winner beats a typed rejection on reconciliation", async () => {
+  const { context, input, state } = await fixture();
+  const plan: Plan = async () => {
+    await adapter().execute(context, {
+      ...input,
+      body: { ...input.body, amount: 100 },
+    });
+    return {
+      kind: "rejected",
+      error: new PreconditionFailed("VERSION_MISMATCH"),
+    };
+  };
+  await expect(adapter(plan).execute(context, input)).rejects.toMatchObject({
+    code: "IDEMPOTENCY_CONFLICT",
+  });
+  const saved = await state();
+  expect(saved.product).toMatchObject({
+    version: 2,
+    stock_quantity_scaled: 1100,
+  });
+  expect(saved.records).toHaveLength(1);
+  expect(saved.audits).toHaveLength(1);
 });

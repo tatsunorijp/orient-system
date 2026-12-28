@@ -13,7 +13,7 @@ Default retention is 24 hours (86,400,000 ms), measured from the database-clock 
 - Fingerprint SHA-256 over UTF-8 deterministic serialization of a structured envelope: fingerprint format version, stable operation, method, canonical path parameters/target IDs, validated semantic query (including delete expectedVersion), and validated normalized request payload. Include expectedVersion/expectedOrderVersion and all effect-changing inputs. Exclude cookies, authorization headers, request ID, time, generated server IDs and nonsemantic HTTP formatting. Use Worker Web Crypto, no new crypto dependency.
 - Canonical object keys sorted recursively using a stable locale-independent ordering. Preserve array order, strings, booleans, explicit null, numeric values, and omission where omission has different semantics (particularly PATCH). Normalize only according to actual Zod/domain rules. Defaults on create can produce the same fingerprint as explicitly supplied equivalent values. Do not inject PATCH defaults. Reject unsupported/ambiguous data (nonfinite numbers, unexpected undefined in arrays, cycles, non-JSON objects); serialize ordinary validated JSON without ambiguous delimiters. Bound depth and input size; preserve existing request limits. Test key order and nested values, including `__proto__` as data if accepted by the canonicalizer; avoid prototype mutation.
 - Repeated query/header values must not be collapsed silently. Future multipart fingerprint uses validated metadata and digest of actual bytes, not multipart boundaries, transient filenames or just the file length. Implement only JSON/no-body canonicalization now; document the multipart extension point, no R2 in BE-02.
-- Keep fingerprint interpretation stable across deployments for at least the retention window. A format/version change must include a compatibility plan; never silently turn a retry into a distinct scope. Do not store raw request bodies or credentials.
+- Keep operation IDs and fingerprints deterministic within the supported contract. Incompatible releases may lose replay compatibility. Preserve compatible records, reject a different digest and fail closed on an undecodable snapshot. Do not migrate old fingerprints, register historical decoders or purge records on deployment. A renamed operation has independent scope. Reconcile uncertain activity across incompatible releases. Do not store raw request bodies or credentials.
 
 ## 3. Persistent record
 
@@ -68,36 +68,18 @@ BE-02 may extend the closed error registry and implement opt-in parsing/mapping 
 
 A generic `await fn(); await saveRecord()` wrapper, in-memory mutex, KV cache, a persistent claim written separately before the business operation, or a post-commit audit write cannot provide the required guarantee. D1 does not expose interactive transactions around arbitrary async callbacks. Use a single `DB.batch()` of prepared statements (or one equivalent atomic SQL operation). Do not emit BEGIN/COMMIT/SAVEPOINT SQL through D1.
 
-Recommended starting algorithm: completed-record-only transaction. Keep the choice of implementation in infrastructure and make the contract hard to misuse. The following is a design, not literal executable SQL:
+Use the completed-record-only design in [decision 005](../../documents/005-idempotency.md). The read-only planner can reject with a known business failure, supply an explicit guarded no-op or describe a change. Keep SQL in infrastructure. Use trusted Drizzle templates and bind all data.
 
-```text
-optional primary lookup (authorized; existing result wins)
-prepare operation-specific validated write plan
-ONE atomic D1 batch:
-    delete expired row for exactly this scope, using database clock
-    assert no live record for scope (or rely on a strict unique INSERT later)
-    assert current session and permission
-    assert version, active references, expected membership and other conditions
-    apply guarded business changes (possibly several statements)
-    assert expected mutation counts / successful no-op conditions
-    insert required audit row(s)
-    insert completed replay record with unique scope and original success snapshot
-    return committed snapshot
-if error or response uncertain:
-    authoritative authorized lookup of scope
-    replay / conflict if matching live outcome is present
-    otherwise return proven business failure or unknown-outcome 503
-```
+1. Check current authorization and look up the live scope on the primary. On a miss, prepare and validate the operation-specific snapshot. Every plan that can commit requires nonempty preconditions.
+2. In one batch, assert current authorization, delete only the expired scoped row and evaluate each `Assertion { condition: SQL, reason }`. False and SQL NULL must abort. Recheck every mutable dependency, including state, references, versions, uniqueness, complete membership and derived fields. For an explicit no-op, prove effective equality and all response values, then proceed directly to completion.
+3. A change requires nonempty `WriteStep { statement: SQL, expectedChanges: number }` entries. Immediately follow each top-level DML with a transactional assertion on `changes()`. Exclude trigger effects. Zero is valid only for a proven empty set alongside a real change. Every mandatory step needs a positive expectation. Counts alone cannot establish identity or effective changes. Use guarded set operations and safe version arithmetic.
+4. Insert the mandatory audit and assert exactly one insertion. Evaluate nonempty SQL postconditions after all business and audit effects. Compare final state with the predicted response, including derived counts. A false or NULL postcondition is a service failure and rolls back the entire batch. Never fetch a new response after commit.
+5. Recheck authority on the strict unique completion insert and assert exactly one insertion. Do not suppress errors or rely on JavaScript checks for rollback. Any failure must restore the prior state including an expired row.
+6. On rejected plans, failed batches or unconfirmed delivery, reconcile as in §5. Only exact, reserved trigger markers for this plan may identify a typed `PreconditionFailed`. The server selects `VERSION_MISMATCH`, `REFERENCE_CHANGED`, `UNIQUE_CONFLICT` or `MEMBERSHIP_CHANGED`. Only the executor selects `AFFECTED_ROWS_MISMATCH`. The operation owns translation of proven business conflicts. Treat unexplained counts, internal invariants, provider errors and unrelated constraints as service failures. No raw exception data or persistent scratch rows.
 
-Use strict unique insertion, not `INSERT OR IGNORE`/`ON CONFLICT DO NOTHING` followed by unconditional effects. If relying on a final unique insertion, a competing batch must roll back every preceding effect and audit. An alternative claim-first design is allowed only if claim and completion are within one transaction and there is no possibility of a committed incomplete D1-only record. Prove equivalent semantics with D1 tests.
+Bound the final emitted batch, including internal SQL, before dispatch. Use at most 64 statements, 1,024 bindings, 128 KiB SQL and 512 KiB string bindings. Each statement allows 100 parameters, 16,000 UTF-8 SQL bytes and 128 KiB of strings with 64 KiB per string. Expected direct business rows must be nonnegative safe integers up to 10,000 per step and total 1–20,000 per change. Review indexed predicates, scans, trigger work and bounded preflight independently. Never take limits from a client or split a logical transaction to get under a ceiling.
 
-Critical: `UPDATE ... WHERE version=?` affecting zero rows is not a SQL failure. Every failed required precondition must either abort the batch before any commit (e.g. a narrowly scoped assertion constraint/trigger that raises ABORT) or make **all** dependent writes including audit and completion impossible in a provably atomic conditional design. An exception thrown after inspecting `meta.changes` cannot roll back an already committed batch. If using a helper assertion table, keep it minimal, ensure no committed scratch rows, and justify its migration and isolation. If relying on `changes()`, verify statement adjacency and trigger behavior; do not use counts from a different statement or shared mutable connection state. No swallowing unexpected errors or treating zero rows as success without explicit no-op logic.
-
-Where the response depends on values read before the transaction, guard every relevant dependency (not just one version if others affect the result). For server-generated IDs and timestamps, use one trusted candidate across statements and replay the winner, not a newly generated candidate. If necessary use an operation-specific SQL response projection in the batch. Never build the stored response by a separate post-commit fetch; later edits could race. Prevalidate response bytes, status and structure before commit; SQL-generated responses must be bounded and constructed from explicitly allowed fields. Return only the committed snapshot. No callback that performs arbitrary I/O inside an imagined transaction.
-
-Test with a real D1 mutation that is not naturally idempotent (counter increment or a versioned quantity increment) and a multi-step effect. No production demonstration route/table. The interface should be reusable by future CRUD adapters, not a hardcoded product service. Domain/application code sees narrow ports and typed outcomes; D1 statement construction lives in infrastructure. Avoid overgeneralizing until BE-03 proves the first actual consumer.
-
-Use the existing D1 binding directly (primary reads) for this mechanism, not read-replica stale sessions, caches or global mutable state. If read replication is enabled in the future, replay/reconciliation reads must start from authoritative state. Respect D1 query/batch/parameter limits and bound work; do not implement menu bulk writes yet. A network timeout does not imply rollback. No automatic retry loop is required in this phase; the same protected operation may be retried explicitly. Never generate a new key to recover an unknown outcome.
+Use the primary D1 binding for authoritative lookup and reconciliation. Preserve same-key recovery on ambiguous outcomes without automatic retries. Exercise versioned stock and test-only category plans against local D1. Include empty and populated category deletion, equal-size swaps, stale `productCount`, trigger changes, late rollback, typed failures and exact replay. Leave production Catalog routes for later phases.
 
 ## 7. Expiry and scheduled maintenance
 
@@ -120,3 +102,8 @@ Verify against the pinned Wrangler/D1 runtime and tests, not only documentation:
 - https://developers.cloudflare.com/d1/platform/limits/ (bounded work)
 - https://developers.cloudflare.com/d1/best-practices/read-replication/ (authoritative reads)
 - https://developers.cloudflare.com/workers/runtime-apis/handlers/scheduled/ (maintenance lifecycle)
+- https://developers.cloudflare.com/d1/best-practices/query-d1/ (conditional updates)
+- https://www.sqlite.org/c3ref/changes.html (direct affected rows)
+- https://www.sqlite.org/lang_createtrigger.html (static abort markers)
+- https://www.sqlite.org/lang_returning.html (trigger visibility)
+- https://learn.microsoft.com/en-us/ef/core/saving/concurrency (optimistic version checks)
