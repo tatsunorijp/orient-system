@@ -1,10 +1,7 @@
-import { readFileSync } from "node:fs";
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { managerCsp } from "./manager-csp";
 
 const apiBaseUrl = "https://api-staging.example.test";
-const policy = readFileSync("infrastructure/cloudflare/_headers", "utf8")
-  .match(/Content-Security-Policy: (.+)/)?.[1]
-  ?.replace("<zone>", "example.test");
 const sessionUrl = apiBaseUrl + "/api/v1/admin/session";
 
 async function mockSession(
@@ -280,7 +277,7 @@ for (const theme of ["light", "dark"] as const) {
     async ({ page }) => {
       await page.emulateMedia({ colorScheme: theme });
       await page.setViewportSize({ width: 1440, height: 900 });
-      if (!policy) throw new Error("Missing Manager CSP");
+      const policy = managerCsp();
       const violations: string[] = [];
       page.on("console", (message) => {
         if (/content security policy/i.test(message.text()))

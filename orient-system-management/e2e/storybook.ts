@@ -1,13 +1,14 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
 export async function story(page: Page, id: string, theme = "light") {
-  await page.goto(
+  const response = await page.goto(
     "http://127.0.0.1:4174/iframe.html?viewMode=story&id=" +
       id +
       "&globals=theme:" +
       theme,
   );
   await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+  return response;
 }
 
 export function color(

@@ -1,4 +1,5 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { fixtureURL, updateCaller } from "./caller";
 import { color, story } from "./storybook";
 
 // Drive the story's external state from the test while the trigger is inert.
@@ -82,6 +83,41 @@ for (const theme of ["light", "dark"]) {
       await page.setViewportSize({ width: 320, height: 480 });
       await expect(dialog).toBeInViewport({ ratio: 1 });
       await expect(dialog).toHaveCSS("width", "288px");
+      expect(await dialog.boundingBox()).toMatchObject({ x: 16, width: 288 });
+      await page.setViewportSize({ width: 320, height: 200 });
+      await dialog.getByRole("heading").evaluate((node) => {
+        node.textContent += "Processing".repeat(12);
+      });
+      await dialog.locator("p").evaluate((node) => {
+        node.textContent = "A longer description with details. ".repeat(12);
+      });
+      await expect(dialog).toBeInViewport({ ratio: 1 });
+      await expect(dialog).toHaveCSS("height", "168px");
+      await expect(dialog).toHaveCSS("overflow-y", "auto");
+      expect(
+        await dialog.evaluate(
+          (node) =>
+            node.scrollWidth <= node.clientWidth &&
+            node.scrollHeight > node.clientHeight,
+        ),
+      ).toBe(true);
+      await expect(ring).toBeInViewport({ ratio: 1 });
+      await dialog.getByRole("heading").press("End");
+      await expect
+        .poll(() =>
+          dialog.evaluate((node) => {
+            const text = node.querySelector("p");
+            return (
+              node.scrollTop > 0 &&
+              text &&
+              text.getBoundingClientRect().bottom <=
+                node.getBoundingClientRect().bottom
+            );
+          }),
+        )
+        .toBe(true);
+      await expect(ring).not.toBeInViewport();
+      await expect(page.locator("html")).toHaveCSS("overflow", "hidden");
       await complete(trigger);
       await expect(trigger).toBeFocused();
       await expect(page.locator("dialog")).toHaveCount(0);
@@ -94,45 +130,105 @@ for (const theme of ["light", "dark"]) {
   );
 }
 
-test("LoadingModal stacks over a native editor and respects newer dialogs", async ({
+async function expectUnlocked(page: Page) {
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await expect(page.locator(":modal")).toHaveCount(0);
+  await expect(page.locator("html")).not.toHaveCSS("overflow", "hidden");
+}
+
+for (const kind of ["editor", "alert"]) {
+  test(
+    "Strict Mode loading blocks and restores the React " + kind,
+    async ({ page }) => {
+      await page.goto(
+        kind === "editor" ? fixtureURL + "?controlled" : fixtureURL,
+      );
+      const opener = page.getByRole("button", { name: "Open " + kind });
+      const dialogs = page.locator("dialog:modal");
+      const save = page.getByRole("button", { name: "Save" });
+      const close = page.getByRole("button", { name: "Close", exact: true });
+      for (const dismissal of ["Escape", "Close"]) {
+        await opener.click();
+        await expect(close).toBeFocused();
+        const box = await close.boundingBox();
+        if (!box) throw new Error("Missing close button");
+        await save.press("Enter");
+        const loading = page.getByRole("dialog", { name: "Working" });
+        await expect(dialogs).toHaveCount(2);
+        await expect(loading.getByRole("heading")).toBeFocused();
+        // The underlying Close button is outside the narrower loading card.
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.click(4, 4);
+        await page.keyboard.press("Escape");
+        for (const key of ["Tab", "Shift+Tab", "Enter", "Space"]) {
+          await page.keyboard.press(key);
+          await expect(
+            page.locator('dialog[data-ui="modal"] :focus'),
+          ).toHaveCount(0);
+        }
+        await expect(loading).toBeVisible();
+        await expect(dialogs).toHaveCount(2);
+        await updateCaller(page, "Finish");
+        await expect(save).toBeFocused();
+        await expect(dialogs).toHaveCount(1);
+        await expect(page.locator("html")).toHaveCSS("overflow", "hidden");
+        if (dismissal === "Escape") await page.keyboard.press("Escape");
+        else await close.click();
+        await expect(opener).toBeFocused();
+        await expectUnlocked(page);
+      }
+    },
+  );
+}
+
+test("closing both React dialogs returns focus to the editor opener", async ({
   page,
 }) => {
-  await story(page, "feedback--loading", "dark");
-  const opener = page.locator("#storybook-root button");
-  await opener.evaluate((button) => {
-    const editor = document.createElement("dialog");
-    editor.setAttribute("aria-label", "Editor");
-    editor.dataset.ui = "modal";
-    button.before(editor);
-    editor.append(button);
-    editor.showModal();
-  });
+  await page.goto(fixtureURL + "?controlled");
+  const opener = page.getByRole("button", { name: "Open editor" });
   await opener.click();
-  const dialogs = page.locator("dialog:modal");
-  await expect(dialogs).toHaveCount(2);
-  await expect(page.getByRole("heading")).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(dialogs).toHaveCount(2);
-  await complete(opener);
-  await expect(dialogs).toHaveCount(1);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator("dialog:modal")).toHaveCount(2);
+  await updateCaller(page, "Finish both");
+  await expectUnlocked(page);
   await expect(opener).toBeFocused();
-  await expect(page.locator("html")).toHaveCSS("overflow", "hidden");
-  await opener.click();
-  await expect(dialogs).toHaveCount(2);
-  await page.evaluate(() => {
-    const dialog = document.createElement("dialog");
-    dialog.append(document.createElement("button"));
-    document.body.append(dialog);
-    dialog.showModal();
-  });
-  const newest = page.locator("body > dialog:last-child button");
+});
+
+for (const change of ["Remove", "Disable"]) {
+  test(
+    change + " the loading opener and keep focus inside the editor",
+    async ({ page }) => {
+      await page.goto(fixtureURL);
+      await page.getByRole("button", { name: "Open editor" }).click();
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect(
+        page.getByRole("heading", { name: "Working" }),
+      ).toBeFocused();
+      await updateCaller(page, change + " action");
+      await updateCaller(page, "Finish");
+      await expect(page.getByRole("dialog", { name: "Editor" })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expectUnlocked(page);
+    },
+  );
+}
+
+test("a newer React dialog retains focus and unmount releases the top layer", async ({
+  page,
+}) => {
+  await page.goto(fixtureURL);
+  await page.getByRole("button", { name: "Open editor" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await updateCaller(page, "Open newer");
+  const newest = page.getByRole("button", { name: "Close newer" });
+  await expect(page.locator("dialog:modal")).toHaveCount(3);
   await expect(newest).toBeFocused();
-  await complete(opener);
-  await expect(dialogs).toHaveCount(2);
+  await updateCaller(page, "Finish");
+  await expect(page.locator("dialog:modal")).toHaveCount(2);
   await expect(newest).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(dialogs).toHaveCount(1);
-  await page.keyboard.press("Escape");
-  await expect(dialogs).toHaveCount(0);
-  await expect(page.locator("html")).not.toHaveCSS("overflow", "hidden");
+  await newest.click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator("dialog:modal")).toHaveCount(2);
+  await updateCaller(page, "Unmount");
+  await expectUnlocked(page);
 });

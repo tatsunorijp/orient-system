@@ -30,14 +30,21 @@ function useModalDialog(
     dialog.showModal();
     initialFocus?.current?.focus({ preventScroll: true });
     return () => {
-      const active = document.activeElement;
       dialog.close();
-      // A newer dialog may already own focus. Native close normally restores it.
-      if (active !== document.body && !dialog.contains(active)) return;
-      if (opener instanceof HTMLElement && opener.isConnected) {
+      // React may detach the portal before cleanup or leave focus inside it
+      // until unmount. Respect native restoration and any newer focus owner.
+      const needsFocus = () =>
+        document.activeElement === document.body ||
+        dialog.contains(document.activeElement);
+      if (!needsFocus()) return;
+      if (
+        opener instanceof HTMLElement &&
+        opener.isConnected &&
+        !opener.matches(":disabled")
+      ) {
         opener.focus({ preventScroll: true });
       }
-      if (document.activeElement === document.body && previousDialog?.open) {
+      if (needsFocus() && previousDialog?.isConnected && previousDialog.open) {
         previousDialog.focus({ preventScroll: true });
       }
     };

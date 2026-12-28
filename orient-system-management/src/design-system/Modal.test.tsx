@@ -85,6 +85,25 @@ test.each(["editor", "confirmation"])(
   },
 );
 
+test("does not attempt to focus an opener disabled while loading", () => {
+  function view(loading: boolean, disabled: boolean) {
+    return (
+      <>
+        <Button disabled={disabled}>Start</Button>
+        <LoadingModal open={loading} title="Working" />
+      </>
+    );
+  }
+  const { rerender } = render(view(false, false));
+  const opener = screen.getByRole("button");
+  opener.focus();
+  const focus = vi.spyOn(opener, "focus");
+  rerender(view(true, false));
+  rerender(view(true, true));
+  rerender(view(false, true));
+  expect(focus).not.toHaveBeenCalled();
+});
+
 test("does not restore a disconnected opener or take focus from a newer dialog", () => {
   function stack(showButton: boolean, loading: boolean, other: boolean) {
     return (

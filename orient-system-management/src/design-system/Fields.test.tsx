@@ -1,6 +1,7 @@
 import { createRef } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
+import imageStory from "./ImageUploadField.stories";
 import { TextArea, TextField, ImageUploadField } from "./index";
 
 const password = {
@@ -247,4 +248,47 @@ test("emits only selected files, preserves the caller preview on cancel and allo
   expect(input).toBeInvalid();
   expect(input).toHaveAccessibleDescription("Invalid file.");
   expect(screen.getByRole("button")).toBeDisabled();
+});
+
+test("the image example releases only retired previews, including on unmount", () => {
+  const createObjectURL = vi
+    .fn()
+    .mockReturnValueOnce("blob:first")
+    .mockReturnValueOnce("blob:second")
+    .mockReturnValueOnce("blob:third");
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL = createObjectURL;
+      static revokeObjectURL = revokeObjectURL;
+    },
+  );
+  try {
+    const Example = imageStory.component;
+    const { unmount } = render(<Example {...imageStory.args} />);
+    const file = new File(["preview"], "sample.png");
+    const picker = screen.getByLabelText("Imagen");
+    const select = () =>
+      fireEvent.change(picker, { target: { files: [file] } });
+    select();
+    fireEvent(picker, new Event("cancel"));
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    select();
+    expect(revokeObjectURL.mock.calls).toEqual([["blob:first"]]);
+    fireEvent.click(screen.getByRole("button", { name: "Quitar imagen" }));
+    expect(revokeObjectURL.mock.calls).toEqual([
+      ["blob:first"],
+      ["blob:second"],
+    ]);
+    select();
+    unmount();
+    expect(revokeObjectURL.mock.calls).toEqual([
+      ["blob:first"],
+      ["blob:second"],
+      ["blob:third"],
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

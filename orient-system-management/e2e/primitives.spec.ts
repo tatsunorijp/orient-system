@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { fixtureURL, updateCaller } from "./caller";
+import { managerCsp } from "./manager-csp";
 import { color, contrast, story } from "./storybook";
 
 async function fits(page: Page) {
@@ -156,7 +158,26 @@ for (const theme of ["light", "dark"]) {
       theme,
     async ({ page }) => {
       await page.setViewportSize({ width: 320, height: 480 });
-      await story(page, "controls-image-upload-field--interactive", theme);
+      // Storybook has its own runtime scripts. Apply the exact Manager image directive.
+      const images = managerCsp()
+        .split(/;\s*/)
+        .find((rule) => rule.startsWith("img-src "));
+      if (!images) throw new Error("Missing Manager image policy");
+      await page.route("**/iframe.html?*", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({
+          response,
+          headers: { ...response.headers(), "Content-Security-Policy": images },
+        });
+      });
+      const response = await story(
+        page,
+        "controls-image-upload-field--interactive",
+        theme,
+      );
+      expect(response?.headers()["content-security-policy"]).toBe(
+        "img-src 'self' blob:",
+      );
       const file = page.getByLabel("Cargar imagen", { exact: true });
       await expect(file).toHaveAccessibleName("Imagen Cargar imagen");
       await expect(file).toHaveAccessibleDescription(
@@ -184,7 +205,16 @@ for (const theme of ["light", "dark"]) {
       await file.press("Enter");
       await (await chooser).setFiles(sample);
       const preview = page.getByRole("img");
+      async function expectDecoded() {
+        expect(
+          await preview.evaluate(async (image: HTMLImageElement) => {
+            await image.decode();
+            return image.naturalWidth;
+          }),
+        ).toBe(8);
+      }
       await expect(preview).toHaveAccessibleName("sample.svg");
+      await expectDecoded();
       await expect(preview).toHaveCSS("width", "64px");
       await expect(preview).toHaveCSS("height", "64px");
       const first = await preview.getAttribute("src");
@@ -193,8 +223,10 @@ for (const theme of ["light", "dark"]) {
       await expect(preview).toHaveAttribute("src", String(first));
       await file.setInputFiles(sample);
       await expect(preview).not.toHaveAttribute("src", String(first));
+      await expectDecoded();
       await file.setInputFiles({ ...sample, name: "next.svg" });
       await expect(preview).toHaveAccessibleName("next.svg");
+      await expectDecoded();
       await page.getByRole("button", { name: "Quitar imagen" }).press("Space");
       await expect(file).toBeFocused();
       await expect(preview).toHaveCount(0);
@@ -223,11 +255,25 @@ for (const theme of ["light", "dark"]) {
       await expect(current).toHaveCSS("background-color", "rgb(0, 123, 126)");
       await next.press("Enter");
       await expect(current).toHaveAccessibleName("Página 2");
+      await expect(next).toBeFocused();
+      await page.keyboard.press("Space");
+      await expect(current).toHaveAccessibleName("Página 3");
+      await expect(next).toBeFocused();
+      await previous.press("Enter");
+      await expect(previous).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(previous).toBeDisabled();
+      await expect(current).toHaveAccessibleName("Página 1");
       await expect(current).toBeFocused();
       await nav.getByRole("button", { name: "Página 124" }).click();
       await expect(next).toBeDisabled();
       await previous.press("Space");
       await expect(current).toHaveAccessibleName("Página 123");
+      await expect(previous).toBeFocused();
+      await next.press("Enter");
+      await expect(next).toBeDisabled();
+      await expect(current).toHaveAccessibleName("Página 124");
+      await expect(current).toBeFocused();
       const sizes = nav.getByRole("combobox", { name: "Por página" });
       await expect(sizes).toHaveCSS("width", "76px");
       await sizes.press("Enter");
@@ -285,3 +331,48 @@ for (const theme of ["light", "dark"]) {
     },
   );
 }
+
+test("pagination waits for controlled updates and respects a later focus choice", async ({
+  page,
+}) => {
+  await page.goto(fixtureURL + "?pages");
+  const next = page.getByRole("button", { name: "Next" });
+  const current = page.locator('[aria-current="page"]');
+  await next.press("Space");
+  await expect(page.locator("output")).toHaveText("3");
+  await expect(current).toHaveAccessibleName("Page 2");
+  await expect(next).toBeFocused();
+  await updateCaller(page, "Accept");
+  await expect(next).toBeDisabled();
+  await expect(current).toHaveAccessibleName("Page 3");
+  await expect(current).toBeFocused();
+  const previous = page.getByRole("button", { name: "Previous" });
+  await previous.press("Enter");
+  await updateCaller(page, "Accept");
+  await expect(previous).toBeFocused();
+  await previous.press("Enter");
+  const size = page.getByRole("combobox");
+  await page.keyboard.press("Shift+Tab");
+  await expect(size).toBeFocused();
+  await updateCaller(page, "Accept");
+  await expect(previous).toBeDisabled();
+  await expect(current).toHaveAccessibleName("Page 1");
+  await expect(size).toBeFocused();
+});
+
+test("pagination keeps a usable focus target as totals and size change", async ({
+  page,
+}) => {
+  await page.goto(fixtureURL + "?pages");
+  const next = page.getByRole("button", { name: "Next" });
+  const current = page.locator('[aria-current="page"]');
+  await next.focus();
+  await updateCaller(page, "Reduce total");
+  await expect(next).toBeDisabled();
+  await expect(current).toHaveAccessibleName("Page 2");
+  await expect(current).toBeFocused();
+  await updateCaller(page, "Increase size");
+  await expect(current).toHaveAccessibleName("Page 1");
+  await expect(current).toBeFocused();
+  await expect(page.locator("output")).toHaveText("2");
+});

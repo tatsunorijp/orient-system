@@ -85,3 +85,55 @@ test("keeps a bounded page window and emits independent page and size choices", 
   expect(size).toHaveTextContent("10");
   expect(options.onPageChange).toHaveBeenCalledOnce();
 });
+
+test("keeps the focused arrow until a controlled change disables it", () => {
+  const options = props();
+  const { rerender } = render(<Pagination {...options} />);
+  const next = screen.getByRole("button", { name: "Next" });
+  next.focus();
+  fireEvent.click(next);
+  expect(next).toHaveFocus();
+  rerender(<Pagination {...options} page={2} />);
+  expect(next).toHaveFocus();
+  fireEvent.click(next);
+  expect(options.onPageChange.mock.calls).toEqual([[2], [3]]);
+  expect(screen.getByRole("button", { current: "page" })).toHaveAccessibleName(
+    "Page 2",
+  );
+  expect(next).toHaveFocus();
+  rerender(<Pagination {...options} page={3} />);
+  expect(next).toBeDisabled();
+  expect(
+    screen.getByRole("button", { current: "page", name: "Page 3" }),
+  ).toHaveFocus();
+  const previous = screen.getByRole("button", { name: "Previous" });
+  previous.focus();
+  fireEvent.click(previous);
+  rerender(<Pagination {...options} page={2} />);
+  expect(previous).toHaveFocus();
+  fireEvent.click(previous);
+  const select = screen.getByRole("combobox");
+  select.focus();
+  rerender(<Pagination {...options} page={1} />);
+  expect(previous).toBeDisabled();
+  expect(select).toHaveFocus();
+});
+
+test("keeps connected controls focused and replaces unavailable targets without requests", () => {
+  const options = { ...props(), page: 2 };
+  const { rerender } = render(<Pagination {...options} />);
+  const next = screen.getByRole("button", { name: "Next" });
+  next.focus();
+  rerender(<Pagination {...options} totalItems={50} />);
+  expect(next).toHaveFocus();
+  rerender(<Pagination {...options} totalItems={20} />);
+  expect(
+    screen.getByRole("button", { current: "page", name: "Page 2" }),
+  ).toHaveFocus();
+  rerender(<Pagination {...options} totalItems={20} pageSize={25} />);
+  expect(
+    screen.getByRole("button", { current: "page", name: "Page 1" }),
+  ).toHaveFocus();
+  expect(options.onPageChange).not.toHaveBeenCalled();
+  expect(options.onPageSizeChange).not.toHaveBeenCalled();
+});
