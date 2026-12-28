@@ -4,7 +4,7 @@
 
 Migration `0002_catalog` adds six tables. A product owns its two nullable prices in minor units, optional category and paired image key and URL. A missing configuration row means the feature has never been configured. Disable by changing its flag. Preserve other values, including manual availability when stock reaches zero. Foreign keys restrict hard deletion, including links from historical products and the asset creator's staff profile. Deactivating a staff member leaves the profile and assets intact.
 
-Use the same server clock value for creation and last update. D1 stores integer milliseconds from the Unix epoch through year 9999. Use server-generated UUIDs and trimmed display text. Generate search keys with [normalizedName](../packages/catalog/values.ts) by decomposing to NFD, removing marks, trimming exposed whitespace, lowercasing and recomposing to NFC. Keep interior spaces. A partial unique index protects active category keys. Product keys may repeat. The name indexes support ordered reads. Parameterize later substring searches and escape LIKE wildcards. A leading wildcard generally requires a scan.
+Use the same server clock value for creation and last update. D1 stores integer milliseconds from the Unix epoch through year 9999. Use server-generated UUIDs and trimmed display text. Generate search keys with [normalizedName](../packages/catalog/values.ts) by decomposing to NFD, removing marks, trimming exposed whitespace, lowercasing and recomposing to NFC. Keep interior spaces. A partial unique index protects active category keys. Product keys may repeat. The name indexes support ordered reads.
 
 Reject product and category names and supplied search terms whose normalized key is empty. Omitted searches remain valid. Migration `0004_catalog_name_keys` guards inserts and key updates on both tables with triggers, preserving existing rows, indexes and foreign keys. D1 rejects empty and space-only keys. The application owns Unicode normalization. Check any manually populated catalog for invalid keys before upgrading, since triggers do not repair old data.
 
@@ -12,9 +12,37 @@ Store quantities as integer thousandths. Whole units and pairs must be multiples
 
 Migration `0003_menu_order_seed` initializes key 1 at revision 1 using the database clock, preserves an existing revision and prevents deletion. This revision tracks category and menu membership or order changes only. Ties in sort positions are valid and resolved by ID within each group. The virtual uncategorized group always comes last.
 
+## Category reads and query plans
+
+The [read adapter](../apps/api/src/modules/catalog/infrastructure/reads.ts) selects only active categories. A correlated count includes all active assigned products, even when unavailable, out of stock, disabled or unconfigured. It excludes historical and uncategorized products. The count is derived in SQL and can change independently of the category version. Detail uses the same projection as the page.
+
+The list and total share one Drizzle predicate and one D1 read batch. A supplied `q` uses `instr(normalized_name, ?) > 0` with the normalized string bound as data. This matches a literal substring of the name only. Descriptions never enter the predicate. The page orders by `normalized_name, id` and applies `LIMIT` and `OFFSET` in SQLite. The separate total survives an empty page. BE-03 reuses the existing keys and indexes without a migration or backfill.
+
+[Local D1 query plans](../tests/categories-plans.test.ts) for the production statements show the following access paths.
+
+| Statement                                   | Observed access                                                                                                                                                                |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Page and detail counts, write count guards  | Covering search on `products_by_category` with category ID and null deletion time. Detail finds the category by primary key.                                                   |
+| Membership load and uncategorized menu tail | Search `products_by_category` in group order and join `product_menu` by product ID. The tail may visit disabled or unconfigured rows before finding an enabled member.         |
+| Unlink and proof checks                     | The window reads the indexed active group. SQLite materializes the ranked rows and looks up update targets by ID. Each `json_each` tuple probes indexed product and menu rows. |
+| Active-name checks and category tail        | Equality searches use the partial unique `active_category_name` index. The last active position comes from `active_category_order` in reverse order with `LIMIT 1`.            |
+| List and total                              | The page scans `active_category_name` in display-list order. The local total scans `active_category_order`. The planner can choose another scan as data and statistics change. |
+
+An ordinary B-tree cannot seek to an arbitrary `instr` substring. Both queries can examine the active set and large offsets require skipping matches. Exact counts still visit matching index entries. These plans justify retaining the indexes. Measure latency and rows read with representative installation data before changing them.
+
+## Category changes
+
+[Category policy](../apps/api/src/modules/catalog/domain/category.ts) starts a category at version 1 with equal timestamps and appends it at the largest active position plus 100, starting at 100. The [write adapter](../apps/api/src/modules/catalog/infrastructure/writes.ts) guards active name uniqueness, the exact tail and the singleton revision. Creation and deletion each increment that revision once.
+
+Edits merge only supplied fields. Clearing a description and omitting it have different meanings. Display changes count even when the search key stays the same. An effective edit updates the timestamp and advances the category version once, preserving product rows and menu order. A matching version and unchanged values produce a guarded 200 replay record with no audit or other write to business data. A stale version conflicts even for equal values.
+
+Deletion unlinks every active member in one set update. A running sum of enabled flags over the original `(sort_order, id)` sequence assigns only enabled members positions at intervals of 100 beyond the last enabled, active uncategorized product, or from 100 if none exists. Availability and inventory have no bearing on rank. Disabled and unconfigured members retain their positions. Each moved product advances one version, with its other fields and configurations preserved. Existing uncategorized products and deleted historical links stay intact.
+
+A single candidate time is at least as recent as the category, affected rows and singleton for deletion. Deletion and last update use that same time. The category is soft-deleted and versioned even with zero members. The adapter rejects unsafe arithmetic and out-of-range time candidates. [Membership proofs](005-idempotency.md#category-membership-proofs), exact row counts, audit and idempotency complete in the same transaction.
+
 ## Contract boundaries
 
-Convert [Zod contracts](../packages/contracts/catalog.ts) with input mode for requests and output mode for responses. No catalog operation is registered yet. Future OpenAPI descriptions must explain rules that generated schemas alone cannot enforce.
+Convert [Zod contracts](../packages/contracts/catalog.ts) with input mode for requests and output mode for responses. The five [category operations](API-Contract.md#categories) share the Access OpenAPI document. The contract explains server-side refinements.
 
 - Trim before measuring UTF-16 code units. The current limits are 100 for names, 150 for subtitles and 1000 for descriptions. Blank optional text becomes null. Product and category searches use the name and description limits respectively. Preserve repeated query values for rejection before parsing. Numeric strings are allowed only for canonical query integers.
 - Apply defaults only on creation. Require a nonempty patch and nonempty nested changes. Omission preserves saved values. Null clears nullable scalars and can only leave a configuration absent. Validate the merged configuration, including sale price, precision and unit changes. A new unit on an existing configuration needs explicit stock and minimum, plus explicit purchase price if one was set. Zero is a price.
@@ -24,12 +52,12 @@ Administrative DTOs accept UTC ISO timestamps representable in D1 milliseconds. 
 
 [CatalogError](../apps/api/src/modules/catalog/domain/product.ts) identifies expected merge failures by a stable, typed `code`. Distinguish removal from incomplete configuration, invalid prices from a missing required sale price, and invalid quantities from missing unit-change confirmations. Keep transport mapping outside the domain. Invalid scaled storage values still raise `RangeError`. Generated JSON Schema alone cannot enforce normalization, chronology, derived status or merged-state rules.
 
-## Before accepting business writes
+## Shared write requirements
 
 Use [the BE-02 write port](005-idempotency.md) for **every catalog mutation**, including deletes, multipart uploads and reorder. Authenticate and authorize before replay. Check a UUID idempotency key for the same actor, operation and request fingerprint before evaluating versions. Reject conflicting reuse. Commit the guarded mutation, audit and replay record atomically in D1. Default retention is 24 hours. Keep credentials and session secrets out of replay records. See the [Access applicability matrix](005-idempotency.md#access-applicability) for existing writes.
 
 Row checks cannot enforce final state across tables. Immediate triggers for price and membership could reject valid intermediate states. Future use cases must guard against concurrent changes inside the same atomic write.
 
-- BE-03 and BE-04 must check active references and the expected entity version, generate normalized keys and validate the merged state with [catalog policy](../apps/api/src/modules/catalog/domain/product.ts). An enabled menu requires a sale price even when unavailable. On category deletion, unlink active products and append affected menu members in deterministic order. Deleted products may keep their references.
+- BE-04 must check active references and the expected entity version, generate normalized keys and validate the merged state with [catalog policy](../apps/api/src/modules/catalog/domain/product.ts). An enabled menu requires a sale price even when unavailable.
 - BE-05 must verify image bytes, signatures and ownership of the key and stable HTTPS URL. The limit is 2 MiB (2,097,152 bytes) for JPEG, PNG or WebP. Clear both image fields together and coordinate recoverable storage changes.
 - BE-03 through BE-06 must advance each affected entity version and timestamp on effective changes only. Guard safe integer overflow. Advance the singleton once for category creation or deletion, menu membership or group changes, or reordering. Renaming, prices, stock and availability alone leave it unchanged. BE-06 must guard the expected order revision and complete membership, including empty categories, before saving order. No reorder may move a product across groups.

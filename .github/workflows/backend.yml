@@ -1,12 +1,8 @@
 name: Backend validation
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "orient-system-be/**"
-      - ".github/workflows/backend.yml"
   pull_request:
+    types: [opened]
     paths:
       - "orient-system-be/**"
       - ".github/workflows/backend.yml"

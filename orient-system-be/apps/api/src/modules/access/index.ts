@@ -5,7 +5,11 @@ import { findCurrent, issue, signOut } from "./infrastructure/auth.ts";
 import { capture, limitLogin } from "./infrastructure/login.ts";
 import { profiles } from "./infrastructure/profiles.ts";
 
-export { AccessError, type ActorContext } from "./domain/policy.ts";
+export {
+  AccessError,
+  administrators,
+  type ActorContext,
+} from "./domain/policy.ts";
 export { accessRoutes } from "./presentation/routes.ts";
 export { currentPermission } from "./infrastructure/session.ts";
 export { cleanup } from "./infrastructure/login.ts";
