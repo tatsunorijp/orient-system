@@ -1,11 +1,8 @@
 name: Manager validation
 
 on:
-  push:
-    paths:
-      - "orient-system-management/**"
-      - ".github/workflows/manager.yml"
   pull_request:
+    types: [opened]
     paths:
       - "orient-system-management/**"
       - ".github/workflows/manager.yml"

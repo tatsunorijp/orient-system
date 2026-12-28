@@ -1,0 +1,40 @@
+name: Main pull request policy
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited]
+
+# Run only trusted workflow code from the default branch. Never check out the PR.
+permissions:
+  statuses: write
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Report the source check on the pull request head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REPOSITORY_ID: ${{ github.event.pull_request.head.repo.id }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          state=failure
+          if [[ "$HEAD_REPOSITORY_ID" == "$GITHUB_REPOSITORY_ID" && "$HEAD_BRANCH" == "develop" ]]; then
+            state=success
+          fi
+
+          # The event runs on the default branch, so publish the status on the head SHA.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" \
+            -f context="Main source branch" \
+            -f state="$state" \
+            -f description="Only this repository's develop branch can merge into main." \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --silent
+
+          if [[ "$state" == failure ]]; then
+            echo "::error::Target develop first. Only this repository's develop branch can merge into main."
+            exit 1
+          fi

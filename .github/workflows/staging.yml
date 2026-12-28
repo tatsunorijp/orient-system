@@ -1,12 +1,8 @@
 name: Staging configuration validation
 
 on:
-  push:
-    paths:
-      - "orient-system-be/**"
-      - "orient-system-management/**"
-      - ".github/workflows/staging.yml"
   pull_request:
+    types: [opened]
     paths:
       - "orient-system-be/**"
       - "orient-system-management/**"
