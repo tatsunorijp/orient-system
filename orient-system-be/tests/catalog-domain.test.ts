@@ -8,6 +8,7 @@ import {
 } from "../packages/catalog/values.ts";
 import type { InventoryConfiguration } from "../apps/api/src/modules/catalog/domain/models.ts";
 import {
+  CatalogError,
   mergeConfiguration,
   publiclyVisible,
   stockStatus,
@@ -28,10 +29,24 @@ const inventory: InventoryConfiguration = {
 };
 const both = { menu, inventory, purchasePrice: 0, salePrice: 15 };
 
+function rejectsChange(
+  current: Parameters<typeof mergeConfiguration>[0],
+  change: Parameters<typeof mergeConfiguration>[1],
+  code: CatalogError["code"],
+) {
+  expect(() => mergeConfiguration(current, change)).toThrow(
+    expect.toSatisfy(
+      (error: unknown) => error instanceof CatalogError && error.code === code,
+    ),
+  );
+}
+
 test("display text and Unicode lookup keys have distinct semantics", () => {
   expect(normalizedName("  CAFÉ  Crème  ")).toBe("cafe  creme");
   expect(normalizedName("cafe\u0301  cre\u0300me")).toBe("cafe  creme");
   expect(normalizedName("İ\u1ab0")).toBe("i");
+  expect(normalizedName("\u0301 \u1ab0")).toBe("");
+  expect(normalizedName("\u0301  Café  ")).toBe("cafe");
   expect(normalizedName("寿司")).toBe("寿司");
   expect(normalizedName("a  b")).not.toBe(normalizedName("a b"));
 });
@@ -110,14 +125,14 @@ test("first configuration needs complete state and applies only first-use defaul
     minimumStock: null,
   });
   expect(mergeConfiguration(empty, both)).toEqual(both);
+  rejectsChange(empty, { menu: { isAvailable: true } }, "INCOMPLETE_MENU");
+  rejectsChange(empty, { menu }, "SALE_PRICE_REQUIRED");
   for (const change of [
-    { menu: { isAvailable: true } },
-    { menu },
     { inventory: { isEnabled: false } },
     { inventory: { unit: "g" as const, stockQuantity: 0 } },
     { inventory: { isEnabled: true, unit: "l" as const } },
   ])
-    expect(() => mergeConfiguration(empty, change)).toThrow(RangeError);
+    rejectsChange(empty, change, "INCOMPLETE_INVENTORY");
 });
 
 test("patches preserve omitted values, disabling and re-enabling are lossless", () => {
@@ -159,21 +174,21 @@ test("patches preserve omitted values, disabling and re-enabling are lossless", 
     mergeConfiguration(both, { menu: { isEnabled: false }, salePrice: null })
       .salePrice,
   ).toBeNull();
-  for (const change of [
-    { menu: null },
-    { inventory: null },
-    { salePrice: null },
-    { salePrice: 1.2 },
-    { purchasePrice: -1 },
+  rejectsChange(both, { menu: null }, "MENU_REMOVAL_FORBIDDEN");
+  rejectsChange(both, { inventory: null }, "INVENTORY_REMOVAL_FORBIDDEN");
+  rejectsChange(both, { salePrice: null }, "SALE_PRICE_REQUIRED");
+  rejectsChange(both, { salePrice: 1.2 }, "INVALID_SALE_PRICE");
+  rejectsChange(both, { purchasePrice: -1 }, "INVALID_PURCHASE_PRICE");
+  rejectsChange(
+    both,
     { inventory: { minimumStock: 0.0001 } },
-  ])
-    expect(() => mergeConfiguration(both, change)).toThrow(RangeError);
-  expect(() =>
-    mergeConfiguration(
-      { ...empty, menu: { ...menu, isEnabled: false } },
-      { menu: { isEnabled: true } },
-    ),
-  ).toThrow();
+    "INVALID_STOCK_QUANTITIES",
+  );
+  rejectsChange(
+    { ...empty, menu: { ...menu, isEnabled: false } },
+    { menu: { isEnabled: true } },
+    "SALE_PRICE_REQUIRED",
+  );
 });
 
 test("changing units requires both quantities and re-entry or clearing of any existing cost", () => {
@@ -181,9 +196,17 @@ test("changing units requires both quantities and re-entry or clearing of any ex
   for (const patch of [
     { unit: next.unit, stockQuantity: 3 },
     { unit: next.unit, minimumStock: null },
-    next,
   ])
-    expect(() => mergeConfiguration(both, { inventory: patch })).toThrow();
+    rejectsChange(
+      both,
+      { inventory: patch },
+      "UNIT_CHANGE_QUANTITIES_REQUIRED",
+    );
+  rejectsChange(
+    both,
+    { inventory: next },
+    "UNIT_CHANGE_PURCHASE_PRICE_REQUIRED",
+  );
   const changed = mergeConfiguration(both, {
     inventory: next,
     purchasePrice: 0,
@@ -197,12 +220,16 @@ test("changing units requires both quantities and re-entry or clearing of any ex
     mergeConfiguration({ ...both, purchasePrice: null }, { inventory: next })
       .inventory,
   ).toEqual(changed.inventory);
-  expect(() =>
-    mergeConfiguration(changed, { inventory: { stockQuantity: 0.1 } }),
-  ).toThrow();
-  expect(() =>
-    mergeConfiguration(changed, { inventory: { minimumStock: 0.1 } }),
-  ).toThrow();
+  rejectsChange(
+    changed,
+    { inventory: { stockQuantity: 0.1 } },
+    "INVALID_STOCK_QUANTITIES",
+  );
+  rejectsChange(
+    changed,
+    { inventory: { minimumStock: 0.1 } },
+    "INVALID_STOCK_QUANTITIES",
+  );
 });
 
 test("low stock is an inclusive warning and zero has precedence", () => {

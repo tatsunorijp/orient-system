@@ -1,7 +1,11 @@
 import { expect, test } from "vitest";
 import { z } from "zod";
 import * as catalog from "../packages/contracts/catalog.ts";
-import { mergeConfiguration } from "../apps/api/src/modules/catalog/domain/product.ts";
+import { stockStatuses } from "../packages/catalog/values.ts";
+import {
+  CatalogError,
+  mergeConfiguration,
+} from "../apps/api/src/modules/catalog/domain/product.ts";
 
 const id = crypto.randomUUID(),
   categoryId = crypto.randomUUID();
@@ -166,6 +170,25 @@ test("normalize nullable text, trim before UTF-16 limits and keep multiline desc
   );
 });
 
+test("names and supplied searches need a nonempty Unicode lookup key", () => {
+  for (const name of ["\u0301", "\u1ab0\u0308", " \u0301 \u2003 \u0300 "]) {
+    rejects(catalog.createProductInput, { name });
+    rejects(catalog.createCategoryInput, { name });
+    rejects(catalog.updateProductInput, { name, expectedVersion: 1 });
+    rejects(catalog.updateCategoryInput, { name, expectedVersion: 1 });
+    rejects(catalog.productDTO, { ...product, name });
+    rejects(catalog.categoryDTO, { ...category, name });
+    rejects(catalog.productsQuery, { q: name });
+    rejects(catalog.categoriesQuery, { q: name });
+  }
+  for (const name of ["Café", "Cafe\u0301", "寿司", "อาหาร", "🍲"]) {
+    expect(catalog.createProductInput.parse({ name }).name).toBe(name);
+    expect(catalog.createCategoryInput.parse({ name }).name).toBe(name);
+    for (const query of [catalog.productsQuery, catalog.categoriesQuery])
+      expect(query.parse({ q: name }).q).toBe(name);
+  }
+});
+
 test("strict writes reject legacy, server-owned and nested unknown fields", () => {
   for (const field of [
     "id",
@@ -294,7 +317,9 @@ test("patch shape preserves omissions, explicit null and zero until domain valid
     expectedVersion,
     menu: null,
   });
-  expect(() => mergeConfiguration(stored, clear)).toThrow();
+  expect(() => mergeConfiguration(stored, clear)).toThrow(
+    new CatalogError("MENU_REMOVAL_FORBIDDEN"),
+  );
 });
 
 test("query strings are canonical, bounded and strict", () => {
@@ -405,6 +430,60 @@ test("admin DTOs and lists require complete JSON shapes and UTC dates", () => {
     { data: [], pagination: { ...pagination, total: max + 1 } },
     { data: [], pagination: { ...pagination, limit: 11 } },
   );
+});
+
+test("administrative products require exactly the derived stock status", () => {
+  for (const [configuration, expected] of [
+    [null, "not_tracked"],
+    [{ ...inventory, isEnabled: false, stockQuantity: 0 }, "not_tracked"],
+    [{ ...inventory, stockQuantity: 0 }, "out_of_stock"],
+    [inventory, "low_stock"],
+    [{ ...inventory, stockQuantity: 2 }, "low_stock"],
+    [{ ...inventory, stockQuantity: 3 }, "in_stock"],
+    [{ ...inventory, minimumStock: null }, "in_stock"],
+    [{ ...inventory, minimumStock: 0 }, "in_stock"],
+  ] as const) {
+    for (const stockStatus of stockStatuses) {
+      const dto = { ...product, inventory: configuration, stockStatus };
+      expect(catalog.productDTO.safeParse(dto).success).toBe(
+        stockStatus === expected,
+      );
+    }
+  }
+});
+
+test("catalog DTO chronology matches UTC milliseconds supported by D1", () => {
+  const epoch = "1970-01-01T00:00:00.000Z";
+  const end = "9999-12-31T23:59:59.999Z";
+  for (const [schema, dto] of [
+    [catalog.productDTO, product],
+    [catalog.categoryDTO, category],
+  ] as const) {
+    for (const timestamps of [
+      { createdAt: epoch, lastUpdatedAt: epoch },
+      { createdAt: end, lastUpdatedAt: end },
+      { createdAt: epoch, lastUpdatedAt: end, version: 2 },
+      { createdAt: epoch, lastUpdatedAt: "1970-01-01T00:00:00Z", version: 2 },
+    ]) {
+      const input = { ...dto, ...timestamps };
+      expect(schema.parse(input)).toEqual(input);
+    }
+    rejects(
+      schema,
+      { ...dto, lastUpdatedAt: "2026-01-01T00:00:00.001Z" },
+      { ...dto, lastUpdatedAt: epoch, version: 2 },
+      { ...dto, lastUpdatedAt: epoch },
+    );
+    for (const invalid of [
+      "1969-12-31T23:59:59.999Z",
+      "+010000-01-01T00:00:00.000Z",
+      "9999-12-31T23:59:59.9991Z",
+      "2026-02-29T00:00:00.000Z",
+      "2026-01-01T00:00:00+00:00",
+      "2026-01-01T00:00:00",
+    ])
+      rejects(schema, { ...dto, createdAt: invalid, lastUpdatedAt: invalid });
+  }
 });
 
 test("the public allowlist excludes every private Manager field and uses salePrice", () => {

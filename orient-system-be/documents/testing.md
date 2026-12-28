@@ -16,9 +16,16 @@ pnpm bundle
 
 The measured scope includes production Worker source, module entry points, policy, use cases, adapters, routes, shared code, contracts, role values, Drizzle schema and local, remote and staging operator target validation. Binding-only types, configuration, generated output, migrations and snapshots, test utilities and interactive CLI launchers are outside the denominator. Operator account operations themselves run under Vitest.
 
-V8 measures JavaScript executed inside Vitest's Node processes. The [issuance tests](../tests/issuance.test.ts) run the actual Hono application there with a local D1 binding and inject failures at specific boundaries. The other HTTP suites also run the bundled Worker through Wrangler. Code executed only in isolated workerd, SQLite triggers, remote D1 and browser tests contributes no Node hits. Validate those behaviors independently through the [acceptance map](../specifications/login/05-Acceptance-Criteria.md#local-verification-map) and staging. A covered declaration does not prove an invariant.
+V8 measures JavaScript executed inside Vitest's Node processes. The [issuance tests](../tests/issuance.test.ts) run the actual Hono application there with a local D1 binding and inject failures at specific boundaries. The other HTTP suites also run the bundled Worker through Wrangler. Code executed only in isolated workerd, SQLite triggers, remote D1 and browser tests contributes no Node hits. Validate those behaviors independently through the [Access verification map](#access-verification) and staging. A covered declaration does not prove an invariant.
 
 The initial floors follow observed all-file coverage of about 91% statements, 85% branches, 92% functions and 93% lines. Separate branch floors protect domain, application, infrastructure and contract code. Review missed denial, lockout, recovery, race and rollback paths before adjusting a floor. Explain denominator or toolchain changes in review and keep high-value behavioral assertions. A new module must enter the measured scope even before its tests are complete.
+
+## Access verification
+
+- [Policy and operator targets](../tests/access.test.ts) cover deadlines, edit permissions, schemas and installation selection.
+- [Sessions](../tests/sessions.test.ts) cover cookies, replay, expiry and independent sign-ins. [Issuance](../tests/issuance.test.ts) covers response preparation, scoped cleanup and safe diagnostics.
+- [Authorization](../tests/authorization.test.ts) checks installation isolation, stale actors, owner protection and recovery. [Concurrency](../tests/concurrency.test.ts) checks credential races, lockout, audit rollback and D1 guards.
+- [HTTP](../tests/http.test.ts) checks origins, request limits and excluded routes. [Contract tests](../tests/contract.test.ts) compare generated schemas with Worker responses.
 
 ## Staging validation
 

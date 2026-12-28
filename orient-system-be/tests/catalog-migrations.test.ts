@@ -1,0 +1,206 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { expect, test } from "vitest";
+import { getTableConfig, SQLiteSyncDialect } from "drizzle-orm/sqlite-core";
+import * as schema from "../packages/database/schema.ts";
+import { db, migrate, server } from "./harness.ts";
+import type { Bindings } from "../apps/api/src/env.ts";
+
+const dir = "packages/database/migrations";
+const sqlFiles = readdirSync(dir)
+  .filter((f) => f.endsWith(".sql"))
+  .sort();
+const startedAt = Date.now();
+const catalogTables = [
+  "categories",
+  "products",
+  "media_assets",
+  "product_menu",
+  "product_inventory",
+];
+
+const read = (file: string) =>
+  JSON.parse(readFileSync(dir + "/meta/" + file + ".json", "utf8"));
+
+test("Drizzle history is linked and the catalog leaves the access snapshot intact", () => {
+  const { entries } = read("_journal");
+  expect(entries.map((e: { tag: string }) => e.tag + ".sql")).toEqual(sqlFiles);
+  const snapshots = sqlFiles.map((file, i) => {
+    expect(entries[i].idx).toBe(i);
+    return read(file.slice(0, 4) + "_snapshot");
+  });
+  for (let i = 1; i < snapshots.length; i++)
+    expect(snapshots[i].prevId).toBe(snapshots[i - 1].id);
+  expect(snapshots[2].tables).toMatchObject(snapshots[1].tables);
+  expect(snapshots[3].tables).toEqual(snapshots[2].tables);
+  expect(snapshots[4].tables).toEqual(snapshots[3].tables);
+});
+
+test("Drizzle checks, foreign keys and indexes match the latest migration snapshot", () => {
+  const dialect = new SQLiteSyncDialect();
+  const { tables } = read(sqlFiles.at(-1)!.slice(0, 4) + "_snapshot");
+  for (const table of Object.values(schema)) {
+    const config = getTableConfig(table);
+    const stored = tables[config.name];
+    expect(Object.keys(stored.columns)).toEqual(
+      config.columns.map((c) => c.name),
+    );
+    const checks = Object.fromEntries(
+      config.checks.map(({ name, value }) => {
+        const query = dialect.sqlToQuery(value);
+        expect(query.params).toEqual([]);
+        return [name, { name, value: query.sql }];
+      }),
+    );
+    expect(stored.checkConstraints).toEqual(checks);
+    for (const key of config.foreignKeys) {
+      expect(stored.foreignKeys[key.getName()]).toMatchObject({
+        onDelete: key.onDelete,
+        columnsFrom: key.reference().columns.map((c) => c.name),
+      });
+    }
+    for (const { config: index } of config.indexes) {
+      expect(stored.indexes[index.name]).toMatchObject({
+        isUnique: index.unique,
+        columns: index.columns.map((c) =>
+          "name" in c ? c.name : dialect.sqlToQuery(c).sql,
+        ),
+      });
+      expect(stored.indexes[index.name].where).toBe(
+        index.where && dialect.sqlToQuery(index.where).sql,
+      );
+    }
+  }
+});
+
+test("fresh migrations seed only the singleton and reruns preserve its revision", async () => {
+  for (const table of catalogTables)
+    expect(
+      await db.prepare(`SELECT count(*) FROM ${table}`).first("count(*)"),
+    ).toBe(0);
+  expect(await db.prepare("PRAGMA foreign_key_check").raw()).toEqual([]);
+  const menu = () => db.prepare("SELECT * FROM menu_order").all();
+  const { results } = await menu();
+  expect(results).toEqual([
+    { id: 1, order_version: 1, last_updated_at: expect.any(Number) },
+  ]);
+  expect(results[0].last_updated_at).toBeGreaterThanOrEqual(startedAt);
+  expect(results[0].last_updated_at).toBeLessThanOrEqual(Date.now());
+  await db.prepare("UPDATE menu_order SET order_version=2 WHERE id=1").run();
+  await server.getWorker<Bindings>().applyD1Migrations("DB");
+  expect((await menu()).results).toEqual([{ ...results[0], order_version: 2 }]);
+  expect(
+    (
+      await db.prepare("SELECT name FROM d1_migrations ORDER BY name").raw()
+    ).flat(),
+  ).toEqual(sqlFiles);
+  for (const sql of [
+    "INSERT INTO menu_order VALUES (2,1,100)",
+    "INSERT INTO menu_order VALUES (1,1,100)",
+    "UPDATE menu_order SET order_version=0 WHERE id=1",
+    "UPDATE menu_order SET order_version=9007199254740992 WHERE id=1",
+    "UPDATE menu_order SET order_version=1.5 WHERE id=1",
+    "UPDATE menu_order SET last_updated_at='bad' WHERE id=1",
+    "DELETE FROM menu_order WHERE id=1",
+  ])
+    await expect(db.prepare(sql).run()).rejects.toThrow(
+      /constraint|MENU_ORDER_REQUIRED/i,
+    );
+});
+
+async function staffFixture(database: D1Database, profile: string) {
+  await database.batch([
+    database.prepare(
+      "INSERT INTO auth_users (id,name,email,created_at,updated_at) VALUES ('subject','Alex','alex@example.com',100,100)",
+    ),
+    database
+      .prepare(
+        "INSERT INTO staff_users (id,auth_subject,name,role,created_at,updated_at) VALUES (?,'subject','Alex','owner',100,100)",
+      )
+      .bind(profile),
+  ]);
+}
+
+test("an access-only installation keeps its data and triggers on upgrade", async () => {
+  const other = (await server.getWorker<Bindings>("other").getEnv()).DB;
+  await migrate(other, 0, 2);
+  const profile = crypto.randomUUID();
+  await staffFixture(other, profile);
+  await other.batch([
+    other.prepare(
+      "INSERT INTO auth_sessions (id,user_id,token,expires_at,access_version,created_at,updated_at) VALUES ('session','subject','fictional',604800200,0,200,200)",
+    ),
+    other
+      .prepare(
+        "INSERT INTO audit_logs (id,action,resource_id,request_id,created_at) VALUES ('event','operator.create',?,'request',100)",
+      )
+      .bind(profile),
+  ]);
+  const state = async () =>
+    Promise.all([
+      ...["auth_users", "staff_users", "auth_sessions", "audit_logs"].map(
+        (table) => other.prepare(`SELECT * FROM ${table}`).raw(),
+      ),
+      other
+        .prepare(
+          "SELECT name,sql FROM sqlite_master WHERE type='trigger' AND tbl_name IN ('auth_accounts','auth_sessions','staff_users') ORDER BY name",
+        )
+        .raw(),
+    ]);
+  const before = await state();
+  expect(before.map((rows) => rows.length)).toEqual([1, 1, 1, 1, 7]);
+  await migrate(other, 2, 4);
+  expect(
+    await other
+      .prepare("SELECT order_version FROM menu_order WHERE id=1")
+      .first("order_version"),
+  ).toBe(1);
+  await other.batch([
+    other.prepare(
+      "INSERT INTO categories (id,name,normalized_name,sort_order,created_at,last_updated_at) VALUES ('group','Café','cafe',100,100,100)",
+    ),
+    other.prepare(
+      "INSERT INTO products (id,name,normalized_name,category_id,sort_order,created_at,last_updated_at,sale_price) VALUES ('item','Tea','tea','group',100,100,100,0)",
+    ),
+    other.prepare(
+      "INSERT INTO product_inventory VALUES ('item',1,'kg',1001,NULL)",
+    ),
+    other.prepare("INSERT INTO product_menu VALUES ('item',1,0)"),
+    other.prepare("UPDATE menu_order SET order_version=3 WHERE id=1"),
+  ]);
+  const catalogState = () =>
+    Promise.all([
+      ...[...catalogTables, "menu_order"].map((table) =>
+        other.prepare(`SELECT * FROM ${table}`).raw(),
+      ),
+      other
+        .prepare(
+          "SELECT name,sql FROM sqlite_master WHERE type='index' ORDER BY name",
+        )
+        .raw(),
+    ]);
+  const originalCatalog = await catalogState();
+  await migrate(other, 4);
+  expect(await catalogState()).toEqual(originalCatalog);
+  expect(await state()).toEqual(before);
+  expect(
+    await other
+      .prepare("SELECT order_version FROM menu_order")
+      .first("order_version"),
+  ).toBe(3);
+  await expect(
+    other
+      .prepare("UPDATE staff_users SET role='user' WHERE id=?")
+      .bind(profile)
+      .run(),
+  ).rejects.toThrow("LAST_OWNER");
+  await other
+    .prepare("UPDATE staff_users SET name='Sam' WHERE id=?")
+    .bind(profile)
+    .run();
+  expect(
+    await other
+      .prepare("SELECT name FROM auth_users WHERE id='subject'")
+      .first("name"),
+  ).toBe("Sam");
+  expect(await other.prepare("PRAGMA foreign_key_check").raw()).toEqual([]);
+});

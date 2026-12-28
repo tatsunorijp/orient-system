@@ -1,4 +1,5 @@
 // Shared by catalog policy, contracts and persistence.
+export const maxTimestampMs = 253402300799999; // End of year 9999 in UTC.
 export const textLimits = {
   name: 100,
   subtitle: 150,
@@ -16,11 +17,28 @@ export const stockStatuses = [
 ] as const;
 export type StockStatus = (typeof stockStatuses)[number];
 
+export function stockStatus(
+  inventory: {
+    isEnabled: boolean;
+    stockQuantity: number;
+    minimumStock: number | null;
+  } | null,
+): StockStatus {
+  if (!inventory?.isEnabled) return "not_tracked";
+  if (inventory.stockQuantity === 0) return "out_of_stock";
+  if (
+    inventory.minimumStock !== null &&
+    inventory.stockQuantity <= inventory.minimumStock
+  )
+    return "low_stock";
+  return "in_stock";
+}
+
 export function normalizedName(value: string) {
   return value
-    .trim()
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
+    .trim()
     .toLowerCase()
     .normalize("NFC");
 }

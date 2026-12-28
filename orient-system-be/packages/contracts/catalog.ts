@@ -4,10 +4,13 @@ import {
   inventoryUnits,
   maxMediaBytes,
   maxScaledStock,
+  maxTimestampMs,
   mediaTypes,
+  normalizedName,
   nullableText,
   scaleStock,
   stockScale,
+  stockStatus,
   stockStatuses,
   textLimits,
   validQuantities,
@@ -26,7 +29,11 @@ const trimmed = (limit: number) =>
     .trim()
     .max(limit)
     .refine((text) => text.length <= limit);
-const name = trimmed(textLimits.name).min(1).regex(singleLine);
+const searchable = (limit: number) =>
+  trimmed(limit)
+    .min(1)
+    .refine((text) => normalizedName(text).length > 0);
+const name = searchable(textLimits.name).regex(singleLine);
 const subtitle = trimmed(textLimits.subtitle)
   .regex(singleLine)
   .nullable()
@@ -120,7 +127,7 @@ export const deleteQuery = z.strictObject({
 });
 const limit = z.literal([10, 25, 50]);
 export const categoriesQuery = z.strictObject({
-  q: trimmed(textLimits.description).min(1).optional(),
+  q: searchable(textLimits.description).optional(),
   offset: decimal.pipe(count).prefault("0"),
   limit: z
     .enum(["10", "25", "50"])
@@ -134,16 +141,34 @@ export const productsQuery = categoriesQuery.extend({
   status: z.enum(["menu", "not_menu", "low_stock", "out_of_stock"]).optional(),
 });
 
+const timestamp = z.iso.datetime().refine((text) => {
+  const ms = Date.parse(text);
+  // Date.parse silently truncates fractions beyond D1 millisecond precision.
+  return ms >= 0 && ms <= maxTimestampMs && !/\.\d{3}\d*[1-9]/.test(text);
+});
+
+function validChronology(entity: {
+  createdAt: string;
+  lastUpdatedAt: string;
+  version: number;
+}) {
+  const created = Date.parse(entity.createdAt);
+  const updated = Date.parse(entity.lastUpdatedAt);
+  return entity.version === 1 ? updated === created : updated >= created;
+}
+
 const entity = {
   id: catalogId,
   name,
   description,
   sortOrder: count,
   version,
-  createdAt: z.iso.datetime(),
-  lastUpdatedAt: z.iso.datetime(),
+  createdAt: timestamp,
+  lastUpdatedAt: timestamp,
 };
-export const categoryDTO = z.strictObject({ ...entity, productCount: count });
+export const categoryDTO = z
+  .strictObject({ ...entity, productCount: count })
+  .refine(validChronology, { path: ["lastUpdatedAt"] });
 export const productDTO = z
   .strictObject({
     ...entity,
@@ -153,6 +178,10 @@ export const productDTO = z
     menu: menu.nullable(),
     inventory: inventory.refine(validQuantities).nullable(),
     stockStatus: z.enum(stockStatuses),
+  })
+  .refine(validChronology, { path: ["lastUpdatedAt"] })
+  .refine((p) => p.stockStatus === stockStatus(p.inventory), {
+    path: ["stockStatus"],
   })
   .refine(hasMenuPrice)
   .refine((p) => (p.imageKey === null) === (p.imageUrl === null))

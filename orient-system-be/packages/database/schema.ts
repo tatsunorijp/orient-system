@@ -3,6 +3,7 @@ import {
   inventoryUnits,
   maxMediaBytes,
   maxScaledStock,
+  maxTimestampMs,
   mediaTypes,
   stockScale,
   textLimits,
@@ -158,7 +159,7 @@ function integerRange(
 }
 
 const timestampRange = (column: SQLiteColumn) =>
-  integerRange(column, 0, 253402300799999); // Through year 9999 in UTC.
+  integerRange(column, 0, maxTimestampMs);
 
 const catalogFields = () => ({
   id: id(),
