@@ -113,9 +113,9 @@ interface MediaUploadData {
 
 Arrays may be empty as required by an empty catalog or category. Reject duplicate category IDs (including null) and product IDs; null group only last. Exact current membership validation and atomic persistence are deferred. No client-calculated sortOrder or category moves in reorder. Defer request-size limits and bulk strategy until BE-06; do not expand existing HTTP limits now. Media upload is multipart in BE-05, not a JSON file body. Schema validates metadata size and supported types; actual bytes and file signatures validated later. Stable URL must be HTTPS and key controlled by backend.
 
-## Planned endpoints (reference only)
+## Endpoint map
 
-All paths relative to `/api/v1`. This is a dependency map, not authorization to create routes now.
+All paths are relative to `/api/v1`. The [five category operations](../../documents/API-Contract.md#categories) are implemented. Later phases remain planned.
 
 | Phase | Method/path                  | Success                      | Access              |
 | ----- | ---------------------------- | ---------------------------- | ------------------- |

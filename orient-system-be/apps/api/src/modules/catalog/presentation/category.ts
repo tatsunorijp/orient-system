@@ -1,4 +1,7 @@
-import { categoryResponse, type CategoryDTO } from "../../../../../../packages/contracts/catalog.ts";
+import {
+  categoryResponse,
+  type CategoryDTO,
+} from "../../../../../../packages/contracts/catalog.ts";
 import type { CountedCategory } from "../domain/category.ts";
 
 export function categoryData(category: CountedCategory): CategoryDTO {

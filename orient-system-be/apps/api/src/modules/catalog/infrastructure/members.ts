@@ -16,23 +16,36 @@ type Member = {
 // ceiling plus one. A changed count invalidates this attempt, even on a join.
 export async function loadMembers(db: D1Database, id: string, count: number) {
   if (count > 10_000) throw new OperationFailure("database");
-  const { results } = await db.prepare(`SELECT p.id,p.version,p.sort_order,p.last_updated_at,
+  const { results } = await db
+    .prepare(
+      `SELECT p.id,p.version,p.sort_order,p.last_updated_at,
     m.is_enabled,m.is_available FROM products p LEFT JOIN product_menu m ON m.product_id=p.id
-    WHERE p.category_id=? AND p.deleted_at IS NULL ORDER BY p.sort_order,p.id LIMIT ?`)
-    .bind(id, count + 1).all<Member>();
+    WHERE p.category_id=? AND p.deleted_at IS NULL ORDER BY p.sort_order,p.id LIMIT ?`,
+    )
+    .bind(id, count + 1)
+    .all<Member>();
   return results.length === count ? results : null;
 }
 
 // Keep both proofs inside 496 KiB, leaving 16 KiB for the category, actor,
 // audit and executor. The executor checks the actual compiled batch as well.
 const encoder = new TextEncoder();
-function tuples(rows: Member[], position: (member: Member) => number, after: boolean) {
+function tuples(
+  rows: Member[],
+  position: (member: Member) => number,
+  after: boolean,
+) {
   const chunks: string[] = [];
-  let current = "[", bytes = 2;
+  let current = "[",
+    bytes = 2;
   for (const member of rows) {
     const tuple = JSON.stringify([
-      member.id, after ? advance(member.version) : member.version, position(member),
-      member.is_enabled, member.is_available, ...(after ? [] : [member.last_updated_at]),
+      member.id,
+      after ? advance(member.version) : member.version,
+      position(member),
+      member.is_enabled,
+      member.is_available,
+      ...(after ? [] : [member.last_updated_at]),
     ]);
     const size = encoder.encode(tuple).length;
     if (size + 2 > 65536) throw new OperationFailure("database");
@@ -52,15 +65,27 @@ function tuples(rows: Member[], position: (member: Member) => number, after: boo
   return chunks;
 }
 
-export function unlinkMembers(id: string, rows: Member[], tail: number, time: number) {
+export function unlinkMembers(
+  id: string,
+  rows: Member[],
+  tail: number,
+  time: number,
+) {
   const before = tuples(rows, (row) => row.sort_order, false);
   let end = tail;
-  const after = tuples(rows, (row) => {
-    if (!row.is_enabled) return row.sort_order;
-    end = advance(end, positionStep);
-    return end;
-  }, true);
-  const bytes = [...before,...after].reduce((total, text) => total + encoder.encode(text).length, 0);
+  const after = tuples(
+    rows,
+    (row) => {
+      if (!row.is_enabled) return row.sort_order;
+      end = advance(end, positionStep);
+      return end;
+    },
+    true,
+  );
+  const bytes = [...before, ...after].reduce(
+    (total, text) => total + encoder.encode(text).length,
+    0,
+  );
   if (bytes > 496 * 1024) throw new OperationFailure("database");
 
   // One indexed lookup per tuple. The separate active count excludes extras.
@@ -73,7 +98,8 @@ export function unlinkMembers(id: string, rows: Member[], tail: number, time: nu
         AND m.is_enabled IS (item.value ->> 3) AND m.is_available IS (item.value ->> 4)
         AND p.last_updated_at=${moved ? time : sql`(item.value ->> 5)`}))`;
   const guards = before.map((chunk): Assertion => ({
-    condition: match(chunk, false), reason: "MEMBERSHIP_CHANGED",
+    condition: match(chunk, false),
+    reason: "MEMBERSHIP_CHANGED",
   }));
 
   // The window sees the original indexed group. Only enabled rows take a

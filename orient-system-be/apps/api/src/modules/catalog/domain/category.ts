@@ -25,17 +25,33 @@ export function newCategory(
   time: Date,
 ): CountedCategory {
   return {
-    id, name, description, sortOrder: advance(tail, positionStep),
-    version: 1, createdAt: time, lastUpdatedAt: time, deletedAt: null, productCount: 0,
+    id,
+    name,
+    description,
+    sortOrder: advance(tail, positionStep),
+    version: 1,
+    createdAt: time,
+    lastUpdatedAt: time,
+    deletedAt: null,
+    productCount: 0,
   };
 }
 
-export function editCategory(current: CountedCategory, patch: Partial<CategoryFields>, now: number) {
+export function editCategory(
+  current: CountedCategory,
+  patch: Partial<CategoryFields>,
+  now: number,
+) {
   const name = patch.name ?? current.name;
-  const description = patch.description === undefined ? current.description : patch.description;
-  if (name === current.name && description === current.description) return current;
+  const description =
+    patch.description === undefined ? current.description : patch.description;
+  if (name === current.name && description === current.description)
+    return current;
   return {
-    ...current, name, description, version: advance(current.version),
+    ...current,
+    name,
+    description,
+    version: advance(current.version),
     lastUpdatedAt: changeTime(now, current.lastUpdatedAt.getTime()),
   };
 }

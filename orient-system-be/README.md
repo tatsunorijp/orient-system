@@ -1,6 +1,6 @@
 # Orient System backend
 
-The Manager access module runs on Hono, Better Auth and a dedicated Cloudflare D1 binding. Login is the first backend feature. See the [Manager API contract](documents/API-Contract.md) and [architecture](../specifications/all/Architecture.md#4-internal-backend-architecture). The [backend decisions](documents/README.md) explain the technical choices. Roles are lowercase. Owners and admins have equal authority for this increment.
+Manager Access and Categories run on Hono with Better Auth and a dedicated Cloudflare D1 binding. See the [Manager API contract](documents/API-Contract.md) and [architecture](../specifications/all/Architecture.md#4-internal-backend-architecture). The [backend decisions](documents/README.md) explain the technical choices. Roles are lowercase. Owners and admins have equal authority for this increment.
 
 ## Application boundaries
 
@@ -48,11 +48,13 @@ See the [API contract](documents/API-Contract.md) for request fields, role permi
 | PATCH  | `/api/v1/admin/users/{id}` | Owners and admins can change name, role and active status. At least one field is required.                               |
 | POST   | `/api/auth/sign-out`       | Revokes the signed-in session and clears its cookie. Other devices remain signed in.                                     |
 
+The [Categories API](documents/API-Contract.md#categories) exposes GET and POST at `/api/v1/admin/categories` and GET, PATCH and DELETE at `/api/v1/admin/categories/{id}`. All active roles can read. Owner and admin mutations require `Idempotency-Key`. Send JSON for creation and editing. DELETE takes `expectedVersion` in the query and no body.
+
 A handled sign-in failure never forwards a cookie. After confirmed issuance, a failed lookup or response preparation triggers best-effort removal of that single session. The login timestamp can already have committed. See [session delivery, diagnostics and security risks](documents/003-session-delivery.md).
 
 Use the session returned by sign-in immediately. GET `/api/v1/admin/session` restores or revalidates an existing session. Both operations return the same `data` shape. The host-only cookie is Secure, HttpOnly and SameSite=Lax.
 
-Run `pnpm --silent openapi` to emit OpenAPI 3.1 JSON for all five routes, including cookies, headers, rate limits and error shapes. The two authentication operations use Better Auth's server API. Its token and technical identity stay out of the JSON response. Wrong passwords, stale login writes, missing accounts, inactive accounts and missing profiles return the same native `INVALID_EMAIL_OR_PASSWORD` response. No catch-all auth handler, signup, password change, public recovery, user listing or test actor is exposed.
+Run `pnpm --silent openapi` to emit OpenAPI 3.1 JSON for the five Access and five category operations, including cookies, headers, rate limits and error shapes. The two authentication operations use Better Auth's server API. Its token and technical identity stay out of the JSON response. Wrong passwords, stale login writes, missing accounts, inactive accounts and missing profiles return the same native `INVALID_EMAIL_OR_PASSWORD` response. No catch-all auth handler, signup, password change, public recovery, user listing or test actor is exposed.
 
 ## Consistency and security decisions
 

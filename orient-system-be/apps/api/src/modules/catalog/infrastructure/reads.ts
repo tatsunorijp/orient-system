@@ -5,32 +5,52 @@ import { runOperation } from "../../../shared/failure.ts";
 import type { CategoryReads } from "../application/categories.ts";
 
 const projection = {
-  id: c.id, name: c.name, description: c.description,
-  sortOrder: c.sortOrder, version: c.version, createdAt: c.createdAt,
-  lastUpdatedAt: c.lastUpdatedAt, deletedAt: c.deletedAt,
+  id: c.id,
+  name: c.name,
+  description: c.description,
+  sortOrder: c.sortOrder,
+  version: c.version,
+  createdAt: c.createdAt,
+  lastUpdatedAt: c.lastUpdatedAt,
+  deletedAt: c.deletedAt,
   productCount: sql<number>`(SELECT count(*) FROM products
-    WHERE category_id=categories.id AND deleted_at IS NULL)`.as("product_count"),
+    WHERE category_id=categories.id AND deleted_at IS NULL)`.as(
+    "product_count",
+  ),
 };
 
 export function categoryReads(db: D1Database): CategoryReads {
   const store = drizzle(db);
   return {
     list({ q, offset, limit }) {
-      const filter = and(isNull(c.deletedAt), q === undefined ? undefined :
-        sql`instr(${c.normalizedName}, ${q}) > 0`);
+      const filter = and(
+        isNull(c.deletedAt),
+        q === undefined ? undefined : sql`instr(${c.normalizedName}, ${q}) > 0`,
+      );
       return runOperation("database", async () => {
         const [categories, [summary]] = await store.batch([
-          store.select(projection).from(c).where(filter)
-            .orderBy(c.normalizedName, c.id).limit(limit).offset(offset),
+          store
+            .select(projection)
+            .from(c)
+            .where(filter)
+            .orderBy(c.normalizedName, c.id)
+            .limit(limit)
+            .offset(offset),
           store.select({ total: count() }).from(c).where(filter),
         ]);
         return { categories, total: summary.total };
       });
     },
     find(id) {
-      return runOperation("database", async () =>
-        (await store.select(projection).from(c)
-          .where(and(eq(c.id, id), isNull(c.deletedAt))).get()) ?? null);
+      return runOperation(
+        "database",
+        async () =>
+          (await store
+            .select(projection)
+            .from(c)
+            .where(and(eq(c.id, id), isNull(c.deletedAt)))
+            .get()) ?? null,
+      );
     },
   };
 }

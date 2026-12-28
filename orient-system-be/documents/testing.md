@@ -39,6 +39,29 @@ The shared write regression must continue to cover canonical keys and fingerprin
 
 During development, run focused suites first and the measured CI-equivalent gate once on the final tree. Reuse compatible installed dependencies, the pnpm store and ignored Wrangler tooling caches. The local synthetic demo database can persist for manual exploration; automated tests must not share it or reuse mutable state from a previous run. Consider immutable, version-keyed test snapshots only if measured startup/migration overhead justifies the complexity; migration acceptance must still apply the actual migration history to fresh and earlier schemas.
 
+### Production Categories API
+
+Run a focused file, select a case by its acceptance ID, or check order independence with a recorded seed.
+
+```sh
+pnpm test tests/categories-domain.test.ts
+pnpm test tests/categories-http.test.ts tests/categories-contract.test.ts
+pnpm test tests/categories-writes.test.ts
+pnpm test tests/categories-plans.test.ts
+pnpm test tests/categories-delete.test.ts -t CAT-25
+pnpm test tests/categories- --sequence.shuffle --sequence.seed=1903
+```
+
+- [Domain](../tests/categories-domain.test.ts) exercises initial ordering, equal timestamps, omission and null, effective changes, no-ops, clock regression and arithmetic boundaries without Wrangler.
+- [HTTP](../tests/categories-http.test.ts) covers sessions, role and origin policy, preflights, strict requests, installation isolation, counts, literal name-only search and pagination. [Contract](../tests/categories-contract.test.ts) compares pinned Zod, the generated input and output schemas and the bundled Worker. Keep raw duplicate-key cases, escaped names, Unicode and UTF-16 boundaries.
+- [Writes](../tests/categories-writes.test.ts) verify real D1 effects, replay, authorization changes, response loss, controlled races, expired-key replacement and rollback. Use the pre-dispatch hook to introduce drift after planning. Always remove temporary triggers in `finally`.
+- [Query plans](../tests/categories-plans.test.ts) capture bound SQL from production requests and run `EXPLAIN QUERY PLAN` on the same local D1 database. Check relevant searches and indexes, shared filters, ordering and SQL pagination. See [observed plans and scan costs](004-catalog-persistence.md#category-reads-and-query-plans). Avoid matching a complete SQLite plan.
+- [Deletion](../tests/categories-delete.test.ts) measures compact tuple sizes in UTF-8 and checks the actual batch bindings. Cover zero, 128, both sequences spanning multiple chunks, the largest fitting fixture and its first oversized successor. The current mixed fixture fits 4,075 active members (507,811 bytes) and rejects 4,076 (507,932 bytes) before dispatch. These numbers depend on that data. Preserve later-chunk version and equal-count swap tests, exact integer and time limits, replay and rollback on late audit, postcondition and completion faults.
+
+The [category fixture](../tests/categories-fixture.ts) uses only the harness's ephemeral migrated D1 binding. Each integration file reuses its own Worker across serial cases. Each case creates fresh staff, resource IDs and keys. The Vitest cleanup restores the prior singleton and removes newly inserted catalog rows, associated configurations and test-owned assets. Audit and replay queries and cleanup are scoped to the test actors and category operations. Preserve unrelated synthetic Access data. Never point this cleanup at a persistent database or run cases concurrently on the same binding.
+
 ## Staging validation
 
 [Target tests](../tests/staging.test.ts) exercise inventory, manifest, credential and remote D1 safeguards with fictional data. [HTTP tests](../tests/http.test.ts) exercise all five preflight methods, origin rejection, limits and response headers. After installing both packages run `pnpm staging dry-run --instance example --env staging` for local Worker bundling and Static Assets checks. See the [runbook](staging.md). The [real browser and Backend suite](../../specifications/peding-automated-integration-tests.md) is deferred.
+
+Before release, verify exact assertion-trigger error markers on remote D1, credentialed category preflights, authorized replay and a representative large atomic deletion near the byte budget. Check normalized name searches, deep pages, rows read and latency on realistic data. The example dry-run exercises local bundles and assets only.

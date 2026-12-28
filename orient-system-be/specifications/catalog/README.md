@@ -6,29 +6,29 @@ Catalog supports independent restaurant installations: one product can be a menu
 
 ## Read by task
 
-| File | Use |
-| --- | --- |
-| [BE-03 — Categories API](phases/BE-03-Categories.md) | Current phase, scope and acceptance gates |
-| [Categories API](Categories-API.md) | Category routes, behavior, persistence, security and transactional rules |
-| [BE-03 tests](Testing-BE-03.md) | Category acceptance matrix |
-| [Models](Models.md) | Domain objects, persistence and invariants |
-| [Contracts](Contracts.md) | Zod input/output schemas and endpoint boundaries |
-| [Testing](Testing.md) | Catalog regression index |
+| File                                                 | Use                                                                      |
+| ---------------------------------------------------- | ------------------------------------------------------------------------ |
+| [BE-03 — Categories API](phases/BE-03-Categories.md) | Current phase, scope and acceptance gates                                |
+| [Categories API](Categories-API.md)                  | Category routes, behavior, persistence, security and transactional rules |
+| [BE-03 tests](Testing-BE-03.md)                      | Category acceptance matrix                                               |
+| [Models](Models.md)                                  | Domain objects, persistence and invariants                               |
+| [Contracts](Contracts.md)                            | Zod input/output schemas and endpoint boundaries                         |
+| [Testing](Testing.md)                                | Catalog regression index                                                 |
 
 Read the root and backend AGENTS.md first. Consult the backend README and permanent documents only as relevant. Use [decision 004](../../documents/004-catalog-persistence.md) for persistence, [decision 005](../../documents/005-idempotency.md) for durable idempotency, the [API contract](../../documents/API-Contract.md) for exposed operations and the [testing guide](../../documents/testing.md) for verification. Do not expand AGENTS.md into a second feature specification or inspect unrelated Manager references.
 
 ## Roadmap
 
-BE-01 and BE-02 are complete. BE-03 is the active implementation phase. The following roadmap describes planned scope, not a claim that later endpoints exist.
+BE-01 and BE-02 are complete. The five [BE-03 operations](../../documents/API-Contract.md#categories) are implemented and awaiting review. The following roadmap describes planned scope, not a claim that later endpoints exist.
 
-| Phase | Status | Scope |
-| --- | --- | --- |
-| BE-01 | Complete | Domain models, database schema/migrations, contracts and validation |
-| BE-02 | Complete | Durable idempotency, guarded atomic writes, replay and 24-hour default retention |
-| BE-03 | Active | Categories API, counts, normalized name-only search, nullable unlinking and soft deletion |
-| BE-04 | Planned | Products API, full administrative DTOs, filters, offset pagination, versioning |
-| BE-05 | Planned | Media operations, R2 bindings and recovery, product image association |
-| BE-06 | Planned | Administrative/public menu, atomic ordering and backend quality review |
+| Phase | Status        | Scope                                                                                     |
+| ----- | ------------- | ----------------------------------------------------------------------------------------- |
+| BE-01 | Complete      | Domain models, database schema/migrations, contracts and validation                       |
+| BE-02 | Complete      | Durable idempotency, guarded atomic writes, replay and 24-hour default retention          |
+| BE-03 | Active review | Categories API, counts, normalized name-only search, nullable unlinking and soft deletion |
+| BE-04 | Planned       | Products API, full administrative DTOs, filters, offset pagination, versioning            |
+| BE-05 | Planned       | Media operations, R2 bindings and recovery, product image association                     |
+| BE-06 | Planned       | Administrative/public menu, atomic ordering and backend quality review                    |
 
 Frontend phases proceed separately. Orders, inventory movements, purchasing, financial history, recipe costing, offline storage and dedicated caching are out of scope. Future orders must validate current prices and stock and perform atomic, idempotent decrements.
 

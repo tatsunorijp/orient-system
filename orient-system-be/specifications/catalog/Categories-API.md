@@ -4,20 +4,20 @@
 
 All routes below use prefix `/api/v1/admin`. Use the existing `catalogId`, `createCategoryInput`, `updateCategoryInput`, `categoriesQuery`, `deleteQuery`, `categoryResponse` and `categoriesResponse` from `packages/contracts/catalog.ts`. These already enforce strict shapes, trimmed display text, nullable description, versions and pagination. Preserve the Product/Media/Menu contracts and existing Access API.
 
-| Method and route | Input | Success | Allowed active roles | Idempotency-Key |
-| --- | --- | --- | --- | --- |
-| GET `/categories` | Query `q?`, `offset?`, `limit?` | 200 `CategoriesResponse` | owner, admin, user | Not required |
-| GET `/categories/:id` | UUID path | 200 `CategoryResponse` | owner, admin, user | Not required |
-| POST `/categories` | `CreateCategoryInput` JSON | 201 `CategoryResponse` | owner, admin | Required |
-| PATCH `/categories/:id` | UUID path, `UpdateCategoryInput` JSON | 200 `CategoryResponse` | owner, admin | Required |
-| DELETE `/categories/:id` | UUID path, `expectedVersion` query; no body | 204 empty | owner, admin | Required |
+| Method and route         | Input                                       | Success                  | Allowed active roles | Idempotency-Key |
+| ------------------------ | ------------------------------------------- | ------------------------ | -------------------- | --------------- |
+| GET `/categories`        | Query `q?`, `offset?`, `limit?`             | 200 `CategoriesResponse` | owner, admin, user   | Not required    |
+| GET `/categories/:id`    | UUID path                                   | 200 `CategoryResponse`   | owner, admin, user   | Not required    |
+| POST `/categories`       | `CreateCategoryInput` JSON                  | 201 `CategoryResponse`   | owner, admin         | Required        |
+| PATCH `/categories/:id`  | UUID path, `UpdateCategoryInput` JSON       | 200 `CategoryResponse`   | owner, admin         | Required        |
+| DELETE `/categories/:id` | UUID path, `expectedVersion` query; no body | 204 empty                | owner, admin         | Required        |
 
 No public category endpoint, bulk CRUD, independent category sort endpoint or product write endpoint. Categories have no image, availability, enabled flag, parent category, tenantId or independent menu membership.
 
 Example create request:
 
 ```json
-{"name":"Bebidas","description":"Bebidas frías"}
+{ "name": "Bebidas", "description": "Bebidas frías" }
 ```
 
 Response 201 (illustrative data):

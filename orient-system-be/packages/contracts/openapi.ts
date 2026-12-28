@@ -1,7 +1,12 @@
 import { z } from "zod";
 import {
-  categoriesQuery, categoriesResponse, catalogId, categoryResponse,
-  createCategoryInput, deleteQuery, updateCategoryInput,
+  categoriesQuery,
+  categoriesResponse,
+  catalogId,
+  categoryResponse,
+  createCategoryInput,
+  deleteQuery,
+  updateCategoryInput,
 } from "./catalog.ts";
 import {
   credentials,
@@ -19,17 +24,31 @@ import {
   type ErrorCode,
 } from "./access.ts";
 
+// Some JSON Schema consumers (including Zod 4.6's importer) compile
+// patterns without Unicode mode. These ranges are exactly Cc, LS and PS.
+const categoryNameCharacter = String.raw`[^\u0000-\u001f\u007f-\u009f\u2028\u2029]`;
+
 function schema(value: z.ZodType, io: "input" | "output" = "output") {
   const result = z.toJSONSchema(value, {
     io,
     override({ zodSchema, jsonSchema }) {
-      if (io !== "input") return;
+      if (io === "output") {
+        if (zodSchema === createCategoryInput.shape.name) {
+          jsonSchema.pattern = `^${categoryNameCharacter}+$`;
+        }
+        return;
+      }
       // JSON Schema validates the raw string. Zod applies these limits after trim.
-      if (value === createCategoryInput || value === updateCategoryInput || value === categoriesQuery) {
+      if (
+        value === createCategoryInput ||
+        value === updateCategoryInput ||
+        value === categoriesQuery
+      ) {
         if (jsonSchema.type === "string" && jsonSchema.maxLength) {
           const limit = jsonSchema.maxLength;
-          const nameField = !!jsonSchema.pattern;
-          const chars = nameField ? String.raw`[^\p{Cc}\u2028\u2029]` : String.raw`[\s\S]`;
+          const chars = jsonSchema.pattern
+            ? categoryNameCharacter
+            : String.raw`[\s\S]`;
           const required = jsonSchema.minLength ? String.raw`(?=\S)` : "";
           jsonSchema.pattern = String.raw`^\s*${required}${chars}{0,${limit}}\s*$`;
           jsonSchema.description = `Trim before measuring the ${limit} UTF-16 code unit limit.`;
@@ -66,11 +85,30 @@ const headers = {
     required: true,
     schema: { type: "string", const: "no-store" },
   },
+  "Content-Security-Policy": {
+    required: true,
+    schema: {
+      type: "string",
+      const:
+        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    },
+  },
+  "Referrer-Policy": {
+    required: true,
+    schema: { type: "string", const: "no-referrer" },
+  },
+  "Permissions-Policy": {
+    required: true,
+    schema: {
+      type: "string",
+      const: "camera=(), microphone=(), geolocation=()",
+    },
+  },
   "X-Content-Type-Options": {
     required: true,
     schema: { type: "string", const: "nosniff" },
   },
-};
+} as const;
 const cookieName = "__Secure-better-auth.session_token";
 const cookieHeader = (description: string) => ({
   "Set-Cookie": {
@@ -80,7 +118,7 @@ const cookieHeader = (description: string) => ({
       " Host-only " +
       cookieName +
       ", Secure, HttpOnly, SameSite=Lax, Path=/.",
-    schema: { type: "string" },
+    schema: { type: "string" as const },
   },
 });
 const success = (body: z.ZodType, cookie?: string) => ({
@@ -152,26 +190,50 @@ const origin = {
   in: "header",
   required: true,
   description: "Exact configured HTTPS Manager origin.",
-  schema: { type: "string", format: "uri" },
+  schema: { type: "string" as const, format: "uri" },
 };
 const profile = success(z.strictObject({ data: userDTO }));
-const categoryId = { name: "id", in: "path", required: true, schema: schema(catalogId, "input") };
+const categoryId = {
+  name: "id",
+  in: "path",
+  required: true,
+  schema: schema(catalogId, "input"),
+};
 const key = {
-  name: "Idempotency-Key", in: "header", required: true,
-  description: "One UUID per logical mutation. Retry the same semantic input with this key within 24 hours. Authorized retries return the original response.",
-  schema: { type: "string", format: "uuid", pattern: "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[1-8][0-9A-Fa-f]{3}-[89abAB][0-9A-Fa-f]{3}-[0-9A-Fa-f]{12}$" },
+  name: "Idempotency-Key",
+  in: "header",
+  required: true,
+  description:
+    "One UUID per logical mutation. Retry the same semantic input with this key within 24 hours. Authorized retries return the original response.",
+  schema: {
+    type: "string" as const,
+    format: "uuid",
+    pattern:
+      "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[1-8][0-9A-Fa-f]{3}-[89abAB][0-9A-Fa-f]{3}-[0-9A-Fa-f]{12}$",
+  },
 };
 const listFields = schema(categoriesQuery, "input").properties!;
 const versionField = schema(deleteQuery.shape.expectedVersion, "input");
 const categoryRead = [...protectedErrors, "VALIDATION_ERROR"] as const;
 const categoryWrite = [
-  ...categoryRead, "FORBIDDEN", "FILE_TOO_LARGE", "IDEMPOTENCY_KEY_REQUIRED",
-  "INVALID_IDEMPOTENCY_KEY", "IDEMPOTENCY_CONFLICT", "CATALOG_CONFLICT",
+  ...categoryRead,
+  "FORBIDDEN",
+  "FILE_TOO_LARGE",
+  "IDEMPOTENCY_KEY_REQUIRED",
+  "INVALID_IDEMPOTENCY_KEY",
+  "IDEMPOTENCY_CONFLICT",
+  "CATALOG_CONFLICT",
 ] as const;
-const categoryJson = [...categoryWrite, "INVALID_JSON", "UNSUPPORTED_MEDIA_TYPE", "CATEGORY_NAME_CONFLICT"] as const;
+const categoryJson = [
+  ...categoryWrite,
+  "INVALID_JSON",
+  "UNSUPPORTED_MEDIA_TYPE",
+  "CATEGORY_NAME_CONFLICT",
+] as const;
 const categoryBody = (input: z.ZodType, minProperties: number) => ({
   required: true,
-  description: "JSON up to 8192 bytes. No unknown or duplicate fields. Trim text before validation. Name must be single-line, at most 100 UTF-16 code units and nonempty after normalization. Description accepts null or up to 1000 UTF-16 code units. Blank descriptions become null.",
+  description:
+    "JSON up to 8192 bytes. No unknown or duplicate fields. Trim text before validation. The server checks UTF-16 lengths and normalized keys. Name must be single-line, at most 100 UTF-16 code units and nonempty after normalization. Description accepts null or up to 1000 UTF-16 code units. Blank descriptions become null.",
   content: json({ ...schema(input, "input"), minProperties }),
 });
 export const openapi = {
@@ -180,7 +242,7 @@ export const openapi = {
     title: "Orient Manager API",
     version: "1.2.0",
     description:
-      "Send credentials with requests. Only the exact Manager origin may use credentialed CORS and read X-Request-Id and Retry-After when present. OPTIONS preflight returns 204. Only category mutations allow Idempotency-Key alongside Content-Type. Category operations reject repeated and unknown query fields. The session expires seven days after login without refresh. Error envelopes include the response request ID except for native login denial.",
+      "Send credentials with requests. Only the exact Manager origin may use credentialed CORS and read X-Request-Id and Retry-After when present. OPTIONS preflight returns 204. Only category mutations allow Idempotency-Key alongside Content-Type. Category operations reject repeated and unknown query fields. Non-local HTTPS responses also include Strict-Transport-Security. The session expires seven days after login without refresh. Error envelopes include the response request ID except for native login denial.",
   },
   components: {
     securitySchemes: {
@@ -192,45 +254,87 @@ export const openapi = {
     "/api/v1/admin/categories": {
       get: {
         operationId: "listCategories",
-        description: "Owner, admin or user. Active categories ordered by normalized name then ID. Counts include all active assigned products. Total includes matches outside this page.",
+        description:
+          "Owner, admin or user. Active categories ordered by normalized name then ID. Counts include all active assigned products. Total includes matches outside this page.",
         parameters: [
           { ...origin, required: false },
-          { name: "q", in: "query", schema: listFields.q, description: "Literal name substring only. Trim, remove combining marks and lowercase. Must normalize to nonempty text. Descriptions are excluded." },
-          { name: "offset", in: "query", schema: listFields.offset, description: "Canonical nonnegative decimal safe integer, default 0." },
-          { name: "limit", in: "query", schema: listFields.limit, description: "Page size, default 25." },
+          {
+            name: "q",
+            in: "query",
+            schema: listFields.q,
+            description:
+              "Literal name substring only. Trim, remove combining marks and lowercase. The server requires a nonempty normalized key and at most 1000 trimmed UTF-16 code units. Descriptions are excluded.",
+          },
+          {
+            name: "offset",
+            in: "query",
+            schema: listFields.offset,
+            description:
+              "Canonical decimal from 0 through 9007199254740991, default 0. The server checks the numeric range.",
+          },
+          {
+            name: "limit",
+            in: "query",
+            schema: listFields.limit,
+            description: "Page size, default 25.",
+          },
         ],
-        responses: { ...failures(categoryRead), 200: success(categoriesResponse) },
+        responses: {
+          ...failures(categoryRead),
+          200: success(categoriesResponse),
+        },
       },
       post: {
         operationId: "createCategory",
-        description: "Owner or admin only. Append a category with a unique active normalized name. Description defaults to null. No query fields.",
+        description:
+          "Owner or admin only. Append a category with a unique active normalized name. Description defaults to null. No query fields.",
         parameters: [origin, key],
         requestBody: categoryBody(createCategoryInput, 1),
-        responses: { ...failures(categoryJson), 201: success(categoryResponse) },
+        responses: {
+          ...failures(categoryJson),
+          201: success(categoryResponse),
+        },
       },
     },
     "/api/v1/admin/categories/{id}": {
       get: {
         operationId: "getCategory",
-        description: "Owner, admin or user. One active category with its active product count. No query fields.",
+        description:
+          "Owner, admin or user. One active category with its active product count. No query fields.",
         parameters: [{ ...origin, required: false }, categoryId],
-        responses: { ...failures([...categoryRead, "NOT_FOUND"]), 200: success(categoryResponse) },
+        responses: {
+          ...failures([...categoryRead, "NOT_FOUND"]),
+          200: success(categoryResponse),
+        },
       },
       patch: {
         operationId: "updateCategory",
-        description: "Owner or admin only. Supply expectedVersion and at least one of name or description. Omission preserves fields. Unchanged values preserve the version. No query fields.",
+        description:
+          "Owner or admin only. Supply expectedVersion and at least one of name or description. Omission preserves fields. Unchanged values preserve the version. No query fields.",
         parameters: [origin, categoryId, key],
         requestBody: categoryBody(updateCategoryInput, 2),
-        responses: { ...failures([...categoryJson, "NOT_FOUND", "VERSION_CONFLICT"]), 200: success(categoryResponse) },
+        responses: {
+          ...failures([...categoryJson, "NOT_FOUND", "VERSION_CONFLICT"]),
+          200: success(categoryResponse),
+        },
       },
       delete: {
         operationId: "deleteCategory",
-        description: "Owner or admin only. No body. Soft-delete and unlink all active products. Append enabled menu members to the uncategorized group in prior order.",
-        parameters: [origin, categoryId, key, {
-          name: "expectedVersion", in: "query", required: true,
-          description: "Canonical positive decimal safe integer.",
-          schema: { ...versionField, pattern: "^[1-9][0-9]*$" },
-        }],
+        description:
+          "Owner or admin only. No body. Soft-delete and unlink all active products. Append enabled menu members to the uncategorized group in prior order.",
+        parameters: [
+          origin,
+          categoryId,
+          key,
+          {
+            name: "expectedVersion",
+            in: "query",
+            required: true,
+            description:
+              "Canonical decimal from 1 through 9007199254740991. The server checks the numeric range.",
+            schema: { ...versionField, pattern: "^[1-9][0-9]*$" },
+          },
+        ],
         responses: {
           ...failures([...categoryWrite, "NOT_FOUND", "VERSION_CONFLICT"]),
           204: { description: "Deleted. Empty response.", headers },

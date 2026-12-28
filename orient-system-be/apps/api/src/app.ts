@@ -1,4 +1,9 @@
-import { CategoryError, categoryPreflight, categoryRoutes, createCategories } from "./modules/catalog/index.ts";
+import {
+  CategoryError,
+  categoryPreflight,
+  categoryRoutes,
+  createCategories,
+} from "./modules/catalog/index.ts";
 import { IdempotencyError } from "./modules/idempotency/index.ts";
 import { Hono } from "hono";
 import {

@@ -20,7 +20,8 @@ type Order = {
 // Guard both the revision and the exact last member, including tied positions.
 export async function readOrder(db: D1Database, tailQuery: SQL) {
   const source = sql`FROM menu_order o LEFT JOIN (${tailQuery}) t ON true WHERE o.id=1`;
-  const order = await drizzle(db).get<Order>(sql`SELECT o.order_version AS revision,
+  const order = await drizzle(db)
+    .get<Order>(sql`SELECT o.order_version AS revision,
     o.last_updated_at AS updated, t.id AS tailId, coalesce(t.sort_order,0) AS tail ${source}`);
   const { revision, updated, tailId, tail } = order;
   const next = advance(revision);
@@ -30,7 +31,9 @@ export async function readOrder(db: D1Database, tailQuery: SQL) {
       AND o.last_updated_at=${updated} AND t.id IS ${tailId} AND coalesce(t.sort_order,0)=${tail})`,
   };
   return {
-    tail, updated, guard,
+    tail,
+    updated,
+    guard,
     bump(time: number): WriteStep {
       return {
         statement: sql`UPDATE menu_order SET order_version=${next},last_updated_at=${time}

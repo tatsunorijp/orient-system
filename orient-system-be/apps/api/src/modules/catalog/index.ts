@@ -9,5 +9,8 @@ export { categoryPreflight, categoryRoutes } from "./presentation/routes.ts";
 
 export function createCategories({ DB }: Bindings) {
   const reads = categoryReads(DB);
-  return categoryOperations(reads, categoryWrites(DB, reads, categoryData, acceptsCategory));
+  return categoryOperations(
+    reads,
+    categoryWrites(DB, reads, categoryData, acceptsCategory),
+  );
 }

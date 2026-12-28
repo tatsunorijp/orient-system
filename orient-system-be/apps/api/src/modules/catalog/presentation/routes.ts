@@ -1,13 +1,27 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
-  categoriesQuery, categoriesResponse, catalogId, categoryResponse,
-  createCategoryInput, deleteQuery, updateCategoryInput,
+  categoriesQuery,
+  categoriesResponse,
+  catalogId,
+  categoryResponse,
+  createCategoryInput,
+  deleteQuery,
+  updateCategoryInput,
 } from "../../../../../../packages/contracts/catalog.ts";
 import type { Bindings } from "../../../env.ts";
-import { HttpError, parseJson, requireActor, type AppEnv } from "../../../shared/http.ts";
+import {
+  HttpError,
+  parseJson,
+  requireActor,
+  type AppEnv,
+} from "../../../shared/http.ts";
 import { administrators } from "../../access/index.ts";
-import { writeContext, writeQuery, writeResponse } from "../../idempotency/index.ts";
+import {
+  writeContext,
+  writeQuery,
+  writeResponse,
+} from "../../idempotency/index.ts";
 import type { Categories } from "../application/categories.ts";
 import { categoryData } from "./category.ts";
 
@@ -17,8 +31,11 @@ const empty = z.strictObject({});
 
 export function categoryPreflight(path: string, method: string) {
   if (method === "POST") return path === collection;
-  return (method === "PATCH" || method === "DELETE") &&
-    path.startsWith(collection + "/") && catalogId.safeParse(path.slice(collection.length + 1)).success;
+  return (
+    (method === "PATCH" || method === "DELETE") &&
+    path.startsWith(collection + "/") &&
+    catalogId.safeParse(path.slice(collection.length + 1)).success
+  );
 }
 
 function validate<T>(schema: z.ZodType<T>, input: unknown) {
@@ -28,16 +45,20 @@ function validate<T>(schema: z.ZodType<T>, input: unknown) {
 }
 
 function mutation(c: Context<AppEnv>) {
-  if (!administrators.includes(requireActor(c).user.role)) throw new HttpError("FORBIDDEN");
+  if (!administrators.includes(requireActor(c).user.role))
+    throw new HttpError("FORBIDDEN");
   return writeContext(c);
 }
 
-// JSON.parse keeps the last duplicate key. Scan complete string tokens in the
-// already validated flat object, including escaped spellings of field names.
+// Hono's json() parses the cached original text. Scan that same text since
+// reserializing would lose duplicate keys, including escaped equivalents.
+// This single set is valid only for flat category bodies, never nested objects.
 async function categoryBody<T>(c: Context<AppEnv>, schema: z.ZodType<T>) {
   const body = await parseJson(c, schema);
   const fields = new Set<string>();
-  for (const match of (await c.req.text()).matchAll(/("(?:[^"\\]|\\.)*")\s*(:)?/g)) {
+  for (const match of (await c.req.text()).matchAll(
+    /("(?:[^"\\]|\\.)*")\s*(:)?/g,
+  )) {
     if (!match[2]) continue;
     const key: string = JSON.parse(match[1]);
     if (fields.has(key)) throw new HttpError("VALIDATION_ERROR");
@@ -51,15 +72,21 @@ export function categoryRoutes(resolve: (env: Bindings) => Categories) {
   router.get(collection, async (c) => {
     const page = validate(categoriesQuery, writeQuery(c));
     const { categories, total } = await resolve(c.env).list(page);
-    return c.json(categoriesResponse.parse({
-      data: categories.map(categoryData),
-      pagination: { offset: page.offset, limit: page.limit, total },
-    }));
+    return c.json(
+      categoriesResponse.parse({
+        data: categories.map(categoryData),
+        pagination: { offset: page.offset, limit: page.limit, total },
+      }),
+    );
   });
   router.get(detail, async (c) => {
     validate(empty, writeQuery(c));
     const id = validate(catalogId, c.req.param("id"));
-    return c.json(categoryResponse.parse({ data: categoryData(await resolve(c.env).detail(id)) }));
+    return c.json(
+      categoryResponse.parse({
+        data: categoryData(await resolve(c.env).detail(id)),
+      }),
+    );
   });
   router.post(collection, async (c) => {
     const context = mutation(c);
@@ -78,7 +105,8 @@ export function categoryRoutes(resolve: (env: Bindings) => Categories) {
     const context = mutation(c);
     const id = validate(catalogId, c.req.param("id"));
     const query = validate(deleteQuery, writeQuery(c));
-    if ((await c.req.arrayBuffer()).byteLength) throw new HttpError("VALIDATION_ERROR");
+    if ((await c.req.arrayBuffer()).byteLength)
+      throw new HttpError("VALIDATION_ERROR");
     return writeResponse(c, await resolve(c.env).remove(context, id, query));
   });
   return router;
