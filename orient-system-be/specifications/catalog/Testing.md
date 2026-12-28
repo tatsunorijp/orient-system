@@ -1,8 +1,8 @@
 # Catalog testing and acceptance
 
-- [BE-02 acceptance matrix](Testing-BE-02.md) covers the shared write infrastructure. Run `pnpm test:idempotency` from the backend.
-- [Backend verification](../../documents/testing.md) describes the suites and the full gate.
-- The BE-01 regression matrix below remains applicable to later phases.
+- [Backend verification](../../documents/testing.md) describes the suites, including the shared idempotency acceptance coverage, and the full gate. Run `pnpm test:idempotency` for focused infrastructure regression.
+- [BE-03 acceptance matrix](Testing-BE-03.md) covers the production Categories API, reads, guarded writes and endpoint-specific idempotency.
+- The models, persistence and contract regression matrix below remains applicable to all later Catalog phases.
 
 ## Models, persistence and contracts
 
@@ -20,7 +20,7 @@ Follow the existing backend testing guide and use the current local D1/Wrangler 
 | Persistence          | one menu and inventory row per product, valid FK references; restrictive deletion; integer/range checks including raw invalid SQLite values; booleans/enums; quantity divisibility; price nullability; paired image key/URL; size/MIME; positive versions and timestamp chronology; menu singleton key and initial revision |
 | Migration            | fresh DB; existing access migrations + existing fictional user/session/audit data upgraded without loss; access triggers still work; journal/snapshots consistent; repeated application through migration runner does not duplicate singleton; no sample catalog data                                                       |
 | DTO                  | strict response shapes; null/zero preservation; serialized UTC dates; public shape excludes all sensitive/internal data; admin count and stock status types; empty arrays; query offsets/limits/status/category filters; reorder duplicates and invalid null placement                                                      |
-| Deferred write rules | pure validation of merged states now; document atomic cross-table checks, active-reference checks, ordering and idempotency for later phases; do not claim live CRUD/rollback/replay tests pass before endpoints exist                                                                                                      |
+| Write rules | Validate merged states with shared domain policies. Each implemented mutation must enforce cross-table invariants, active references, versions, ordering, atomic audit and idempotency; prove these with real D1 integration tests. Do not claim deferred endpoints are implemented. |
 | Regression           | existing session/auth security, HTTP behavior, generated OpenAPI access paths, operator tooling and bundle pass unchanged                                                                                                                                                                                                   |
 
 ## Coverage

@@ -2,7 +2,7 @@ import type { UserRole } from "../../../../../../packages/access/roles.ts";
 
 export const lifetimeSeconds = 604800;
 export const maxFailures = 10;
-export const administrators: readonly UserRole[] = ["owner", "admin"];
+export const administrators: readonly [UserRole, ...UserRole[]] = ["owner", "admin"];
 
 type Failure =
   | "FORBIDDEN"
