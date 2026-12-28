@@ -1,6 +1,6 @@
-# Catalog — boundary contracts (BE-01)
+# Catalog — boundary contracts
 
-Define reusable strict Zod schemas and inferred types, following `packages/contracts/access.ts`. This is contract preparation only. No HTTP routes or advertised OpenAPI operations in BE-01. Do not alter the existing access contract, envelope, error registry or OpenAPI path output to advertise unimplemented features. Later phases register paths and relevant new errors. Test JSON Schema conversion using the installed Zod version and describe refinements not expressible in JSON Schema.
+Use the existing strict Zod schemas and inferred types in `packages/contracts/catalog.ts`. BE-01 established the models and contracts; BE-02 established the shared idempotency infrastructure. Register and advertise each HTTP operation only in its implementation phase. Preserve existing Access behavior, error envelopes and compatible response schemas. Test JSON Schema conversion using the installed Zod version and describe refinements not expressible in JSON Schema. The active BE-03 category contract is defined in [Categories API](Categories-API.md); other endpoint contracts remain planned until implemented.
 
 ## Common primitives
 
@@ -54,7 +54,7 @@ Create omitted nullable fields/configs default to null, except nested defaults d
 
 ## Query contracts
 
-Administrative products: `q?` (name substring, trim/case/accent-insensitive), `categoryId?` (UUID or literal `uncategorized`), `status?` (`menu`, `not_menu`, `low_stock`, `out_of_stock`), `offset?` (nonnegative safe integer, default 0), `limit?` (10, 25, 50; default 25). Omitted status means all. All supplied filters combine with AND. Product list order normalized name then ID. Categories: `q?` (name or description, same search semantics), offset/limit same as products; normalized name then ID as the default administrative list order. Keep menu sorting separate. Limit query text using existing name/description bounds or a documented shared conservative cap; no coercion of invalid or duplicate query fields. The BE-03/04 implementations own SQL filtering and counts. Category selectors must receive all active category choices, either via complete admin menu (once available) or reading all pages, never only the first page.
+Administrative products: `q?` (name substring, trim/case/accent-insensitive), `categoryId?` (UUID or literal `uncategorized`), `status?` (`menu`, `not_menu`, `low_stock`, `out_of_stock`), `offset?` (nonnegative safe integer, default 0), `limit?` (10, 25, 50; default 25). Omitted status means all. All supplied filters combine with AND. Product list order normalized name then ID. Categories: `q?` (name substring only, trim/case/accent-insensitive; description is not searched), offset/limit same as products; normalized name then ID as the default administrative list order. Keep menu sorting separate. Limit query text using existing name/description bounds or a documented shared conservative cap; no coercion of invalid or duplicate query fields. The BE-03/04 implementations own SQL filtering and counts. Category selectors must receive all active category choices, either via complete admin menu (once available) or reading all pages, never only the first page.
 
 ## DTOs and envelopes
 
@@ -113,9 +113,9 @@ interface MediaUploadData {
 
 Arrays may be empty as required by an empty catalog or category. Reject duplicate category IDs (including null) and product IDs; null group only last. Exact current membership validation and atomic persistence are deferred. No client-calculated sortOrder or category moves in reorder. Defer request-size limits and bulk strategy until BE-06; do not expand existing HTTP limits now. Media upload is multipart in BE-05, not a JSON file body. Schema validates metadata size and supported types; actual bytes and file signatures validated later. Stable URL must be HTTPS and key controlled by backend.
 
-## Planned endpoints (reference only)
+## Endpoint map
 
-All paths relative to `/api/v1`. This is a dependency map, not authorization to create routes now.
+All paths are relative to `/api/v1`. The [five category operations](../../documents/API-Contract.md#categories) are implemented. Later phases remain planned.
 
 | Phase | Method/path                  | Success                      | Access              |
 | ----- | ---------------------------- | ---------------------------- | ------------------- |
@@ -137,4 +137,4 @@ All paths relative to `/api/v1`. This is a dependency map, not authorization to 
 | BE-06 | PATCH /admin/menu/order      | 200 ReorderMenuData envelope | owner/admin         |
 | BE-06 | GET /public/menu             | 200 PublicMenuData envelope  | public              |
 
-All nine business mutation routes require `Idempotency-Key`, UUID generated once per logical operation and reused with the identical request on retry, including DELETE, multipart upload, and reorder. Retention default 24h; same actor/operation/key and different request fingerprint => conflict. Auth and authorization before replay, replay before checking resource version. Business writes + replay record + audit must be atomic in D1; R2 needs recoverable state/conditional operations. BE-02 specifies/implements this; do not ship a business mutation before it. Existing access/session operations require separate safe treatment; never store credentials or tokens in generic replay records. No new error codes need to be wired in BE-01. Later expected conflicts include version, menu order, duplicate active category name, idempotency and media in use; preserve existing error envelope and authentication behavior.
+All nine business mutation routes require `Idempotency-Key`, UUID generated once per logical operation and reused with the identical request on retry, including DELETE, multipart upload, and reorder. Retention default 24h; same actor/operation/key and different request fingerprint => conflict. Auth and authorization before replay, replay before checking resource version. Business writes + replay record + audit must be atomic in D1; R2 needs recoverable state/conditional operations. Use the implemented shared write port and policy in [decision 005](../../documents/005-idempotency.md). Do not ship a Catalog business mutation without it. Existing Access/session operations require separate safe treatment; never store credentials or tokens in generic replay records. Register stable applicable business conflict errors and OpenAPI operations only when implementing the corresponding endpoint. Preserve the existing error envelope and authentication behavior.

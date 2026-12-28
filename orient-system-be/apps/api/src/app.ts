@@ -1,3 +1,9 @@
+import {
+  CategoryError,
+  categoryPreflight,
+  categoryRoutes,
+  createCategories,
+} from "./modules/catalog/index.ts";
 import { IdempotencyError } from "./modules/idempotency/index.ts";
 import { Hono } from "hono";
 import {
@@ -19,6 +25,7 @@ export function createApp() {
   app.onError((error, c) => {
     const code =
       error instanceof AccessError ||
+      error instanceof CategoryError ||
       error instanceof IdempotencyError ||
       error instanceof HttpError
         ? error.code
@@ -30,8 +37,9 @@ export function createApp() {
   const protect = requireSession((env, headers) =>
     createAccess(env, headers).current(),
   );
-  app.use("/api/auth/*", ...managerPolicy);
-  app.use("/api/v1/admin/*", ...managerPolicy, protect);
+  app.use("/api/auth/*", ...managerPolicy());
+  app.use("/api/v1/admin/*", ...managerPolicy(categoryPreflight), protect);
   app.route("/", accessRoutes(createAccess, protect));
+  app.route("/", categoryRoutes(createCategories));
   return app;
 }
