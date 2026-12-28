@@ -1,10 +1,9 @@
 # Backend testing and coverage
 
-Run these commands from `orient-system-be` with the pinned pnpm version. CI uses Node 22.22.2.
+Run from `orient-system-be` with the pinned pnpm version. CI uses Node 22.22.2. Run `pnpm install --frozen-lockfile` on first setup and when the lockfile or toolchain changes. Reuse compatible installed dependencies. For the measured CI gate run the following once.
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm check
+pnpm check:static
 pnpm coverage
 pnpm --silent openapi
 pnpm bundle
@@ -26,6 +25,14 @@ The initial floors follow observed all-file coverage of about 91% statements, 85
 - [Sessions](../tests/sessions.test.ts) cover cookies, replay, expiry and independent sign-ins. [Issuance](../tests/issuance.test.ts) covers response preparation, scoped cleanup and safe diagnostics.
 - [Authorization](../tests/authorization.test.ts) checks installation isolation, stale actors, owner protection and recovery. [Concurrency](../tests/concurrency.test.ts) checks credential races, lockout, audit rollback and D1 guards.
 - [HTTP](../tests/http.test.ts) checks origins, request limits and excluded routes. [Contract tests](../tests/contract.test.ts) compare generated schemas with Worker responses.
+
+## Catalog and idempotency verification
+
+`pnpm test:idempotency` selects the four idempotency suites and [migration tests](../tests/catalog-migrations.test.ts). Use `pnpm test tests/idempotency.test.ts` for pure policy feedback without starting Wrangler or `pnpm test:idempotency -t DB-10` to focus on a particular case. See [the acceptance matrix](../specifications/catalog/Testing-BE-02.md) and [decision 005](005-idempotency.md).
+
+- [Pure tests](../tests/idempotency.test.ts) pin the fingerprint format, header, response and retention rules. [Catalog contract](../tests/catalog-contract.test.ts), [domain](../tests/catalog-domain.test.ts) and [database](../tests/catalog-database.test.ts) suites remain in the full gate.
+- [D1 writes](../tests/idempotency-d1.test.ts) coordinate independent callers after planning. Check product, stock, audit and completion directly. Only acknowledgement loss and selected faults are injected around real D1. [HTTP](../tests/idempotency-http.test.ts) mounts test-only routes on a private Hono app and checks production exclusions. [Cleanup](../tests/idempotency-cleanup.test.ts) checks the expiry query plan, caps, replacement and scheduler failures.
+- Reuse the [Wrangler harness](../tests/harness.ts) and [scoped fixtures](../tests/idempotency-fixture.ts) within a suite. Use fresh synthetic identities, resources and keys. Restore global fault triggers in `finally`. Apply real migration files to fresh and populated earlier schemas. Never reuse a mutable developer database, credentials or a previous run's database. No root setup, browser installation or remote resources are needed for backend tests.
 
 ## Staging validation
 

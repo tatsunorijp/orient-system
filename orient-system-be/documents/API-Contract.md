@@ -251,3 +251,9 @@ A network failure or 5xx response does not establish whether the user is signed 
 Run `pnpm --silent openapi` in `orient-system-be` to print the OpenAPI 3.1 JSON with the operation IDs above, security requirements, headers and schemas. For local testing, see the [setup guide](../../README.md#first-setup). See [session delivery](003-session-delivery.md) for sign-in failures and cleanup.
 
 When generating a JavaScript client, check that the validator uses Unicode mode (`u`) for the `UserDTO.name` response pattern. It uses `\p{Cc}` to exclude control characters. Without Unicode mode, a validator can reject a valid name such as `Chen` and accept control characters.
+
+## Future keyed mutations
+
+The five Access operations above remain unchanged. No current route accepts a business mutation or requires an idempotency key. When adding a protected Manager mutation, document a required single `Idempotency-Key` UUID header in that operation's OpenAPI parameters and add its applicable errors. Allow the header only in the opted-in route's credentialed preflight for the exact Manager origin. Retain CSRF, body limits, session checks and fresh request IDs. Test both allowed and denied origins.
+
+Missing or invalid keys produce 400 `IDEMPOTENCY_KEY_REQUIRED` or `INVALID_IDEMPOTENCY_KEY`. Different input under the same live scope produces 409 `IDEMPOTENCY_CONFLICT`. For uncertain delivery or 503, retry the identical operation with its original key within 24 hours. Reconcile before any later resubmission. See [decision 005](005-idempotency.md).

@@ -6,16 +6,20 @@ Catalog supports independent restaurant installations: one product can be a menu
 
 ## Read by task
 
-| File                                                   | Use                                                             |
-| ------------------------------------------------------ | --------------------------------------------------------------- |
-| [BE-01 — Models & Persistence](phases/BE-01-Models.md) | Current implementation task and acceptance gates                |
-| [Models](Models.md)                                    | Domain objects, persistence, invariants, future write semantics |
-| [Contracts](Contracts.md)                              | Zod input/output schemas and future endpoint boundaries         |
-| [Testing](Testing.md)                                  | BE-01 verification and regression matrix                        |
+| File                                               | Use                                                             |
+| -------------------------------------------------- | --------------------------------------------------------------- |
+| [BE-02 — Idempotency](phases/BE-02-Idempotency.md) | Current phase and acceptance gates                              |
+| [Models](Models.md)                                | Domain objects, persistence, invariants, future write semantics |
+| [Contracts](Contracts.md)                          | Zod input/output schemas and future endpoint boundaries         |
+| [Testing](Testing.md)                              | Catalog regression index and BE-02 acceptance tests             |
 
 Read the root and backend AGENTS.md first. Consult the existing backend README, `documents/testing.md`, `documents/API-Contract.md`, database schema, migrations, contracts and tests when relevant. Do not expand AGENTS.md into a second feature specification.
 
-## Roadmap (only BE-01 authorized)
+See [decision 005](../../documents/005-idempotency.md) for implemented guarantees and adoption requirements, [Idempotency](Idempotency.md) for the requirements and [Development workflow](Development-Workflow.md) for local verification.
+
+## Roadmap
+
+BE-01 and BE-02 provide the foundation. BE-03 is the next separate phase. No business endpoints are exposed.
 
 | Phase | Scope                                                                                                  |
 | ----- | ------------------------------------------------------------------------------------------------------ |
@@ -35,7 +39,7 @@ Frontend phases proceed separately. Orders, inventory movements, purchasing, fin
 - Created and last-updated timestamps coincide at creation. Entity versions start at 1. Separate menu structure revision avoids stock/price changes invalidating order drafts.
 - Independent nullable configurations; disabling preserves data. Inventory uses unit, pair, kg, g, l, ml; weights/volumes allow up to three decimals. Low stock is warning only.
 - Full administrative menu includes unavailable items and empty categories; public menu excludes invisible items and empty categories. General products/categories lists use offset pagination; full product DTOs for administrative editing.
-- All business database mutation requests must be idempotent; no business write route may ship without it. Use the existing auth security lifecycle; the generic replay mechanism must never persist credentials or session secrets. BE-02 owns implementation and the access-write applicability assessment.
+- All business database mutation requests must be idempotent; no business write route may ship without it. Use the existing auth security lifecycle; the generic replay mechanism must never persist credentials or session secrets. Decision 005 records the Access assessment.
 - Images: JPEG, PNG and WebP, maximum 2 MB, bytes in R2, metadata in D1, stable server-managed URL on product. No storage provisioning or upload endpoint in BE-01.
 
 ## Context precedence

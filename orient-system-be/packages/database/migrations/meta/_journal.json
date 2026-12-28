@@ -36,6 +36,13 @@
       "when": 1798418202120,
       "tag": "0004_catalog_name_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798420829192,
+      "tag": "0005_idempotency",
+      "breakpoints": true
     }
   ]
 }

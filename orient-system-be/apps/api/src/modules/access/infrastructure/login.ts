@@ -66,7 +66,7 @@ export async function capture(db: D1Database, email: string) {
 }
 
 export async function cleanup(db: D1Database, now: number) {
-  await db.batch([
+  const results = await db.batch([
     db
       .prepare("DELETE FROM auth_sessions WHERE expires_at <= ?")
       .bind(now - 3600000),
@@ -74,4 +74,5 @@ export async function cleanup(db: D1Database, now: number) {
       .prepare("DELETE FROM login_limits WHERE window < ?")
       .bind(Math.floor(now / 60000)),
   ]);
+  return results.reduce((count, result) => count + result.meta.changes, 0);
 }

@@ -1,4 +1,10 @@
 export const errors = {
+  IDEMPOTENCY_KEY_REQUIRED: [400, "Provide an Idempotency-Key."],
+  INVALID_IDEMPOTENCY_KEY: [400, "Provide a single UUID as Idempotency-Key."],
+  IDEMPOTENCY_CONFLICT: [
+    409,
+    "This key was already used for a different request.",
+  ],
   INVALID_JSON: [400, "Malformed JSON."],
   UNAUTHENTICATED: [401, "Sign in to continue."],
   SESSION_EXPIRED: [401, "Your session has expired. Sign in again."],

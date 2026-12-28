@@ -33,6 +33,13 @@ test("Drizzle history is linked and the catalog leaves the access snapshot intac
   expect(snapshots[2].tables).toMatchObject(snapshots[1].tables);
   expect(snapshots[3].tables).toEqual(snapshots[2].tables);
   expect(snapshots[4].tables).toEqual(snapshots[3].tables);
+  const { idempotency_records, write_assertions, ...prior } =
+    snapshots[5].tables;
+  expect(prior).toEqual(snapshots[4].tables);
+  expect(Object.values(idempotency_records.compositePrimaryKeys)).toMatchObject(
+    [{ columns: ["actor_id", "operation", "key"] }],
+  );
+  expect(write_assertions).toBeDefined();
 });
 
 test("Drizzle checks, foreign keys and indexes match the latest migration snapshot", () => {
@@ -73,7 +80,11 @@ test("Drizzle checks, foreign keys and indexes match the latest migration snapsh
 });
 
 test("fresh migrations seed only the singleton and reruns preserve its revision", async () => {
-  for (const table of catalogTables)
+  for (const table of [
+    ...catalogTables,
+    "idempotency_records",
+    "write_assertions",
+  ])
     expect(
       await db.prepare(`SELECT count(*) FROM ${table}`).first("count(*)"),
     ).toBe(0);
@@ -86,7 +97,19 @@ test("fresh migrations seed only the singleton and reruns preserve its revision"
   expect(results[0].last_updated_at).toBeGreaterThanOrEqual(startedAt);
   expect(results[0].last_updated_at).toBeLessThanOrEqual(Date.now());
   await db.prepare("UPDATE menu_order SET order_version=2 WHERE id=1").run();
+  const profile = crypto.randomUUID();
+  await staffFixture(db, profile);
+  const key = crypto.randomUUID();
+  await db
+    .prepare(
+      "INSERT INTO idempotency_records VALUES (?,'test.item.v1',?,?,204,NULL,1,86400001)",
+    )
+    .bind(profile, key, "a".repeat(64))
+    .run();
   await server.getWorker<Bindings>().applyD1Migrations("DB");
+  expect(await db.prepare("SELECT key FROM idempotency_records").raw()).toEqual(
+    [[key]],
+  );
   expect((await menu()).results).toEqual([{ ...results[0], order_version: 2 }]);
   expect(
     (
@@ -165,6 +188,12 @@ test("an access-only installation keeps its data and triggers on upgrade", async
       "INSERT INTO product_inventory VALUES ('item',1,'kg',1001,NULL)",
     ),
     other.prepare("INSERT INTO product_menu VALUES ('item',1,0)"),
+    other
+      .prepare("INSERT INTO media_assets VALUES ('tea','image/png',100,?,100)")
+      .bind(profile),
+    other.prepare(
+      "UPDATE products SET image_key='tea',image_url='https://example.com/tea' WHERE id='item'",
+    ),
     other.prepare("UPDATE menu_order SET order_version=3 WHERE id=1"),
   ]);
   const catalogState = () =>
@@ -174,12 +203,30 @@ test("an access-only installation keeps its data and triggers on upgrade", async
       ),
       other
         .prepare(
-          "SELECT name,sql FROM sqlite_master WHERE type='index' ORDER BY name",
+          "SELECT name,sql FROM sqlite_master WHERE type='index' AND tbl_name NOT IN ('idempotency_records','write_assertions') ORDER BY name",
         )
         .raw(),
     ]);
   const originalCatalog = await catalogState();
-  await migrate(other, 4);
+  await migrate(other, 4, 5);
+  expect(await catalogState()).toEqual(originalCatalog);
+  const triggers = () =>
+    other
+      .prepare(
+        "SELECT name,sql FROM sqlite_master WHERE type='trigger' ORDER BY name",
+      )
+      .raw();
+  const priorTriggers = await triggers();
+  await migrate(other, 5);
+  expect(await triggers()).toEqual(priorTriggers);
+  await expect(
+    other
+      .prepare("UPDATE products SET normalized_name='' WHERE id='item'")
+      .run(),
+  ).rejects.toThrow("EMPTY_PRODUCT_NAME_KEY");
+  await expect(other.prepare("DELETE FROM menu_order").run()).rejects.toThrow(
+    "MENU_ORDER_REQUIRED",
+  );
   expect(await catalogState()).toEqual(originalCatalog);
   expect(await state()).toEqual(before);
   expect(
@@ -203,4 +250,83 @@ test("an access-only installation keeps its data and triggers on upgrade", async
       .first("name"),
   ).toBe("Sam");
   expect(await other.prepare("PRAGMA foreign_key_check").raw()).toEqual([]);
+});
+
+test("completed scopes enforce uniqueness, restrictive actor lifecycle, bounded UTF-8 JSON and storage types", async () => {
+  const profile = crypto.randomUUID(),
+    key = "aaaa0000-0000-4000-8000-000000000000";
+  await db.batch([
+    db
+      .prepare(
+        "INSERT INTO auth_users (id,name,email,created_at,updated_at) VALUES (?,'Pat','pat@example.com',100,100)",
+      )
+      .bind(profile),
+    db
+      .prepare(
+        "INSERT INTO staff_users (id,auth_subject,name,role,created_at,updated_at) VALUES (?,?,'Pat','admin',100,100)",
+      )
+      .bind(profile, profile),
+  ]);
+  const insert = () =>
+    db
+      .prepare(
+        "INSERT INTO idempotency_records VALUES (?,'test.item.v1',?,?,201,?,100,86400100)",
+      )
+      .bind(profile, key, "a".repeat(64), '{"data":1}')
+      .run();
+  await insert();
+  try {
+    await expect(insert()).rejects.toThrow(/unique/i);
+    await expect(
+      db.prepare("DELETE FROM staff_users WHERE id=?").bind(profile).run(),
+    ).rejects.toThrow(/foreign key/i);
+    for (const invalid of [
+      "operation='wrong name'",
+      "operation=printf('%098d',1)||'.v1'",
+      "operation='test.v1'||char(0)",
+      "key=upper(key)",
+      "key='not-a-key'",
+      "key='00000000-0000-4000-8000-00000000000g'",
+      "request_hash=upper(request_hash)",
+      "request_hash='a'",
+      "request_hash=zeroblob(64)",
+      "response_status=202",
+      "response_status=204",
+      "response_body=NULL",
+      "response_body='['",
+      "response_body='[]'",
+      "response_body='null'",
+      "response_body='{}'||char(0)",
+      "response_body='{\"data\":\"'||replace(hex(zeroblob(12000)),'0','界')||'\"}'",
+      "created_at=-1",
+      "created_at=1.5",
+      "expires_at='bad'",
+      "expires_at=created_at",
+      "expires_at=2592000101",
+      "created_at=253402300799999,expires_at=253402300800000",
+    ])
+      await expect(
+        db
+          .prepare(`UPDATE idempotency_records SET ${invalid} WHERE key=?`)
+          .bind(key)
+          .run(),
+        invalid,
+      ).rejects.toThrow(/constraint|malformed/i);
+    for (const reason of ["precondition", "audit", "other"])
+      await expect(
+        db
+          .prepare("INSERT INTO write_assertions VALUES (?)")
+          .bind(reason)
+          .run(),
+      ).rejects.toThrow(/constraint/i);
+    expect(await db.prepare("SELECT * FROM write_assertions").raw()).toEqual(
+      [],
+    );
+    expect(await db.prepare("PRAGMA foreign_key_check").raw()).toEqual([]);
+  } finally {
+    await db
+      .prepare("DELETE FROM idempotency_records WHERE actor_id=?")
+      .bind(profile)
+      .run();
+  }
 });
