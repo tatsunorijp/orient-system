@@ -17,6 +17,12 @@ Vitest collects tests under `src/` using jsdom, Testing Library matchers and aut
 
 Use a fresh QueryClient for each app test. Intercept configuration and session requests with fictional data. Keep authenticated fixtures in tests and exercise the real route guard. These tests cover Manager behavior independently of real HTTPS cookies, CORS enforcement by the server or a deployed SPA fallback. Use controlled clocks where needed and isolated local resources. Avoid arbitrary sleeps and assertions tied to implementation details. Never test mutations against production.
 
+## Blocking operations
+
+Run `pnpm test src/shared/api src/features/operations src/features/auth/hooks/useSession.test.tsx` for focused coverage. The [keyed transport tests](../src/shared/api/keyed.test.ts) verify the wire contract, secure keys and exact replay. [Outcome tests](../src/features/operations/outcome.test.ts) cover documented rejection pairs and both clocks. [Hook tests](../src/features/operations/useBlockingOperation.test.tsx) use real auth, QueryClient and transport code with deferred responses, ignored aborts and controlled deadlines. Keep tests for stale controls, failed refreshes and retirement during both pending and recovery.
+
+After both builds run `pnpm test:e2e operation.spec.ts loading-modal.spec.ts`. The [operation tests](../e2e/operation.spec.ts) mount a [Strict Mode editor](../e2e/OperationFixture.tsx) through the existing isolated fixture. They intercept requests and exercise native blocking, timeout, replay, cancellation, expiry, privacy, focus and logout. The browser clock controls the deadline. Let session observers deliver sign-out updates before checking teardown. These tests establish client behavior only. The [backend contract](../../orient-system-be/documents/005-idempotency.md) and its integration tests cover durable replay. Real resource integration is separate.
+
 ## Local HTTPS smoke test
 
 Use [the local launcher](../../README.md#daily-use) in an isolated checkout with a fictional demo account. Use two independent browser profiles with the temporary localhost certificate trusted only for those profiles. Keep credentials and cookies out of recordings and logs.

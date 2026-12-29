@@ -102,6 +102,10 @@ Return a typed result from the feature decoder or undefined for invalid JSON sha
 
 Feature decoders narrow unknown successful JSON. Transport failures distinguish invalid requests, cancellation, timeouts, network errors, unexpected success documents and HTTP errors. HTTP errors retain status even without JSON, plus stable codes from application envelopes or native Better Auth responses, request ID (header first) and Retry-After when available. Only application errors can confirm session denial. Show caller-owned messages and keep server payloads out of logs. Check the [backend contract](../../orient-system-be/documents/API-Contract.md) and run `pnpm --silent openapi` in the backend package when changing DTOs.
 
+### Keyed business writes
+
+The [operations feature](../src/features/operations/index.ts) composes auth's private scope, the configured client's opt-in `prepareWrite` and the design system dialogs. [Keyed HTTP contracts](../src/shared/api/keyed.ts) restrict method, path, body, query and success status. The resource feature supplies the decoder and synchronous commit. See [blocking operations](blocking-operations.md) for recovery, session limits and the consumer example. Ordinary Access calls and reads use the existing callable client.
+
 ## Hosting
 
 The [staging runbook](../../orient-system-be/documents/staging.md) covers Wrangler, Workers Static Assets, private manifests, edge protection, security headers and rollback. A separate staging build excludes the Vite public directory and env files. The packager generates a public configuration and strict CSP from one validated HTTPS API origin. Serve each installation from its own Manager origin with SPA navigation fallback. Keep Storybook, development builds and secrets out of the upload. Provisioning and deployment remain manual.

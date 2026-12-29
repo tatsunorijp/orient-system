@@ -14,20 +14,26 @@ export class ApiError extends Error {
   }
 }
 
-// Bound the whole operation, including body reads, even if a transport
-// ignores cancellation. Only the derived signal belongs to this request.
-export async function withRequestTimeout<T>(
-  caller: AbortSignal,
-  operation: (signal: AbortSignal) => Promise<T>,
-  timeoutMs = 15_000,
-): Promise<T> {
-  if (caller.aborted) throw new ApiError("cancelled");
+const defaultTimeout = 15_000;
+
+export function validateTimeout(timeoutMs = defaultTimeout) {
   if (
     !Number.isInteger(timeoutMs) ||
     timeoutMs < 1 ||
     timeoutMs > 2_147_483_647
   )
     throw new ApiError("request");
+}
+
+// Bound the whole operation, including body reads, even if a transport
+// ignores cancellation. Only the derived signal belongs to this request.
+export async function withRequestTimeout<T>(
+  caller: AbortSignal,
+  operation: (signal: AbortSignal) => Promise<T>,
+  timeoutMs = defaultTimeout,
+): Promise<T> {
+  if (caller.aborted) throw new ApiError("cancelled");
+  validateTimeout(timeoutMs);
 
   const controller = new AbortController();
   const cancel = () => controller.abort(new ApiError("cancelled"));

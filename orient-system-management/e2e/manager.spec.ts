@@ -1,8 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { managerCsp } from "./manager-csp";
-
-const apiBaseUrl = "https://api-staging.example.test";
-const sessionUrl = apiBaseUrl + "/api/v1/admin/session";
+import { apiBaseUrl, sessionUrl, reply, sessionDocument } from "./api";
 
 async function mockSession(
   page: Page,
@@ -15,37 +13,6 @@ async function mockSession(
     expect(route.request().method()).toBe("GET");
     await respond(route);
   });
-}
-
-function reply(route: Route, status: number, json: unknown) {
-  return route.fulfill({
-    status,
-    json,
-    headers: {
-      "Access-Control-Allow-Origin": new URL(route.request().frame().url())
-        .origin,
-      "Access-Control-Allow-Credentials": "true",
-      "Cache-Control": "no-store",
-    },
-  });
-}
-
-function sessionDocument() {
-  return {
-    data: {
-      user: {
-        id: "8ee7d05f-74ca-4c67-9b14-b758686bbc2d",
-        name: "Example",
-        email: "user@example.com",
-        role: "admin",
-        isActive: true,
-        lastLoginAt: null,
-        createdAt: "2025-01-01T00:00:00Z",
-        updatedAt: "2025-01-01T00:00:00Z",
-      },
-      expiresAt: new Date(Date.now() + 3600000).toISOString(),
-    },
-  };
 }
 
 function verified(route: Route) {
