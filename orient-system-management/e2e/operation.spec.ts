@@ -132,6 +132,66 @@ for (const close of ["Cancelar", "Cerrar", "Escape"]) {
   );
 }
 
+test("closing and reopening the editor keeps the workflow blocked until explicit review", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    let count = 0;
+    const generate = crypto.randomUUID.bind(crypto);
+    crypto.randomUUID = () => {
+      count++;
+      return generate();
+    };
+    Object.defineProperty(window, "uuidCount", { get: () => count });
+  });
+  const keyCount = () =>
+    page.evaluate(() => "uuidCount" in window && window.uuidCount);
+  const { sent, writes, opener, draft, save, retry, loading } =
+    await start(page);
+  const first = await sent(0);
+  const key = await first.request().headerValue("Idempotency-Key");
+  expect(key).toBeTruthy();
+  await reply(first, 503, {});
+  await expect(retry).toBeVisible();
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  await expect(draft).toBeFocused();
+  await page.getByRole("button", { name: "Close editor" }).click();
+  await expectClosed(page, 0);
+
+  await opener.click();
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue("");
+  await expect(page.getByText("Review required")).toBeVisible();
+  await expect(page.locator("dialog:modal")).toHaveCount(1);
+  await expect(save).toBeDisabled();
+  await draft.fill("Distinct action");
+  await draft.press("Enter");
+  // Exercise the workflow's admission gate independently of the disabled button.
+  await page
+    .locator("form")
+    .evaluate((form: HTMLFormElement) => form.requestSubmit());
+  await expect(save).toBeDisabled();
+  expect(await keyCount()).toBe(1);
+  expect(writes).toHaveLength(1);
+
+  await page.getByRole("button", { name: "Resolve reconciliation" }).click();
+  await expect(draft).toBeFocused();
+  await expect(save).toBeEnabled();
+  expect(await keyCount()).toBe(1);
+  expect(writes).toHaveLength(1);
+  await save.click();
+  await expect(loading.getByRole("heading")).toBeFocused();
+  const second = await sent(1);
+  expect(second.request().postDataJSON()).toEqual({ name: "Distinct action" });
+  const nextKey = await second.request().headerValue("Idempotency-Key");
+  expect(nextKey).toBeTruthy();
+  expect(nextKey).not.toBe(key);
+  expect(await keyCount()).toBe(2);
+  await reply(second, 201, { saved: true });
+  await expectClosed(page, 1);
+  expect(writes).toHaveLength(2);
+});
+
 test("expiry removes replay and keeps only the return to review", async ({
   page,
 }) => {
@@ -147,19 +207,23 @@ test("expiry removes replay and keeps only the return to review", async ({
   expect(writes).toHaveLength(1);
 });
 
-for (const phase of ["pending", "recovery"]) {
-  for (const action of ["Retire session", "Unmount editor"]) {
+for (const phase of ["pending", "recovery", "review"]) {
+  for (const action of ["Retire session", "Unmount workflow"]) {
     test(
       action +
         " during " +
         phase +
         " clears the stack and ignores stale feedback",
       async ({ page }) => {
-        const { sent, retry, writes } = await start(page);
+        const { sent, retry, writes, opener, draft, save } = await start(page);
         const first = await sent(0);
-        if (phase === "recovery") {
+        if (phase !== "pending") {
           await reply(first, 503, {});
           await expect(retry).toBeVisible();
+          if (phase === "review") {
+            await page.getByRole("button", { name: "Cancelar" }).click();
+            await expect(save).toBeDisabled();
+          }
         }
         // Let TanStack Query deliver the sign-out result to the session observer.
         if (action === "Retire session") await page.clock.resume();
@@ -167,6 +231,14 @@ for (const phase of ["pending", "recovery"]) {
         await expectClosed(page, 0);
         if (phase === "pending") await reply(first, 201, { saved: true });
         await page.clock.fastForward(20000);
+        await expectClosed(page, 0);
+        await opener.click();
+        if (action === "Unmount workflow") {
+          await expect(draft).toHaveValue("");
+          await expect(save).toBeEnabled();
+          await expect(page.getByText("Review required")).toHaveCount(0);
+          await page.keyboard.press("Escape");
+        }
         await expectClosed(page, 0);
         expect(writes).toHaveLength(1);
       },

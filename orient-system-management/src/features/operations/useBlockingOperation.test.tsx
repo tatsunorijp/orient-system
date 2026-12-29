@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { createApiClient, isRecord } from "../../shared/api/client";
 import { ApiClientContext } from "../../shared/api/context";
 import {
+  capturePrivateScope,
   privateQuery,
   sessionKey,
   signIn,
@@ -67,10 +68,11 @@ function setup(lifetime = 2 * 86400000) {
     commit,
     timeoutMs: 100,
   };
+  const providers = { client, api };
   const wrapper = ({ children }: { children: ReactNode }) => (
     <StrictMode>
-      <QueryClientProvider client={client}>
-        <ApiClientContext value={api}>{children}</ApiClientContext>
+      <QueryClientProvider client={providers.client}>
+        <ApiClientContext value={providers.api}>{children}</ApiClientContext>
       </QueryClientProvider>
     </StrictMode>
   );
@@ -80,6 +82,7 @@ function setup(lifetime = 2 * 86400000) {
   return {
     ...hook,
     wrapper,
+    providers,
     client,
     session,
     fetch,
@@ -94,6 +97,47 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+test("Strict Mode keeps one gate and frozen snapshots across renders until session retirement", async () => {
+  const { result, rerender, submit, fetch, client } = setup();
+  const originalSubmit = result.current.submit;
+  function checkRender() {
+    const snapshot = result.current.state;
+    expect(Object.isFrozen(snapshot)).toBe(true);
+    rerender();
+    expect(result.current.state).toBe(snapshot);
+    expect(result.current.submit).toBe(originalSubmit);
+  }
+  checkRender();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+  const pending = deferred();
+  fetch.mockReturnValueOnce(pending.promise);
+  act(() => {
+    expect(submit()).toBe(true);
+  });
+  checkRender();
+  expect(submit()).toBe(false);
+  await act(async () => pending.resolve(failure(503, "SERVICE_UNAVAILABLE")));
+  const recovery = result.current;
+  expect(recovery.state.phase).toBe("recovery");
+  checkRender();
+  act(recovery.cancel);
+  const review = result.current;
+  expect(review.state.phase).toBe("needsReconciliation");
+  checkRender();
+  expect(submit()).toBe(false);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(1);
+  fetch.mockResolvedValueOnce(Response.json({ success: true }));
+  await act(() => signOut(client, api, new AbortController().signal));
+  expect(result.current.state.phase).toBe("ready");
+  expect(vi.getTimerCount()).toBe(0);
+  expect(recovery.retry()).toBe(false);
+  act(review.resolveReconciliation);
+  expect(submit()).toBe(false);
+  expect(fetch).toHaveBeenCalledTimes(2);
 });
 
 test("synchronously admits once, never queues and gives the next identical action a new key", async () => {
@@ -135,6 +179,25 @@ test("synchronously admits once, never queues and gives the next identical actio
       .map((query) => query.queryKey),
   ).toEqual([sessionKey]);
   expect(JSON.stringify(result.current.state)).not.toContain(action.json.name);
+});
+
+test("reserves admission before caller-controlled JSON serialization", async () => {
+  const { action, result, submit, fetch, commit } = setup();
+  const random = vi.spyOn(crypto, "randomUUID");
+  const reenter = vi.fn(submit);
+  function toJSON() {
+    reenter();
+    return action.json;
+  }
+  fetch.mockResolvedValueOnce(success());
+  await act(async () => {
+    expect(result.current.submit({ ...action, json: { toJSON } })).toBe(true);
+  });
+  expect(reenter).toHaveReturnedWith(false);
+  expect(reenter).toHaveBeenCalledBefore(random);
+  expect(random).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(commit).toHaveBeenCalledExactlyOnceWith(3);
 });
 
 test("timeouts during fetch and body read, 503 and network loss retain one immutable write until explicit retry", async () => {
@@ -229,15 +292,65 @@ test("local preparation failure never dispatches or leaves the workflow locked",
   });
   expect(result.current.state.phase).toBe("localFailure");
   expect(retry()).toBe(false);
+  const first = result.current;
+  act(() => {
+    expect(submit()).toBe(true);
+  });
+  const second = result.current;
+  act(first.cancel);
+  expect(result.current.state).toBe(second.state);
+  expect(second.state.phase).toBe("localFailure");
+  expect(vi.getTimerCount()).toBe(0);
+  act(second.cancel);
+  expect(result.current.state.phase).toBe("ready");
   expect(random).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
   action.json = { name: "corrected" };
   fetch.mockResolvedValueOnce(success());
   await act(async () => {
     expect(submit()).toBe(true);
+    second.cancel();
   });
   expect(result.current.state.phase).toBe("succeeded");
+  expect(random).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledOnce();
 });
+
+test.each(["localFailure", "rejected", "succeeded"])(
+  "%s releases the session listener and all timers before dismissal or unmount",
+  async (phase) => {
+    const { result, fetch, client, action } = setup();
+    const { signal } = capturePrivateScope(client);
+    const add = vi.spyOn(signal, "addEventListener");
+    const remove = vi.spyOn(signal, "removeEventListener");
+    const random = vi.spyOn(crypto, "randomUUID");
+    const invalidItem = {
+      ...action,
+      method: "PATCH",
+      path: `${path}/83564a83-2403-9169-9ee6-a64a55384269`,
+      json: { ...action.json, expectedVersion: 1 },
+    } as const;
+    if (phase !== "localFailure")
+      fetch.mockResolvedValueOnce(
+        phase === "rejected" ? failure(422, "VALIDATION_ERROR") : success(),
+      );
+    await act(async () => {
+      const write = phase === "localFailure" ? invalidItem : action;
+      expect(result.current.submit(write)).toBe(true);
+    });
+    expect(result.current.state.phase).toBe(phase);
+    if (phase === "localFailure") {
+      expect(fetch).not.toHaveBeenCalled();
+      expect(random).not.toHaveBeenCalled();
+    }
+    expect(add).toHaveBeenCalledExactlyOnceWith("abort", expect.any(Function));
+    expect(remove).toHaveBeenCalledExactlyOnceWith(
+      "abort",
+      add.mock.calls[0]?.[1],
+    );
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
 
 test("only a closed matching application rejection is definitive, with no raw error in state", async () => {
   const { result, fetch, submit, retry } = setup();
@@ -423,6 +536,10 @@ test("a throwing synchronous consumer cannot turn confirmed success into another
   expect(retry()).toBe(false);
   expect(submit()).toBe(false);
   expect(fetch).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(1);
+  act(result.current.resolveReconciliation);
+  expect(result.current.state.phase).toBe("ready");
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 test("unverified, expired and cookie-writing sessions cannot prepare or send a write", async () => {
@@ -701,31 +818,71 @@ test("a failed read after a confirmed DELETE never schedules another write or ch
   expect(fetch).toHaveBeenCalledOnce();
 });
 
-test("changing the installation invalidates the old owner even with the same QueryClient", async () => {
-  const { client, fetch, action, commit } = setup();
-  let request = api;
-  const hook = renderHook(useBlockingOperation, {
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>
-        <ApiClientContext value={request}>{children}</ApiClientContext>
-      </QueryClientProvider>
-    ),
-  });
-  const previous = hook.result.current;
-  const late = deferred();
-  fetch.mockReturnValueOnce(late.promise);
-  act(() => {
-    previous.submit(action);
-  });
-  request = createApiClient({ apiBaseUrl: "https://next.example.org" });
-  hook.rerender();
-  expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
-  expect(previous.submit(action)).toBe(false);
-  await act(async () => late.resolve(success()));
-  expect(commit).not.toHaveBeenCalled();
-  expect(hook.result.current.state.phase).toBe("ready");
-  expect(vi.getTimerCount()).toBe(0);
-});
+test.each(["API client", "QueryClient"])(
+  "replacing only the %s retires the old owner and isolates the new workflow",
+  async (dependency) => {
+    const {
+      providers,
+      session,
+      result,
+      fetch,
+      submit,
+      action,
+      commit,
+      rerender,
+    } = setup();
+    const late = deferred();
+    fetch
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockReturnValueOnce(late.promise);
+    await act(async () => {
+      expect(submit()).toBe(true);
+    });
+    const previous = result.current;
+    act(() => {
+      expect(previous.retry()).toBe(true);
+    });
+    if (dependency === "API client") {
+      providers.api = createApiClient({
+        apiBaseUrl: "https://next.example.org",
+      });
+    } else {
+      providers.client = new QueryClient({
+        defaultOptions: { queries: { gcTime: Infinity } },
+      });
+      providers.client.setQueryData(sessionKey, {
+        status: "verified",
+        session,
+      });
+    }
+    rerender();
+    expect(fetch.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
+    expect(previous.submit(action)).toBe(false);
+    expect(result.current.state.phase).toBe("ready");
+    await act(async () => late.resolve(success()));
+    expect(commit).not.toHaveBeenCalled();
+    expect(result.current.state.phase).toBe("ready");
+    expect(vi.getTimerCount()).toBe(0);
+
+    fetch.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      expect(submit()).toBe(true);
+    });
+    const origin =
+      dependency === "API client"
+        ? "https://next.example.org"
+        : "https://api.example.com";
+    expect(String(fetch.mock.calls[2]?.[0])).toBe(origin + path);
+    expect(previous.retry()).toBe(false);
+    act(previous.cancel);
+    expect(result.current.state.phase).toBe("recovery");
+    act(result.current.cancel);
+    act(previous.resolveReconciliation);
+    expect(result.current.state.phase).toBe("needsReconciliation");
+    expect(submit()).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  },
+);
 
 test("a stalled 503 body keeps the response ID and Retry-After without trusting the unread document", async () => {
   const { fetch, submit, retry, result } = setup();

@@ -10,6 +10,12 @@ const item = `${path}/${id}` as const;
 const decode = (body: unknown) =>
   isRecord(body) && typeof body.count === "number" ? body.count : undefined;
 const create = { method: "POST", path, json: { name: "A" }, decode } as const;
+const edit = {
+  method: "PATCH",
+  path: item,
+  json: { expectedVersion: 2, name: "B" },
+  decode,
+} as const;
 const remove = {
   method: "DELETE",
   path: item,
@@ -115,6 +121,66 @@ test("only opted-in writes carry a key, including distinct actions with identica
   expect(keys[3]).not.toBe(keys[4]);
 });
 
+test("accepts Catalog UUID versions 1–8 in both cases, variant digits 8/9/a/b, Nil and lowercase Max", () => {
+  const ids = [
+    "00000000-0000-0000-0000-000000000000",
+    "ffffffff-ffff-ffff-ffff-ffffffffffff",
+  ];
+  for (const version of "12345678") {
+    for (const variant of "89ab") {
+      const value = `83564a83-2403-${version}169-${variant}ee6-a64a55384269`;
+      ids.push(value, value.toUpperCase());
+    }
+  }
+  for (const value of ids) {
+    const target = `${path}/${value}` as const;
+    expect(request.prepareWrite({ ...edit, path: target }).method).toBe(
+      "PATCH",
+    );
+    expect(request.prepareWrite({ ...remove, path: target }).method).toBe(
+      "DELETE",
+    );
+  }
+});
+
+test("rejects invalid Catalog IDs and malformed item paths before generating a key or fetching", () => {
+  const random = vi.spyOn(crypto, "randomUUID");
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  for (const value of [
+    ...[..."09abcdef"].map((version) => id.replace("-4169", `-${version}169`)),
+    ...[..."01234567cdef"].map((variant) =>
+      id.replace("-9ee6", `-${variant}ee6`),
+    ),
+    "00000000-0000-0000-0000-000000000001",
+    "ffffffff-ffff-ffff-ffff-fffffffffffe",
+    "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF",
+    "Ffffffff-ffff-ffff-ffff-ffffffffffff",
+    "",
+    id.slice(1),
+    id.replaceAll("-", ""),
+    id.replace("a", "g"),
+    id + "/",
+    "/" + id,
+    id + "/extra",
+    "../" + id,
+    id + "?expectedVersion=1",
+    id + "#fragment",
+    id.replace("-", "%2D"),
+    id + "\n",
+  ]) {
+    const target = `${path}/${value}` as const;
+    expect(() => request.prepareWrite({ ...edit, path: target })).toThrow(
+      "API request failure",
+    );
+    expect(() => request.prepareWrite({ ...remove, path: target })).toThrow(
+      "API request failure",
+    );
+  }
+  expect(random).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 test("rejects invalid contracts and serialization before UUID generation or dispatch", () => {
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
@@ -126,6 +192,12 @@ test("rejects invalid contracts and serialization before UUID generation or disp
     { ...create, method: "PUT" },
     { ...create, method: "PATCH" },
     { ...create, path: item },
+    { ...edit, path },
+    { ...remove, path },
+    { ...edit, method: "PUT" },
+    { ...edit, method: "GET" },
+    { ...edit, path: "/api/v1/admin/users/" + id },
+    { ...remove, path: "/api/v1/admin/users/" + id },
     { ...create, path: "/api/auth/sign-in/email" },
     { ...create, path: "/api/v1/admin/session" },
     { ...create, path: "/api/v1/admin/users/" + id },
@@ -153,16 +225,19 @@ test("rejects invalid contracts and serialization before UUID generation or disp
   expect(fetch).not.toHaveBeenCalled();
 });
 
-test.each([undefined, () => "invalid"])(
-  "fails closed without a working secure generator",
-  (randomUUID) => {
-    vi.stubGlobal("crypto", { randomUUID });
-    const fetch = vi.fn();
-    vi.stubGlobal("fetch", fetch);
-    expect(() => request.prepareWrite(create)).toThrow("API request failure");
-    expect(fetch).not.toHaveBeenCalled();
-  },
-);
+test.each([
+  undefined,
+  () => "invalid",
+  () => "83564a83-2403-7169-9ee6-a64a55384269",
+  () => "00000000-0000-0000-0000-000000000000",
+  () => "ffffffff-ffff-ffff-ffff-ffffffffffff",
+])("fails closed without a working secure generator", (randomUUID) => {
+  vi.stubGlobal("crypto", { randomUUID });
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  expect(() => request.prepareWrite(create)).toThrow("API request failure");
+  expect(fetch).not.toHaveBeenCalled();
+});
 
 test("refuses mismatched successes, malformed documents and decoder exceptions", async () => {
   const fetch = vi.fn<typeof globalThis.fetch>();

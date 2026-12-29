@@ -1,9 +1,0 @@
-# Implement Catalog FE-02 — Operation Lifecycle & Loading
-
-Follow the root and Manager AGENTS.md. Start `feature-products/fe-02` from the latest `develop` **after PR #9 is merged**. The reviewed FE-01 head is `3a581be29023fa6466c7145995a6233224a10b50`; develop was still `196bcff3bec51655c7fc6ae8b51a8b02b6335378` when this context was prepared. Verify the current baseline rather than assuming the merge happened. Preserve unrelated working tree changes.
-
-Entry point: `orient-system-management/specifications/catalog/phases/FE-02-Operation-Lifecycle.md`. Read its linked requirements and tests, then only the relevant existing source and permanent guides.
-
-Implement the reusable, session-bound lifecycle for blocking, explicitly idempotent business mutations. Extend the existing HTTP client with a narrowly scoped keyed-write capability; retain one immutable logical request and one cryptographically generated UUID across deliberate retries. Reuse existing transport timeout, private mutation authorization/generation guards, LoadingModal and Alert. Do not rewrite auth or the design system. Model transitions and failure cases before wiring UI. Keep retry, cancellation of waiting, expiry and reconciliation distinct. No automatic retry, persistence, fake business endpoints or production Catalog screens.
-
-Implement and test only FE-02. Follow the existing phased review workflow; use focused tests as useful and run the existing full Manager gate on the final implementation. Review the diff and report actual results, uncovered scenarios, architecture decisions, current limitations and readiness for FE-03/04. Update permanent documentation. Do not introduce new dependencies, reorganize quality scripts or implement later phases. Do not commit, push, modify PRs, merge or deploy automatically. Intended PR base: develop.

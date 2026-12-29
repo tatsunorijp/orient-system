@@ -1,11 +1,15 @@
 import { ApiError } from "./transport";
 
 const collection = "/api/v1/admin/categories";
-const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+// Catalog preflight uses Zod 4.6.7 UUID validation before lowercasing.
+// Unlike Access, it accepts the special Max value only in lowercase.
+const catalogId =
+  /^(?:[\da-fA-F]{8}-[\da-fA-F]{4}-[1-8][\da-fA-F]{3}-[89abAB][\da-fA-F]{3}-[\da-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/;
+
 function item(path: string) {
   return (
     path.startsWith(collection + "/") &&
-    uuid.test(path.slice(collection.length + 1))
+    catalogId.test(path.slice(collection.length + 1))
   );
 }
 type ItemPath = `${typeof collection}/${string}`;

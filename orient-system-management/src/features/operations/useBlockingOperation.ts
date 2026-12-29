@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useSyncExternalStore } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { ApiClient } from "../../shared/api/client";
 import { useApiClient } from "../../shared/api/context";
@@ -25,13 +25,15 @@ interface Lifetime {
 }
 
 function createOperation(client: QueryClient, api: ApiClient) {
-  let state: OperationState = { phase: "ready" };
+  const ready = Object.freeze({ phase: "ready" } as const);
+  let state: OperationState = ready;
   let active: Lifetime | undefined;
   let mounted = false;
   let notify: (() => void) | undefined;
 
   function publish(next: OperationState) {
     if (
+      next.phase === "localFailure" ||
       next.phase === "rejected" ||
       (next.phase === "succeeded" && !next.commitFailed)
     )
@@ -53,7 +55,7 @@ function createOperation(client: QueryClient, api: ApiClient) {
 
   function retire() {
     release();
-    publish({ phase: "ready" });
+    publish(ready);
   }
 
   function current(owner: Lifetime) {
@@ -175,6 +177,7 @@ function createOperation(client: QueryClient, api: ApiClient) {
   }
 
   function cancel() {
+    if (state.phase === "localFailure") return retire();
     if (!active || !current(active)) return;
     if (state.phase === "recovery") {
       window.clearTimeout(active.timer);
@@ -188,16 +191,18 @@ function createOperation(client: QueryClient, api: ApiClient) {
       });
     } else if (state.phase === "needsReconciliation") {
       publish({ ...state, showAlert: false });
-    } else if (state.phase === "localFailure") retire();
+    }
   }
 
   return {
+    client,
+    api,
     mount() {
       mounted = true;
       return () => {
         mounted = false;
         release();
-        state = { phase: "ready" };
+        state = ready;
       };
     },
     subscribe(listener: () => void) {
@@ -223,7 +228,11 @@ function createOperation(client: QueryClient, api: ApiClient) {
 export function useBlockingOperation() {
   const client = useQueryClient();
   const api = useApiClient();
-  const owner = useMemo(() => createOperation(client, api), [client, api]);
+  const [owner, setOwner] = useState(() => createOperation(client, api));
+  // React retries this render before commit. Only the layout cleanup retires
+  // the committed owner, so an abandoned render cannot interrupt its work.
+  if (owner.client !== client || owner.api !== api)
+    setOwner(createOperation(client, api));
   useLayoutEffect(() => owner.mount(), [owner]);
   const state = useSyncExternalStore(owner.subscribe, owner.snapshot);
   // An old dialog or a delayed reconciliation must never act on a newer state.
