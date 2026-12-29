@@ -2,7 +2,7 @@ name: Staging configuration validation
 
 on:
   pull_request:
-    types: [opened]
+    types: [opened, synchronize]
     paths:
       - "orient-system-be/**"
       - "orient-system-management/**"

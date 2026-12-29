@@ -54,7 +54,7 @@ pnpm test:e2e
 - `pnpm build` generates static assets in `dist/`. Rebuild after changes before testing the production bundle.
 - Install the Chromium headless shell once and again after Playwright upgrades. On Linux, add `--with-deps` to install system dependencies.
 - Run `pnpm storybook` for the local [component catalog](http://localhost:6006). Use its theme toolbar to switch between system, light and dark. Run `pnpm build:storybook` to refresh the isolated static catalog in `storybook-static/`.
-- `pnpm test:e2e` serves the two builds on loopback ports 4173 and 4174. Keep both ports free. Tests cover sign-in, protected routes, the read-only account, theme persistence, sign-out, responsive navigation and component behavior in Chromium. Also follow the [local HTTPS smoke test](documents/testing.md#local-https-smoke-test) for cookie delivery.
+- `pnpm test:e2e` serves the Manager and Storybook builds on loopback ports 4173 and 4174 and the isolated React test fixture on 4175. Keep all three ports free. Tests cover sign-in, protected routes, the read-only account, theme persistence, sign-out, responsive navigation and component behavior in Chromium. Also follow the [local HTTPS smoke test](documents/testing.md#local-https-smoke-test) for cookie delivery.
 
 The [staging runbook](../orient-system-be/documents/staging.md) covers the separate, sanitized staging build, both configuration templates and the offline dry run. The [future full-stack suite](../specifications/peding-automated-integration-tests.md) is separate from the current intercepted browser tests.
 

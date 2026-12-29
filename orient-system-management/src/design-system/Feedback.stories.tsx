@@ -1,5 +1,17 @@
+import type { StoryObj } from "@storybook/react-vite";
+import { useArgs } from "storybook/preview-api";
 import { useState } from "react";
-import { Alert, Button, Card, Modal, TextField, Toast } from "./index";
+import {
+  Alert,
+  Button,
+  Card,
+  EmptyState,
+  InlineAlert,
+  LoadingModal,
+  Modal,
+  TextField,
+  Toast,
+} from "./index";
 export default { title: "Feedback" };
 export function Cards() {
   return (
@@ -94,3 +106,54 @@ export function Dialogs() {
     </div>
   );
 }
+
+export function InlineAlerts() {
+  return (
+    <div className="grid gap-3 max-w-lg">
+      <InlineAlert kind="info" message="El elemento está oculto." />
+      <InlineAlert
+        kind="warning"
+        message="Quedan pocos lugares. Revisá la disponibilidad antes de continuar."
+      />
+      <InlineAlert kind="error" message="No se pudo guardar." />
+    </div>
+  );
+}
+
+export function EmptyStates() {
+  return (
+    <div className="grid max-w-md gap-4">
+      <EmptyState
+        icon="Package"
+        orientation="horizontal"
+        message="No hay elementos asignados."
+      />
+      <EmptyState icon="Search" message="No se encontraron resultados." />
+      <EmptyState message="No hay datos para mostrar." />
+    </div>
+  );
+}
+
+export const Loading: StoryObj<typeof LoadingModal> = {
+  args: {
+    open: false,
+    title: "Procesando solicitud",
+    description: "Esto puede tardar unos segundos.",
+  },
+  argTypes: {
+    open: { control: "boolean" },
+    title: { control: "text" },
+    description: { control: "text" },
+  },
+  render: function LoadingExample(args) {
+    const [, updateArgs] = useArgs();
+    return (
+      <>
+        <Button onClick={() => updateArgs({ open: !args.open })}>
+          Mostrar indicador
+        </Button>
+        <LoadingModal {...args} />
+      </>
+    );
+  },
+};

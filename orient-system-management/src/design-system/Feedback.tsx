@@ -95,3 +95,45 @@ export function Toast({
     </div>
   );
 }
+
+export function InlineAlert({
+  kind,
+  message,
+  role = "note",
+}: {
+  kind: "info" | "warning" | "error";
+  message: string;
+  role?: "note" | "status" | "alert";
+}) {
+  return (
+    <div
+      data-ui="inline-alert"
+      role={role}
+      className={kind === "warning" ? "text-warning-text" : "text-error"}
+    >
+      <Icon name={kind === "info" ? "Info" : "CircleAlert"} size={16} />
+      <span>{message}</span>
+    </div>
+  );
+}
+
+export function EmptyState({
+  message,
+  icon,
+  orientation = "vertical",
+}: {
+  message: string;
+  icon?: IconName;
+  orientation?: "horizontal" | "vertical";
+}) {
+  return (
+    <div data-ui="empty-state" data-orientation={orientation} role="note">
+      {icon && (
+        <span className="text-icon">
+          <Icon name={icon} />
+        </span>
+      )}
+      <p className="text-body-small text-text-muted">{message}</p>
+    </div>
+  );
+}
