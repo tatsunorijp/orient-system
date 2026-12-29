@@ -14,15 +14,72 @@ The Manager uses the [theme controller](design-system/README.md#themes), local U
 | Shareable filters, sorting, pagination                | URL search parameters when useful                                                   |
 | Values computed from other state                      | Derive during rendering or in pure functions                                        |
 
-One owner per state. Do not mirror query results in React Context, Redux or independent local state unless a deliberate editable draft is needed. Do not synchronize duplicate copies through effects. Keep feature logic behind focused hooks or public APIs. See the [global store decision](decisions.md#client-state-and-forms) before introducing shared client state.
+The Backend is authoritative for business data. TanStack Query is the sole owner of server state in the Manager. Never mirror results in local state, Context or another store. An editable draft represents user intent and may diverge from the last read. Keep it independent of background updates. The UI owns presentation, selected tabs, filters, pagination, drafts and focus. Preserve these across refreshes where valid. See the [global store decision](decisions.md#client-state-and-forms).
 
 ## Server state
 
-Use stable query keys defined by their owning feature. Include relevant filters and identifiers. Keep API functions independently testable and let TanStack Query handle caching, cancellation and request lifecycles. Pass query cancellation signals to the HTTP client when supported. Configure staleness, retries and refetch policy according to resource behavior rather than using one policy blindly. Do not retry authentication or validation failures automatically.
+Each business feature owns its query keys, resource dependencies and reconciliation decisions. [Operations](blocking-operations.md) coordinates write admission, duplicate protection, explicit idempotent retries and observable outcomes. It knows no business modules and never invalidates queries globally. Auth owns verified access, session generation and private data retirement. TanStack Query owns caching, cancellation and refetching on the installation's QueryClient.
 
-Mutations update or invalidate the appropriate queries after confirmed success. Avoid optimistic updates for financial changes or critical order transitions unless conflict handling and rollback are designed and tested. Do not retry non-idempotent mutations without a documented safe strategy.
+### Resource keys and dependencies
 
-Represent initial loading, background refreshing, empty success, error and mutation progress distinctly when meaningful. Disable or guard duplicate submissions. Preserve useful input after recoverable errors.
+Group queries by resource so one prefix can match all affected variants. Include every identifier, filter, sort and page used by the read. Use narrower keys for individual details when appropriate. Keep HTTP calls and decoders independently testable. The planned Catalog layout groups key factories and invalidation rules together.
+
+```text
+features/catalog/
+  queries/
+    keys.ts
+    invalidation.ts
+```
+
+`keys.ts` defines the resource hierarchy and key factories. `invalidation.ts` maps each operation to the lists, details, counts and other resources it can change. Cover filtered pages even when the affected record was absent from the old page. Choose non-overlapping prefixes to avoid duplicate refetches. Keep dependencies out of tabs and navigation components. Use another feature's public API for a concrete dependency. Avoid per-tab invalidators, event buses and speculative registries.
+
+FE-03 establishes Catalog structure and key conventions. FE-04 implements category queries and invalidation. FE-05 extends dependencies for products and stock, and FE-06 for menu and ordering.
+
+### Session-scoped refresh
+
+Prefer authoritative refetching after writes. Avoid optimistic updates and manual reconstruction by default. Financial changes and critical order transitions require designed and tested conflict handling and rollback before considering optimistic updates. Never replay writes automatically. For each affected resource, [invalidate its private prefix](https://tanstack.com/query/latest/docs/framework/react/guides/query-invalidation). Refetch active eligible queries and leave inactive matches stale until their next eligible access. Preserve unrelated cache entries and in-flight reads. Only Auth retires the entire private cache.
+
+An active query has at least one enabled observer. A hidden tab can still have one. Catalog navigation should unmount unnecessary observers or temporarily disable their reads while keeping the workflow alive. Avoid [permanently disabled queries](https://tanstack.com/query/latest/docs/framework/react/guides/disabling-queries) and `staleTime: "static"` for resources that need refresh. Choose freshness and retry policies per resource. Never automatically retry auth or validation failures.
+
+**Cancel obsolete reads first.** In React Query and Query Core 5.108.9, `invalidateQueries` defaults to refetching active matches with `cancelRefetch: true`. This normally replaces a background fetch with cached data. With no data yet, the running initial request can be reused and its pre-write response accepted. [Explicit cancellation](https://tanstack.com/query/latest/docs/framework/react/guides/query-cancellation) restores the previous query state by default. Pass the query's `AbortSignal` through `privateQuery` to the HTTP transport.
+
+This illustrative feature function takes a resource prefix from [privateQuery](#private-queries-and-mutations) and captures the verified scope at submission. Keep the returned action only for an admitted write. It starts a separate read lifecycle when invoked by the [workflow](blocking-operations.md#consumer-example).
+
+```ts
+function prepareRefresh(
+  client: QueryClient,
+  queryKey: QueryKey,
+  report: (error: unknown) => void,
+) {
+  let scope: ReturnType<typeof capturePrivateScope>;
+  try {
+    scope = capturePrivateScope(client);
+  } catch {
+    return; // Auth cannot verify access. Do not submit.
+  }
+
+  async function refresh() {
+    if (!scope.isCurrent()) return;
+    await client.cancelQueries({ queryKey });
+    if (!scope.isCurrent()) return;
+    await client.invalidateQueries(
+      { queryKey, refetchType: "active" },
+      { throwOnError: true },
+    );
+  }
+
+  return () => {
+    void refresh().catch((error: unknown) => {
+      if (scope.isCurrent() && !(error instanceof CancelledError))
+        report(error);
+    });
+  };
+}
+```
+
+Use the original client, scope and scoped keys throughout. Recheck access after every await before further action, including error feedback. Never rebuild keys or capture a new generation to finish old work. A retired session discards private data. Leave settlement to Query so a late response cannot recreate removed entries. For multiple dependencies, cancel all matching reads before invalidating the affected prefixes. The [QueryClient](https://tanstack.com/query/latest/docs/framework/react/reference/QueryClient) performs the active refetch as part of invalidation. A second `refetchQueries` call is unnecessary.
+
+Observe query state for loading, background refresh, empty success and read errors. By default individual GET failures need not reject invalidation. The example uses `throwOnError: true` and catches failures for current work. Import `CancelledError` from `@tanstack/react-query`. Paused queries can settle later. See the [integration tests](../src/features/operations/resourceRefresh.test.tsx) for the pinned behavior.
 
 ## Authentication boundaries
 
@@ -38,28 +95,18 @@ The [session query](../src/features/auth/hooks/useSession.ts) owns identity unde
 
 ### Private queries and mutations
 
-Import `privateQuery` and `runPrivateMutation` from the [auth entry point](../src/features/auth/index.ts). Keep endpoint-specific HTTP calls and decoders in the owning feature. Use a protected component's QueryClient and configured API client. For example, given a feature's `load` and `save` functions and its public filter values:
+Import `privateQuery` and `runPrivateMutation` from the [auth entry point](../src/features/auth/index.ts). Keep endpoint-specific HTTP calls and decoders in the owning feature. Use a protected component's QueryClient and configured API client. Pass public filters to both the key factory and the request.
 
 ```ts
 const options = privateQuery(client, [featureName, "list", filters], (signal) =>
   load(request, filters, signal),
 );
 const result = useQuery(options);
-
-async function submit() {
-  await runPrivateMutation(
-    client,
-    (signal) => save(request, draft, signal),
-    () => {
-      void client.invalidateQueries({ queryKey: options.queryKey });
-    },
-  );
-}
 ```
 
 - The helper builds `["private", generation, ...featureKey]`. Include every filter and resource identifier used by the request. Reuse the returned key for targeted updates. Do not include credentials, session tokens, profile documents or sensitive form inputs. Keep the current session and public configuration under their own keys.
 - The [lifecycle](../src/features/auth/sessionLifecycle.ts) assigns an in-memory generation per QueryClient. Identity comes only from the session query. A new sign-in, logout, invalidation, cross-tab reconciliation, different ID, role or fixed deadline retires the previous generation, aborts private work and removes private queries. An ordinary profile update with the same identity, role and deadline preserves them. The protected subtree remounts on identity, role or deadline changes.
-- Pass the signal to every request. The helpers refuse work without current verified access, while a cookie writer runs or after the deadline. They reject late successes and ignore stale denials, even after a same-user login. Complete asynchronous work inside the sending callback and keep cache writes inside the synchronous commit callback. Handle pending state and duplicate submission locally. No private mutation variables or results are retained in TanStack's mutation cache.
+- Pass the signal to every request. The helpers refuse work without current verified access, while a cookie writer runs or after the deadline. They reject late successes and ignore stale denials, even after a same-user login. For an ordinary protected mutation, await the write inside the sending callback of `runPrivateMutation`. Keep commit synchronous and start any [resource refresh](#session-scoped-refresh) separately. Handle pending state and duplicate submission locally. No private mutation variables or results are retained in TanStack's mutation cache.
 - A lost response or abort cannot undo a server write. Never replay it automatically. Reconcile the relevant resource from the Backend under a verified session before considering a new submission. Keep private state out of browser storage, history, logs and persisted or offline queues.
 
 For supported keyed writes use [blocking operations](blocking-operations.md#consumer-example). The feature workflow owns the in-memory request, synchronous gate and reconciliation obligation across editor lifetimes. The editor owns its draft. Auth exposes `capturePrivateScope(client)` so retries use the same generation and private mutation checks. Its `run` method combines the workflow signal with the generation signal. Only explicit recovery may repeat an uncertain write.

@@ -18,7 +18,8 @@ Provide the reusable client-side operation lifecycle for future Catalog writes. 
 2. Add the opt-in keyed-write transport extension and validate method/header/immutable request/status contracts. Preserve ordinary Access and GET call sites and existing HTTP behavior. Reuse the existing 15-second default timeout.
 3. Implement session-bound, caller-owned operation coordination with immediate duplicate protection, bounded attempts, explicit retry and cleanup. Reuse current private operation guards; extend narrowly if per-attempt signal or session scope checking is required. Test deterministic races and session retirement.
 4. Compose existing LoadingModal and Alert outside the design system; test retry/cancel and focus using the existing isolated browser fixture. No production demo route, no application-level mock data. Document consumer responsibilities for FE-04.
-5. Run full verification, inspect the final diff, update permanent state management, API/operation and testing guidance. Retain FE-02 specs until review.
+5. Establish [feature-owned resource refresh](../../../documents/state-management.md#server-state) with the [blocking consumer](../../../documents/blocking-operations.md#consumer-example). Verify the pinned Query behavior and [CACHE-01 through CACHE-06](../../../documents/testing.md#resource-refresh-integration) using the existing Operations and Auth APIs in tests. Leave Catalog key conventions to FE-03 and concrete category dependencies to FE-04.
+6. Run full verification, inspect the final diff, update permanent state management, API/operation and testing guidance. Retain FE-02 specs until review.
 
 ## Scope exclusions
 
@@ -29,5 +30,6 @@ No new Catalog routes, sidebar entries, categories/product/menu screens, real mu
 - Stable UUID and immutable request per logical operation, opt-in transport, strict response acceptance, same-key explicit retry, finite waiting and no stale commit are demonstrated.
 - Authorization, session retirement, cleanup, current-generation-only commit, and no persistence remain intact.
 - Unknown outcomes are never presented as confirmed failure/no effect. Cancel dismisses recovery, not a server transaction; the caller gets an explicit reconciliation obligation.
+- An obsolete initial or background GET cannot overwrite a newer result. Only affected resources refresh under the originating verified session. A read failure preserves confirmed success and an empty read preserves unresolved review across editor lifetimes.
 - The real components block interaction, dismiss loading on settlement, allow only appropriate retry, and restore useful focus. No production Catalog route or fake persistence.
 - All existing tests and focused new acceptance cases pass; Manager build, Storybook build and Playwright pass; permanent docs identify actual behavior and limits. Existing coverage/quality settings unchanged. Report local environment workarounds separately from official CI. PR targets develop after FE-01 integration.
