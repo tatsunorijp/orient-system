@@ -7,6 +7,7 @@ import {
   Modal,
   Pagination,
 } from "../src/design-system";
+import { OperationFixture } from "./OperationFixture";
 import "../src/styles.css";
 
 function Dialogs() {
@@ -114,6 +115,12 @@ if (!container) throw new Error("Missing test root");
 const root = createRoot(container);
 root.render(
   <StrictMode>
-    {location.search === "?pages" ? <ControlledPages /> : <Dialogs />}
+    {location.search === "?operation" ? (
+      <OperationFixture />
+    ) : location.search === "?pages" ? (
+      <ControlledPages />
+    ) : (
+      <Dialogs />
+    )}
   </StrictMode>,
 );

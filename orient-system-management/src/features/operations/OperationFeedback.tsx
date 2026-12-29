@@ -1,0 +1,61 @@
+import { Alert, LoadingModal } from "../../design-system";
+import { operationCopy as copy } from "./copy";
+import type { OperationState } from "./outcome";
+
+interface FeedbackProps {
+  state: OperationState;
+  retry: () => void;
+  cancel: () => void;
+  title?: string;
+  description?: string;
+}
+
+export function OperationFeedback({
+  state,
+  retry,
+  cancel,
+  title = copy.loading,
+  description = copy.description,
+}: FeedbackProps) {
+  const back = {
+    open: true,
+    closeLabel: copy.close,
+    onClose: cancel,
+    cancelLabel: copy.back,
+  };
+  switch (state.phase) {
+    case "pending":
+      return <LoadingModal open title={title} description={description} />;
+    case "localFailure":
+      return (
+        <Alert
+          {...back}
+          title={copy.localFailure}
+          description={copy.checkInput}
+        />
+      );
+    case "recovery":
+      return (
+        <Alert
+          {...back}
+          title={state.reason === "timeout" ? copy.timeout : copy.unknown}
+          description={state.canRetry ? copy.recovery : copy.waiting}
+          cancelLabel={copy.cancel}
+          action={
+            state.canRetry ? { label: copy.retry, onClick: retry } : undefined
+          }
+        />
+      );
+    case "needsReconciliation":
+      return state.showAlert ? (
+        <Alert
+          key="reconcile"
+          {...back}
+          title={copy.unknown}
+          description={copy.reconcile}
+        />
+      ) : null;
+    default:
+      return null;
+  }
+}

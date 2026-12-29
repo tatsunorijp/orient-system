@@ -18,6 +18,16 @@ describe.each([
   { endpoint: "lookup", decode: decodeSession, envelope: {} },
   { endpoint: "sign-in", decode: decodeSignIn, envelope: { redirect: false } },
 ])("$endpoint session contract", ({ decode, envelope }) => {
+  test("preserves Access UUID casing including uppercase Max", () => {
+    for (const id of [
+      user.id.toUpperCase(),
+      "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF",
+    ]) {
+      const payload = { user: { ...user, id }, expiresAt };
+      expect(decode({ ...envelope, data: payload })).toEqual(payload);
+    }
+  });
+
   test("accepts all roles and nullable last login", () => {
     for (const role of ["owner", "admin", "user"]) {
       const payload = {

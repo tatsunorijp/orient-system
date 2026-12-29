@@ -17,6 +17,29 @@ Vitest collects tests under `src/` using jsdom, Testing Library matchers and aut
 
 Use a fresh QueryClient for each app test. Intercept configuration and session requests with fictional data. Keep authenticated fixtures in tests and exercise the real route guard. These tests cover Manager behavior independently of real HTTPS cookies, CORS enforcement by the server or a deployed SPA fallback. Use controlled clocks where needed and isolated local resources. Avoid arbitrary sleeps and assertions tied to implementation details. Never test mutations against production.
 
+## Blocking operations
+
+Run `pnpm test src/shared/api src/features/operations src/features/auth/api/session.test.ts src/features/auth/hooks/useSession.test.tsx` for focused coverage. The [keyed transport tests](../src/shared/api/keyed.test.ts) verify the wire contract, secure keys and exact replay. When the backend UUID contract changes, compare the installed schema and category preflight with the [allowlist](blocking-operations.md#transport-and-lifetime), including special values and case. Invalid paths must fail before key generation and Fetch. Check Access decoding separately.
+
+[Outcome tests](../src/features/operations/outcome.test.ts) cover documented rejection pairs and both clocks. [Hook tests](../src/features/operations/useBlockingOperation.test.tsx) use real auth, QueryClient and transport code with deferred responses, ignored aborts and controlled deadlines. Check snapshot stability under Strict Mode, replacement of each client, stale controls, failed refreshes and session retirement. Assert timer and listener cleanup at settlement, before dismissal or unmount can mask a leak.
+
+After both builds run `pnpm test:e2e operation.spec.ts loading-modal.spec.ts`. The [operation tests](../e2e/operation.spec.ts) mount a [Strict Mode workflow](../e2e/OperationFixture.tsx) in the isolated fixture. They intercept requests and exercise native blocking, timeout, replay, cancellation, expiry, privacy, focus and logout. Close and reopen the editor after cancellation. Check both the disabled control and a direct form submission, counting generated keys and intercepted writes until the test caller resolves review. Separately unmount the workflow and retire the session during pending work, recovery and review. Check focus, scroll lock and late responses.
+
+The browser clock controls the deadline. Let session observers deliver sign-out updates before checking teardown. The fixture's resolution button simulates a caller decision. Resource-specific proof belongs to the consuming feature. The [backend contract](../../orient-system-be/documents/005-idempotency.md) and its integration tests cover durable replay.
+
+### Resource refresh integration
+
+Run `pnpm test src/features/operations/resourceRefresh.test.tsx` for the [test-only workflow](../src/features/operations/resourceRefresh.test.tsx). Add `-t CACHE-03` to isolate concurrent reads. The broader blocking operations command above also runs the original failed-read regression. These tests use a real QueryClient, enabled React observer, Auth scope, keyed operation and HTTP client. Control Fetch responses and simulate unavailable UUID generation for the pre-dispatch failure. The retirement test holds the continuation after real cancellation.
+
+- **CACHE-01** checks create, update, delete and replay against a newer GET, inactive page invalidation and next access, and an unrelated in-flight read.
+- **CACHE-02** checks identical retry bytes and key, no repeated refresh during recovery, and one refresh on cancellation or expiry. An empty result and editor reopening leave submission blocked.
+- **CACHE-03** contrasts initial request reuse under default invalidation with [cancel then invalidate](state-management.md#session-scoped-refresh). Settle both initial and background transports late, after the new result, even when Fetch ignores abort. Recheck this behavior on Query upgrades.
+- **CACHE-04** replaces the session with a same-user login during cancellation and refetch. Check the old entry stays removed, the replacement and independent client stay untouched, and stale feedback is suppressed.
+- **CACHE-05** holds the GET past confirmed success, then fails it. Check retained data, visible read failure and a GET-only retry.
+- **CACHE-06** checks targeted refresh and draft preservation for `CATALOG_CONFLICT`, `VERSION_CONFLICT` and `NOT_FOUND`. Local and server validation, preparation failure and blocked duplicates leave the cache untouched.
+
+These checks establish the [consumer contract](blocking-operations.md#refresh-and-reconciliation). Each feature still needs tests for its actual resource dependencies and evidence for resolving uncertainty.
+
 ## Local HTTPS smoke test
 
 Use [the local launcher](../../README.md#daily-use) in an isolated checkout with a fictional demo account. Use two independent browser profiles with the temporary localhost certificate trusted only for those profiles. Keep credentials and cookies out of recordings and logs.

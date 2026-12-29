@@ -31,4 +31,4 @@ Historical references may be recovered from Git history or provided again when n
 
 ## Active Specifications
 
-[Catalog FE-01 — Design System Components](catalog/phases/FE-01-Design-System.md) is active through code review. It covers reusable controls and the visual loading modal. Operation orchestration belongs to FE-02.
+[Catalog FE-02 — Operation Lifecycle & Loading](catalog/phases/FE-02-Operation-Lifecycle.md) is active through code review. It delivers session-bound blocking operations and explicit same-key recovery using the existing transport, authentication and design-system primitives. Catalog navigation belongs to FE-03; category management belongs to FE-04. The approved FE-01 components and permanent design-system guide are the visual baseline.

@@ -7,17 +7,24 @@ import { ApiError } from "../../shared/api/client";
 import { sessionDenial, type Lookup } from "./api/session";
 import { lifecycle, replaceSession, sessionKey } from "./sessionLifecycle";
 
-function requireCurrent(client: QueryClient, generation: number) {
+function currentDeadline(client: QueryClient, generation: number) {
   const state = lifecycle(client);
   const query = client.getQueryState<Lookup>(sessionKey);
   if (
     generation !== state.generation ||
     state.writer ||
     query?.status !== "success" ||
-    query.data?.status !== "verified" ||
-    Date.parse(query.data.session.expiresAt) <= Date.now()
+    query.data?.status !== "verified"
   )
-    throw new ApiError("cancelled");
+    return;
+  const deadline = Date.parse(query.data.session.expiresAt);
+  if (deadline > Date.now()) return deadline;
+}
+
+function requireCurrent(client: QueryClient, generation: number) {
+  const deadline = currentDeadline(client, generation);
+  if (deadline === undefined) throw new ApiError("cancelled");
+  return deadline;
 }
 
 async function protectedOperation<T>(
@@ -33,15 +40,13 @@ async function protectedOperation<T>(
     return result;
   } catch (error) {
     const denial = sessionDenial(error);
-    const state = lifecycle(client);
     if (
       denial &&
       !signal.aborted &&
-      state.generation === generation &&
-      !state.writer
+      currentDeadline(client, generation) !== undefined
     ) {
       replaceSession(client, denial);
-      state.notify?.();
+      lifecycle(client).notify?.();
     }
     throw error;
   }
@@ -61,6 +66,32 @@ export function privateQuery<T>(
   });
 }
 
+// A logical operation may have multiple attempts, but can never acquire a
+// new generation on retry. Only auth inspects the session and its lifetime.
+export function capturePrivateScope(client: QueryClient) {
+  const { generation, work } = lifecycle(client);
+  const expiresAt = requireCurrent(client, generation);
+  return {
+    signal: work.signal,
+    expiresAt,
+    isCurrent: () => currentDeadline(client, generation) !== undefined,
+    async run<T>(
+      send: (signal: AbortSignal) => Promise<T>,
+      commit: (result: T) => undefined,
+      owner?: AbortSignal,
+    ) {
+      const signal = owner
+        ? AbortSignal.any([owner, work.signal])
+        : work.signal;
+      if (signal.aborted) throw new ApiError("cancelled");
+      const result = await protectedOperation(client, generation, signal, send);
+      requireCurrent(client, generation);
+      if (signal.aborted) throw new ApiError("cancelled");
+      commit(result);
+    },
+  };
+}
+
 // Keep variables in the caller's closure and out of a retained mutation cache.
 // Any asynchronous preparation belongs in send. Commit is synchronous.
 export async function runPrivateMutation<T>(
@@ -68,13 +99,5 @@ export async function runPrivateMutation<T>(
   send: (signal: AbortSignal) => Promise<T>,
   commit: (result: T) => undefined,
 ) {
-  const { generation, work } = lifecycle(client);
-  const result = await protectedOperation(
-    client,
-    generation,
-    work.signal,
-    send,
-  );
-  requireCurrent(client, generation);
-  commit(result);
+  await capturePrivateScope(client).run(send, commit);
 }
