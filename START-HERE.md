@@ -1,0 +1,9 @@
+# Codex entry point — Catalog FE-03
+
+Implement Catalog FE-03 — Catalog Foundation on `feature-products/fe-03`, based on the latest `develop`. FE-02 PR #10 has been merged. The verified preparation baseline is `8d76737775e4d12703ce3f02c7f0fc0a50bf49d1` on develop; check the current branch before starting and preserve unrelated work.
+
+Follow root and Manager AGENTS.md. Read `orient-system-management/specifications/catalog/phases/FE-03-Catalog-Foundation.md` first, then only the referenced context needed for the task. Apply the manual context housekeeping instructions if not already applied. Use the latest approved Figma file and the unchanged `Orient-System-Productos-v14.html` as visual references only. They remain outside the versioned repository.
+
+Deliver the protected Productos route, existing-shell sidebar integration, accessible three-tab Catalog shell with the temporary category-first availability policy, category API/DTO foundation and feature-owned query-key conventions. Reuse existing session, API, design-system and FE-02 operation infrastructure. Keep Catalog queries and actual business mutations out of the production shell until FE-04. No fake business data, speculative Product/Media/Menu services, new dependencies, global store, generic cache manager, backend or unrelated CI changes.
+
+Follow the permanent state-management and blocking-operations guides. Keep the operation owner above transient editors/tabs in future consumers; no business invalidation engine or real category workflow in this phase. Validate the category contract against BE-03 and preserve independent package builds. Run focused tests, then the full Manager gate. Update only relevant permanent documentation. Report actual results, visual evidence and limitations. Do not claim remote CI passed before the final published commit is validated. Do not commit, push, open/change/merge PRs, change protection or deploy automatically. The intended PR target is develop.

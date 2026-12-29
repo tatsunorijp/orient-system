@@ -17,6 +17,16 @@ Vitest collects tests under `src/` using jsdom, Testing Library matchers and aut
 
 Use a fresh QueryClient for each app test. Intercept configuration and session requests with fictional data. Keep authenticated fixtures in tests and exercise the real route guard. These tests cover Manager behavior independently of real HTTPS cookies, CORS enforcement by the server or a deployed SPA fallback. Use controlled clocks where needed and isolated local resources. Avoid arbitrary sleeps and assertions tied to implementation details. Never test mutations against production.
 
+## Catalog foundation
+
+Run `pnpm test src/app/App.test.tsx src/app/router/paths.test.ts src/features/catalog src/features/operations/resourceRefresh.test.tsx src/shared/api/keyed.test.ts` for focused coverage.
+
+- [Return paths](../src/app/router/paths.test.ts) and [App](../src/app/App.test.tsx) cover exact destinations, configuration and session gating, login handoff after denial or expiry, all three verified roles and the absence of private Catalog reads.
+- [Category tests](../src/features/catalog/api/categories.test.ts) check closed envelopes, canonical UUIDs, UTF-16 limits, UTC precision and chronology, counts and independent pagination. Intercept Fetch through the configured client to verify GET encoding, cancellation, failures and rejection before dispatch. These tests exercise adapters without a live backend.
+- [Key tests](../src/features/catalog/queries/keys.test.ts) check request snapshots, distinct page and filter keys, list and detail prefix matching, generation retirement and independent clients. Keep the [resource refresh tests](#resource-refresh-integration) as separate evidence for FE-02. Actual observer lifetimes, category invalidation and reconciliation require FE-04 integration tests.
+
+After both builds, run `pnpm test:e2e manager.spec.ts --grep "Products route|sidebar and narrow"`. The [browser scenarios](../e2e/manager.spec.ts) cover expanded, collapsed and mobile links, modifier clicks, route history, focus restoration and keyboard traversal in both themes. Verify the 1440 px tab geometry and 320 px reflow. Only Categorías is available and the page makes no business requests.
+
 ## Blocking operations
 
 Run `pnpm test src/shared/api src/features/operations src/features/auth/api/session.test.ts src/features/auth/hooks/useSession.test.tsx` for focused coverage. The [keyed transport tests](../src/shared/api/keyed.test.ts) verify the wire contract, secure keys and exact replay. When the backend UUID contract changes, compare the installed schema and category preflight with the [allowlist](blocking-operations.md#transport-and-lifetime), including special values and case. Invalid paths must fail before key generation and Fetch. Check Access decoding separately.

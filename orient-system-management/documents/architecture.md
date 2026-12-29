@@ -23,6 +23,8 @@ orient-system-management/
     ├── app/
     ├── design-system/
     ├── features/auth/
+    ├── features/catalog/
+    ├── features/operations/
     ├── shared/
     ├── main.tsx
     ├── styles.css
@@ -46,13 +48,11 @@ Create directories as needed. The [auth feature](../src/features/auth/index.ts) 
 ## Feature structure
 
 ```text
-features/products/
+features/catalog/
 ├── api/
-├── components/
-├── hooks/
 ├── pages/
-├── schemas/
-├── types/
+├── queries/
+├── copy.ts
 └── index.ts
 ```
 
@@ -80,11 +80,33 @@ Shared code cannot depend on features, app or design-system. Design system canno
 [Startup](../src/main.tsx) starts the theme controller before rendering and creates one in-memory QueryClient per app instance. [App](../src/app/App.tsx) composes both providers with React Router's BrowserRouter and nested outlets. A root error boundary offers a fresh render after an unexpected failure.
 
 - `/` replaces the history entry with `/dashboard`. Unknown paths offer a dashboard link without loading installation settings or calling the API.
-- `/login` sits inside Configuration and outside SessionGuard. A direct visit checks the cookie before showing the form. An existing session or successful sign-in replaces login with the [allowlisted destination](../src/app/router/paths.ts). Accept only exact `/dashboard` and `/account` paths. Strip search and hash when capturing a protected pathname and validate the destination again on return. Fall back to the dashboard.
+- `/login` sits inside Configuration and outside SessionGuard. A direct visit checks the cookie before showing the form. An existing session or successful sign-in replaces login with the [allowlisted destination](../src/app/router/paths.ts). Accept only exact `/dashboard`, `/products` and `/account` paths. Strip search and hash when capturing a protected pathname and validate the destination again on return. Fall back to the dashboard.
 - [SessionGuard](../src/app/router/SessionGuard.tsx) waits for [verified access](state-management.md#authentication-boundaries) before mounting the protected shell. A confirmed denial replaces the protected entry with login. Only a safe path and expiration flag may enter history state. The router passes the verified query result through its outlet to the layout and account page. Navigation between protected siblings preserves the shell and uses the same profile.
 - The dashboard contains a heading and working navigation. The [responsive shell](../src/app/layouts/ProtectedLayout.tsx) adapts SidebarItem and the profile anchor with `useHref`, `useMatch` and `useLinkClickHandler`. The profile opens the account directly. The collapsed avatar keeps a link name and title. The mobile disclosure closes on navigation or Escape and returns focus to its toggle. Preserve native anchor behavior for modifier clicks.
 - The [account page](../src/features/auth/pages/AccountPage.tsx) shows name, email and localized role from the session. It performs no additional profile read or write. The binary theme switch reflects the resolved OS or saved theme and sets an explicit light or dark preference through the [theme controller](design-system/README.md#themes). Sign-out targets the current session.
-- Keep Spanish UI strings in [application copy](../src/app/copy.ts) and [auth copy](../src/features/auth/copy.ts). The public config has no display name. Use the generic Manager identity, shortened to Orient System in the desktop sidebar. Keep customer names and sample profiles out of application code.
+- Keep Spanish UI strings in [application copy](../src/app/copy.ts) and the owning feature's copy module. The public config has no display name. Use the generic Manager identity, shortened to Orient System in the desktop sidebar. Keep customer names and sample profiles out of application code.
+
+### Catalog
+
+The [Catalog entry point](../src/features/catalog/index.ts) exposes the page and localized copy. The protected shell owns the single **Productos** link with the Package icon between Inicio and Mi cuenta in expanded, collapsed and mobile navigation. Verified owners, admins and users can open `/products` and have read access under the [category contract](../../orient-system-be/documents/API-Contract.md#categories). Only owners and admins may write. The server enforces permissions.
+
+The [page](../src/features/catalog/pages/CatalogPage.tsx) owns local selection in the controlled Tabs component. Keep the order **Menú → Todos los productos → Categorías**. During category-first delivery only Categorías is enabled and selected. FE-03 shows an unavailable message with no business requests, results or actions. FE-04 replaces that message with the category workflow. Enable each remaining tab with its integration and restore Menú as the default when ready. Back and Forward navigate between routes.
+
+The paired Categorías frames (61:49658 and 61:50351) set the heading, tab widths of 116, 184 and 132 px and the 20 px gap before content. The [page styles](../src/features/catalog/pages/catalog.css) let labels wrap within the tablist on narrow screens. Keep the shared shell, inherited colors and component focus and disabled states.
+
+#### Category HTTP boundary
+
+The [GET adapters](../src/features/catalog/api/categories.ts) take the configured client and an AbortSignal. List uses `/api/v1/admin/categories` and preserves the returned pagination, even on an empty page with a nonzero total. Detail appends a validated, lowercased ID and unwraps the single data field. Both expect 200 JSON. The callable client accepts any successful 2xx with a valid JSON document and matching decoder. Exact write statuses remain part of the keyed transport.
+
+Validate closed response objects as server output. IDs are lowercase, text is trimmed, blank descriptions are null and counters are safe integers. Catalog shares the [ID and path rules](../src/shared/api/catalog.ts) with keyed preflight. Preserve Access's separate UUID rules. Compare UTC instants at D1 millisecond precision from 1970 through 9999. Version 1 requires equal timestamps and later versions permit equal or increasing instants. Extra fraction digits must be zero. The active assigned product count can change without advancing the category version.
+
+FE-04 must use [blocking operations](blocking-operations.md#transport-and-lifetime) for the following writes. Keep the user's draft for conflict review and never silently substitute a newer version.
+
+| Method          | Request                                                                                                                                            | Success               |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| POST collection | Required name and optional nullable description                                                                                                    | 201 category envelope |
+| PATCH item      | Positive safe integer `expectedVersion` and at least one of name or description. Omission preserves a field. Blank or null clears the description. | 200 category envelope |
+| DELETE item     | Positive safe integer `expectedVersion` in the query, no body                                                                                      | 204 empty             |
 
 ## Configuration and HTTP
 
