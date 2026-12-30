@@ -304,6 +304,44 @@ test("keeps success separate from failed GET and requires review before adopting
   expect(writes).toHaveLength(2);
 });
 
+test("accepting a delayed create refreshes the original list after a separate name search", async ({
+  page,
+}) => {
+  const { data, reads, writes, write } = await start(page);
+  await button(page, "Nueva categoría").click();
+  await page.getByLabel("Nombre", { exact: true }).fill("Coffee");
+  await button(page, "Crear").click();
+  const post = await write(0);
+  expect(post.request().method()).toBe("POST");
+  await reply(post, 503, error("SERVICE_UNAVAILABLE"));
+  const earlier = { ...tea, name: "Green tea", version: 2 };
+  data.rows = [earlier];
+  await page
+    .getByRole("dialog", { name: /No pudimos confirmar/ })
+    .getByRole("button", { name: "Cancelar" })
+    .click();
+  await page.keyboard.press("Escape");
+  await expect(button(page, "Editar Green tea")).toBeDisabled();
+  const coffee = { ...tea, id: id.slice(0, -1) + "2", name: "Coffee" };
+  data.rows = [coffee];
+  await button(page, "Revisar datos").click();
+  const accept = button(page, "Esta categoría ya cubre mi solicitud");
+  await expect(accept).toBeVisible();
+  expect(reads.map((read) => read.searchParams.get("q"))).toEqual([
+    null,
+    null,
+    "Coffee",
+  ]);
+  data.rows = [coffee, earlier];
+  await accept.click();
+  await expect(button(page, "Editar Coffee")).toBeEnabled();
+  await expect(button(page, "Editar Green tea")).toBeEnabled();
+  expect(reads).toHaveLength(4);
+  expect(reads[3]?.href).toBe(reads[0]?.href);
+  expect(writes).toHaveLength(1);
+  await expect(page.getByText("Categoría creada.")).toHaveCount(0);
+});
+
 test("a timed-out create cannot be replaced after cancellation, closing and fresh empty review", async ({
   page,
 }) => {
@@ -333,6 +371,7 @@ test("a timed-out create cannot be replaced after cancellation, closing and fres
   await button(page, "Volver a consultar").click();
   await button(page, "Esta categoría ya cubre mi solicitud").click();
   await expect(button(page, "Nueva categoría")).toBeEnabled();
+  await expect(button(page, "Editar Coffee")).toBeEnabled();
   await expect(page.getByText("Categoría creada.")).toHaveCount(0);
   expect(writes).toHaveLength(1);
 });

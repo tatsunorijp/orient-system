@@ -28,7 +28,15 @@ Apply the permanent Manager `documents/state-management.md#session-scoped-refres
 
 Use actual OperationState union and existing classifier, not a second HTTP error taxonomy. Trigger uncertain refresh once when transitioning to review, including when `showAlert` changes; do not derive a new refresh on every render. Preserve scope through effect timing and Strict Mode. For definitive version-related rejection, block unsafe re-submit until user reviews current server state and intentionally chooses a new version/action (coordinator alone permits new submissions from rejected; feature enforces review). A later definitive rejection after an earlier ambiguous attempt never proves the earlier attempt did not commit.
 
-## Resource-specific review (proposed conservative FE-04 UX)
+## Explicit completion refresh
+
+Keep the admitted action's original QueryClient, private scope and category prefix through review. The installation pairs one configured API client with each QueryClient. Entry into reconciliation, definitive conflict review or confirmed local repair triggers a single refresh. The write may commit later, and the inspection can observe a newer state through a different query key.
+
+After the evidence checks below, verify the current owner, action and original scope. Consume the action synchronously, complete the explicit resolution and invoke its captured refresh once more. Reuse the same cancel, scope check and targeted invalidation sequence. A duplicate or obsolete callback, a dialog transition, an inspection or insufficient evidence cannot trigger this second refresh. Preserve filters and valid pagination and correct a newly empty last page from the fresh total. Conflict adoption keeps the draft and pins the explicitly reviewed version until another intentional choice.
+
+The final refresh runs independently of blocking feedback. Its failure leaves a read error with a GET-only retry. Never reopen recovery, infer success, issue another write or substitute inspection data for the list.
+
+## Resource-specific review
 
 The backend provides atomic idempotency and version guards but no operation-status lookup endpoint. While recovery remains available, explicit same-key retry is the preferred confirmation mechanism. After cancel/expiry, the coordinator discards the prepared sender; do not recover the old request from a draft or generate a replacement key for the same unresolved intent. A GET is a snapshot, not proof of the original write result. Present a persistent localized review notice (e.g. `La operación pudo haberse realizado. Revisá los datos actuales antes de continuar.`) with a read-only review action, visible even after the editor closes. Keep ordinary create/edit/delete admission blocked while unresolved, including direct form-submit and keyboard paths; search/read/pagination remain available. Use a small bounded context: method, target ID and original expectedVersion for edit/delete, submitted normalized name and minimal intended fields for create/review, originating scope and affected resource prefixes; no second copy of serialized request or idempotency key.
 

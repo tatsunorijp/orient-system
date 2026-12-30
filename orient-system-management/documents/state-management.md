@@ -20,6 +20,8 @@ The Backend is authoritative for business data. TanStack Query is the sole owner
 
 Each business feature owns its query keys, resource dependencies and reconciliation decisions. [Operations](blocking-operations.md) coordinates write admission, duplicate protection, explicit idempotent retries and observable outcomes. It knows no business modules and never invalidates queries globally. Auth owns verified access, session generation and private data retirement. TanStack Query owns caching, cancellation and refetching on the installation's QueryClient.
 
+Each QueryClient serves one installation through one configured API client for its lifetime. Private keys rely on this pairing. Never reuse a QueryClient across API origins.
+
 ### Resource keys and dependencies
 
 Group queries by resource so one prefix can match all affected variants. Include every identifier, filter, sort and page used by the read. Use narrower keys for individual details when appropriate. Keep HTTP calls and decoders independently testable.
@@ -42,7 +44,9 @@ Apply valid trimmed search after 300 ms. Clearing is immediate. Reset the page w
 
 Add product and menu dependencies only when their integrations ship. Creation affects menu order. Updates can change product labels and menu information. Deletion unlinks active products, advances their versions and changes menu order. Future product changes can affect category counts independently of category versions.
 
-The [workflow](blocking-operations.md#refresh-and-reconciliation) must outlive transient editors and tabs. Keep affected IDs or prefixes and the original verified scope outside the draft. The Tabs component keeps hidden panels mounted, so unmount inactive read content or disable its observers. On confirmed success or replay, relevant conflicts or entry into reconciliation, apply the refresh sequence below once. Preserve the same key and payload during retry recovery. A successful GET or absent record cannot resolve uncertainty on its own. If a refresh fails after a confirmed write, retry only the GET.
+The [workflow](blocking-operations.md#refresh-and-reconciliation) must outlive transient editors and tabs. Keep affected IDs or prefixes and the original verified scope outside the draft. The Tabs component keeps hidden panels mounted, so unmount inactive read content or disable its observers. Apply the refresh sequence below once on confirmed success or replay. Preserve the same key and payload during retry recovery.
+
+For reconciliation, conflict review and confirmed local repair, retain the admitted action's refresh descriptor through two distinct events. Refresh once on entry. A delayed write can commit after this read, and a later detail or name search can see a newer snapshot under another key. Refresh once more when the user explicitly resolves the review with current evidence. Never copy inspection data into the main list. Keep the current filters, page size and valid page, correcting an empty final page from the fresh total. A failed refresh offers only a GET retry. A successful read cannot establish the outcome of an uncertain write.
 
 ### Session-scoped refresh
 

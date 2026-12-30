@@ -25,6 +25,16 @@ Use actual Catalog consumers, QueryClient, privateQuery, configured Fetch transp
 | CAT-17 | Real API adapters / QueryClient integration uses actual BE-03 contract with mock transport; all prior tests preserved. If local setup is available, run documented disposable local D1 smoke: owner/admin login, list/search/page, create, edit, name conflict, delete, counts/GET refresh, read-only role denial; use isolated local data and do not touch remote installations. Report actual executed steps, unavailable prerequisites and gaps. No new full-stack automation framework.                                                  |
 | CAT-18 | Permanent docs reflect actual implementation, authorization, invalidation dependencies, review behavior/limits, query lifetime and UI decisions; active FE-04 specs retained, FE-03 temporary docs retired, no root launcher files. Complete verification passes. No unrelated changes/deploy.                                                                                                                                                                                                                                               |
 
+## Resolution regressions for CAT-09 through CAT-15
+
+Use the real Catalog workflow and original admitted impact. Count one refresh at review entry and one at valid explicit completion. Hold the first list at its pre-commit snapshot and let a later review observe the change. Check a single keyed create with an exact match under a different search key, a PATCH with a newer detail and a DELETE with trusted absence and last-page correction. Verify the current list through its own GET. No uncertain success toast, replacement key or automatic write is allowed.
+
+Cover conflict review newer than the first refresh, pinned draft and explicit version adoption, confirmed local repair, failed or insufficient evidence, duplicate callbacks before render, obsolete callbacks during another action and GET-only recovery from a failed completion read. Retire the original session during cancellation and refetch. Inactive affected keys must become stale while unrelated entries and independent clients remain untouched. Keep recovery memory-only. A successful inspection alone never proves the original write outcome.
+
+## Local integration evidence for CAT-17
+
+The [2026-12-30 local smoke](../../documents/testing.md#real-category-smoke-test) passed with real HTTPS login, Manager, Worker and disposable migrated D1. It verified all roles, cookies and CORS, normalized name-only search, pagination, CRUD and null persistence, conflict review and a separate intentional save, assigned product counts and unlinking, one durable effect on same-key replay, direct read-only denials and logout isolation. Only local data was used. Alternate localhost ports and single-process Chromium were required on this Mac. Delayed ambiguous responses remain deterministic intercepted regressions. Remote verification awaits publication.
+
 ## Suggested test placement
 
 - Pure tests beside category validation and action builders; reuse existing `api/categories.test.ts` and `queries/keys.test.ts` where appropriate. Check error classification and success correlation through real client rather than duplicating transport.

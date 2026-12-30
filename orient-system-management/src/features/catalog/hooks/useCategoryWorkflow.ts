@@ -191,6 +191,8 @@ export function useCategoryWorkflow(canWrite: boolean) {
       checking
     )
       return;
+    // Consume the admitted action before another callback can reuse this render.
+    active.current.action = undefined;
     if (review.kind !== "conflict") operation.resolveReconciliation();
     setReviewing(false);
     setAction(undefined);
@@ -202,6 +204,8 @@ export function useCategoryWorkflow(canWrite: boolean) {
     )
       setEditor({ ...editor, reviewed: current });
     else setEditor(undefined);
+    // The write may have committed after the refresh on entry into review.
+    action.impact.refresh();
   }
 
   return {

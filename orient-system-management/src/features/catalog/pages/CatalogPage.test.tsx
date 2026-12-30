@@ -17,6 +17,7 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { createApiClient } from "../../../shared/api/client";
 import { ApiClientContext } from "../../../shared/api/context";
 import { privateKey, sessionKey, signIn, signOut } from "../../auth";
+import * as review from "../components/CategoryReview";
 import { catalogCopy as copy } from "../copy";
 import { categoryList, categoryDetail } from "../queries/categories";
 import { catalogKeys } from "../queries/keys";
@@ -461,7 +462,8 @@ test("repair after a synchronous commit exception requires explicit review and c
   fetch
     .mockResolvedValueOnce(detail(latest, 201))
     .mockResolvedValueOnce(page([latest]))
-    .mockResolvedValueOnce(page([latest]));
+    .mockResolvedValueOnce(page([latest]))
+    .mockResolvedValueOnce(page([{ ...tea, id: other }, latest]));
   create();
   await screen.findByText(copy.repair);
   expect(button(copy.submit)).toBeDisabled();
@@ -470,11 +472,170 @@ test("repair after a synchronous commit exception requires explicit review and c
   await screen.findByText(copy.reviewed);
   click(copy.reviewed);
   expect(button(copy.create)).toBeEnabled();
+  await screen.findByText(tea.name);
+  expect(fetch).toHaveBeenCalledTimes(5);
   expect(writes()).toHaveLength(1);
 });
 
+async function reviewDelayedCreate() {
+  const app = start();
+  const { client, fetch, urls } = app;
+  await screen.findByText(tea.name);
+  const keys = vi.spyOn(crypto, "randomUUID");
+  const list = categoryList(client, api, {}).queryKey;
+  fetch
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(page());
+  create();
+  await cancelRecovery();
+  await waitFor(() =>
+    expect(client.getQueryState(list)?.dataUpdateCount).toBe(2),
+  );
+  click(copy.cancel);
+  expect(screen.queryByText(latest.name)).toBeNull();
+  const coffee = { ...latest, id: other, version: 1 };
+  fetch.mockResolvedValueOnce(page([coffee]));
+  click(copy.review);
+  await screen.findByText(copy.acceptMatch);
+  expect(urls().map((url) => url.searchParams.get("q"))).toEqual([
+    null,
+    null,
+    null,
+    coffee.name,
+  ]);
+  expect(client.getQueryData(list)?.data).toEqual([tea]);
+  expect(button(copy.create)).toBeDisabled();
+  return { ...app, keys, list, coffee };
+}
+
+test("refreshes the visible list once after accepting a delayed create on a different search key", async () => {
+  const { client, fetch, urls, writes, keys, list, coffee } =
+    await reviewDelayedCreate();
+  const inactive = categoryList(client, api, { q: coffee.name }).queryKey;
+  const unrelated = privateKey(client, ["other"]);
+  const independent = new QueryClient();
+  client.setQueryData(unrelated, true);
+  independent.setQueryData(list, client.getQueryData(list));
+  expect(client.getQueryState(inactive)?.isInvalidated).toBe(false);
+  const old = held();
+  fetch
+    .mockReturnValueOnce(old.promise)
+    .mockResolvedValueOnce(page([tea, coffee]));
+  void client.refetchQueries({ queryKey: list, exact: true });
+  await screen.findByText(copy.updating);
+  const cancel = vi.spyOn(client, "cancelQueries");
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  const accept = button(copy.acceptMatch);
+  act(() => {
+    accept.click();
+    accept.click();
+  });
+  expect(cancel).toHaveBeenCalledTimes(1);
+  await screen.findByRole("button", { name: "Editar Coffee" });
+  expect(invalidate).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[4]?.[1]?.signal?.aborted).toBe(true);
+  await act(async () => old.resolve(page()));
+  expect(client.getQueryData(list)?.data).toEqual([tea, coffee]);
+  expect(client.getQueryState(inactive)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(unrelated)?.isInvalidated).toBe(false);
+  expect(independent.getQueryState(list)?.isInvalidated).toBe(false);
+  expect(independent.getQueryData(list)?.data).toEqual([tea]);
+  expect(fetch).toHaveBeenCalledTimes(6);
+  expect(urls().at(-1)?.href).toBe(urls()[0]?.href);
+  expect(writes()).toHaveLength(1);
+  expect(keys).toHaveBeenCalledTimes(1);
+  expect(new Headers(writes()[0]?.[1]?.headers).get("Idempotency-Key")).toBe(
+    keys.mock.results[0]?.value,
+  );
+  expect(screen.queryByText(copy.success.POST)).toBeNull();
+});
+
+test("a failed resolution refresh stays a read error and an old callback cannot settle the next review", async () => {
+  const inspection = vi.spyOn(review, "CategoryReview");
+  const { client, fetch, writes, coffee } = await reviewDelayedCreate();
+  const resolve = inspection.mock.lastCall?.[0].workflow.resolve;
+  if (!resolve) throw Error("Missing review callback");
+  const read = held();
+  fetch
+    .mockReturnValueOnce(read.promise)
+    .mockResolvedValueOnce(page([tea, coffee]));
+  click(copy.acceptMatch);
+  await screen.findByText(copy.updating);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByText(copy.uncertain)).toBeNull();
+  read.resolve(failure(503, "SERVICE_UNAVAILABLE"));
+  await screen.findByText(copy.stale);
+  expect(screen.getByText(tea.name)).toBeVisible();
+  click(copy.retry);
+  await screen.findByText(coffee.name);
+  expect(fetch.mock.calls.slice(4).map(([, init]) => init?.method)).toEqual([
+    "GET",
+    "GET",
+  ]);
+  expect(writes()).toHaveLength(1);
+  fetch
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(page([tea, coffee]));
+  create("Tea");
+  await cancelRecovery();
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(8));
+  click(copy.review);
+  await screen.findByText(copy.acceptMatch);
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  await act(async () => resolve());
+  expect(invalidate).not.toHaveBeenCalled();
+  expect(button(copy.create)).toBeDisabled();
+  expect(button(copy.acceptMatch)).toBeEnabled();
+  expect(writes()).toHaveLength(2);
+});
+
+test.each(["cancellation", "refetch"])(
+  "retires the original session during resolution %s",
+  async (phase) => {
+    const { client, fetch, list, coffee } = await reviewDelayedCreate();
+    const old = held();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const cancel = client.cancelQueries.bind(client);
+    const cancellation = vi.spyOn(client, "cancelQueries");
+    if (phase === "cancellation") {
+      cancellation.mockImplementationOnce(async (filters) => {
+        await cancel(filters);
+        await old.promise;
+      });
+    } else fetch.mockReturnValueOnce(old.promise);
+    click(copy.acceptMatch);
+    expect(cancellation).toHaveBeenCalledExactlyOnceWith({
+      queryKey: privateKey(client, catalogKeys.categories),
+    });
+    if (phase === "refetch") await screen.findByText(copy.updating);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fetch
+      .mockResolvedValueOnce(Response.json({ data: session, redirect: false }))
+      .mockResolvedValueOnce(page([coffee]));
+    await act(() =>
+      signIn(
+        client,
+        api,
+        { email: session.user.email, password: "fixture" },
+        new AbortController().signal,
+      ),
+    );
+    await screen.findByText(coffee.name);
+    if (phase === "refetch")
+      expect(fetch.mock.calls[4]?.[1]?.signal?.aborted).toBe(true);
+    await act(async () => old.resolve(page()));
+    expect(invalidate).toHaveBeenCalledTimes(phase === "refetch" ? 1 : 0);
+    expect(client.getQueryState(list)).toBeUndefined();
+    expect(
+      client.getQueryData(categoryList(client, api, {}).queryKey)?.data,
+    ).toEqual([coffee]);
+    expect(screen.queryByText(tea.name)).toBeNull();
+    expect(screen.queryByText(copy.uncertain)).toBeNull();
+  },
+);
+
 test("an uncertain create survives direct submit, closing, filtering and unsuccessful or absent review under Strict Mode", async () => {
-  const { fetch, writes, urls } = start({ strict: true });
+  const { fetch, client, writes, urls } = start({ strict: true });
   await screen.findByText(tea.name);
   const initial = fetch.mock.calls.length;
   const keys = vi.spyOn(crypto, "randomUUID");
@@ -495,6 +656,7 @@ test("an uncertain create survives direct submit, closing, filtering and unsucce
   fetch.mockImplementation(async (url) =>
     new URL(String(url)).searchParams.get("q") === "Café" ? page([]) : page(),
   );
+  const invalidate = vi.spyOn(client, "invalidateQueries");
   click(copy.review);
   await screen.findByText(copy.noEvidence);
   expect(urls().at(-1)?.searchParams.get("q")).toBe("Café");
@@ -513,12 +675,82 @@ test("an uncertain create survives direct submit, closing, filtering and unsucce
   await screen.findByText(copy.acceptMatch);
   expect(button(copy.create)).toBeDisabled();
   expect(screen.getByText(copy.authorship)).toBeVisible();
+  expect(invalidate).not.toHaveBeenCalled();
   click(copy.acceptMatch);
+  await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(1));
+  expect(
+    urls().filter((url) => url.searchParams.get("q") === "other"),
+  ).toHaveLength(2);
+  expect(screen.getByRole("searchbox")).toHaveValue("other");
   expect(screen.queryByText(copy.success.POST)).toBeNull();
   expect(button(copy.create)).toBeEnabled();
   expect(writes()).toHaveLength(1);
   expect(keys).toHaveBeenCalledTimes(1);
 });
+
+test.each(["PATCH", "DELETE"] as const)(
+  "refreshes the last page after a delayed %s and corrects it only if empty",
+  async (method) => {
+    const firstRow = { ...latest, id: other, name: "Black tea" };
+    const { fetch, client, writes, urls } = start({
+      first: page([firstRow], 26),
+    });
+    await screen.findByText(firstRow.name);
+    const last = categoryList(client, api, { offset: 25 }).queryKey;
+    fetch
+      .mockResolvedValueOnce(page([tea], 26, 25))
+      .mockResolvedValueOnce(detail())
+      .mockResolvedValueOnce(failure(503, "SERVICE_UNAVAILABLE"))
+      .mockResolvedValueOnce(page([tea], 26, 25))
+      .mockResolvedValueOnce(detail());
+    click(copy.pagination.next);
+    await screen.findByText(tea.name);
+    await edit();
+    if (method === "DELETE") confirmDelete();
+    else {
+      fill(latest.name);
+      click(copy.save);
+    }
+    await cancelRecovery();
+    await waitFor(() =>
+      expect(client.getQueryState(last)?.dataUpdateCount).toBe(2),
+    );
+    click(copy.cancel);
+    expect(client.getQueryData(last)?.data).toEqual([tea]);
+    expect(button("Editar Tea")).toBeDisabled();
+    const deleted = method === "DELETE";
+    fetch.mockResolvedValueOnce(
+      deleted ? failure(404, "NOT_FOUND") : detail(latest),
+    );
+    click(copy.review);
+    await screen.findByText(copy.reviewed);
+    expect(urls().at(-1)?.pathname).toBe(base + "/" + id);
+    expect(button("Editar Tea")).toBeDisabled();
+    if (deleted)
+      fetch
+        .mockResolvedValueOnce(page([], 25, 25))
+        .mockResolvedValueOnce(page([firstRow], 25));
+    else fetch.mockResolvedValueOnce(page([latest], 26, 25));
+    click(copy.reviewed);
+    await screen.findByText(deleted ? firstRow.name : latest.name);
+    expect(screen.queryByText(tea.name)).toBeNull();
+    expect(screen.queryByText(copy.success[method])).toBeNull();
+    expect(urls().map((url) => url.searchParams.get("offset"))).toEqual([
+      "0",
+      "25",
+      null,
+      null,
+      "25",
+      null,
+      null,
+      "25",
+      ...(deleted ? ["0"] : []),
+    ]);
+    if (!deleted) expect(client.getQueryData(last)?.data).toEqual([latest]);
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]?.[1]?.method).toBe(method);
+  },
+);
 
 test.each(["PATCH", "DELETE"])(
   "requires explicit original-target evidence after uncertain %s",
@@ -566,7 +798,13 @@ test.each(["PATCH", "DELETE"])(
     await screen.findByText(copy.reviewed);
     expect(urls().at(-1)?.pathname).toBe(base + "/" + id);
     expect(button(copy.create)).toBeDisabled();
+    expect(fetch).toHaveBeenCalledTimes(9);
+    fetch.mockResolvedValueOnce(
+      method === "DELETE" ? page([]) : page([latest]),
+    );
     click(copy.reviewed);
+    await screen.findByText(method === "DELETE" ? copy.empty : latest.name);
+    expect(fetch).toHaveBeenCalledTimes(10);
     expect(button(copy.create)).toBeEnabled();
     expect(
       screen.queryByText(
@@ -599,28 +837,45 @@ test.each(["VERSION_CONFLICT", "CATALOG_CONFLICT", "NOT_FOUND"])(
     expect(input()).toHaveValue("Draft");
     expect(button(copy.save)).toBeDisabled();
     expect(button(copy.remove)).toBeDisabled();
+    const reviewed = { ...latest, name: "Espresso", version: 6 };
     fetch.mockResolvedValueOnce(
-      code === "NOT_FOUND" ? failure(404, "NOT_FOUND") : detail(latest),
+      code === "NOT_FOUND" ? failure(404, "NOT_FOUND") : detail(reviewed),
     );
     click(copy.review);
     if (code === "NOT_FOUND") {
       await screen.findByText(copy.reviewed);
+      fetch.mockResolvedValueOnce(page([]));
       click(copy.reviewed);
       expect(screen.queryByRole("dialog")).toBeNull();
+      await screen.findByText(copy.empty);
+      expect(fetch).toHaveBeenCalledTimes(7);
       expect(writes()).toHaveLength(1);
     } else {
       await screen.findByText(copy.adopt);
+      expect(dialog(copy.review).getByText(reviewed.name)).toBeVisible();
+      expect(screen.getByText(latest.name)).toBeVisible();
+      fetch
+        .mockResolvedValueOnce(page([reviewed]))
+        .mockResolvedValueOnce(detail(reviewed));
       click(copy.adopt);
+      await screen.findByRole("button", { name: "Editar Espresso" });
+      await waitFor(() => expect(button(copy.save)).toBeEnabled());
+      expect(fetch).toHaveBeenCalledTimes(8);
       expect(input()).toHaveValue("Draft");
       expect(writes()).toHaveLength(1);
-      fetch.mockResolvedValueOnce(detail(latest));
+      const saved = { ...reviewed, name: "Draft", version: 7 };
+      fetch
+        .mockResolvedValueOnce(detail(saved))
+        .mockResolvedValueOnce(page([saved]));
       click(copy.save);
       await screen.findByText(copy.success.PATCH);
+      await screen.findByText(saved.name);
+      expect(fetch).toHaveBeenCalledTimes(10);
       expect(
         writes().map(
           ([, init]) => JSON.parse(String(init?.body)).expectedVersion,
         ),
-      ).toEqual([4, 5]);
+      ).toEqual([4, 6]);
       expect(writes()[0]?.[1]?.headers).not.toEqual(writes()[1]?.[1]?.headers);
     }
   },
