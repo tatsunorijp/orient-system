@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { expect, test } from "vitest";
 import { getTableConfig, SQLiteSyncDialect } from "drizzle-orm/sqlite-core";
+import { checkMigrations } from "../infrastructure/scripts/target.ts";
 import * as schema from "../packages/database/schema.ts";
 import { db, migrate, server } from "./harness.ts";
 import type { Bindings } from "../apps/api/src/env.ts";
@@ -129,6 +130,39 @@ test("fresh migrations seed only the singleton and reruns preserve its revision"
     await expect(db.prepare(sql).run()).rejects.toThrow(
       /constraint|MENU_ORDER_REQUIRED/i,
     );
+});
+
+test("operators require the complete Wrangler history in release order", async () => {
+  await expect(checkMigrations(db)).resolves.toBeUndefined();
+  const other = (await server.getWorker<Bindings>("other").getEnv()).DB;
+  await expect(checkMigrations(other)).rejects.toThrow(/d1_migrations/);
+  await other
+    .prepare("CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT)")
+    .run();
+  try {
+    for (const history of [
+      [],
+      sqlFiles.slice(0, 2),
+      sqlFiles.slice(0, -1),
+      sqlFiles.filter((_, index) => index !== 2),
+      [...sqlFiles].reverse(),
+      [...sqlFiles, "unexpected.sql"],
+    ]) {
+      await other.batch([
+        other.prepare("DELETE FROM d1_migrations"),
+        ...history.map((name) =>
+          other
+            .prepare("INSERT INTO d1_migrations (name) VALUES (?)")
+            .bind(name),
+        ),
+      ]);
+      await expect(checkMigrations(other)).rejects.toThrow(
+        "Migration history mismatch",
+      );
+    }
+  } finally {
+    await other.prepare("DROP TABLE d1_migrations").run();
+  }
 });
 
 async function staffFixture(database: D1Database, profile: string) {

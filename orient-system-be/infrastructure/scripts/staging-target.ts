@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { checkTarget, type selection } from "./target.ts";
+import { checkTarget, remoteCredentials, type selection } from "./target.ts";
 
 type Target = ReturnType<typeof selection>;
 const template = readFileSync(
@@ -80,9 +80,8 @@ export function requireRemoteStaging(
   preview: boolean,
   ci: boolean,
   terminal: boolean,
-  token?: string,
+  env: NodeJS.ProcessEnv,
 ) {
-  if (preview || ci || !terminal || !token)
-    throw new Error("Remote operation denied");
-  return token;
+  if (preview || ci || !terminal) throw new Error("Remote operation denied");
+  return remoteCredentials("staging", env);
 }

@@ -1,6 +1,10 @@
 # Isolated Cloudflare staging
 
-The [staging command](../infrastructure/scripts/staging.ts) prepares one installation at a time. Local validation requires both packages installed, Node 26.13.0 and pnpm 10.34.10. Run from the repository root, then stay in the Backend directory for the remaining commands.
+Use the [staging command](../infrastructure/scripts/staging.ts) for one installation at a time. Every remote action is manual. CI has no deployment credentials. The wrapper refuses production, CI remote operations and non-interactive remote use.
+
+## Local preparation
+
+Use a clean, reviewed checkout, Node 26.13.0 and pnpm 10.34.10. Start at the repository root, then stay in the Backend directory. Run the [Backend](testing.md) and [Manager](../../orient-system-management/documents/testing.md) checks for the revision intended for release.
 
 ```sh
 pnpm --dir orient-system-management install --frozen-lockfile
@@ -10,72 +14,194 @@ pnpm staging validate --instance example --env staging
 pnpm staging dry-run --instance example --env staging
 ```
 
-The reserved example uses an invalid DNS suffix, a zero account and a fictional D1 UUID. The [read-only workflow](../../.github/workflows/staging.yml) runs the same dry run without deployment credentials. It bundles the API, builds the Manager in a temporary directory, exercises Static Assets through local Wrangler and dry-runs its upload. It never binds remote D1 to the test server. Temporary output is removed on exit. After an interrupted process, inspect any leftover `.wrangler/staging-*` directories privately before removing them.
+The example uses an invalid DNS suffix, a zero account and a fictional D1 UUID. The [read-only workflow](../../.github/workflows/staging.yml) runs the dry run. It bundles the API, builds the Manager in a temporary directory, checks Static Assets through local Wrangler and dry-runs both uploads. No remote D1 is bound to the test server. Inspect leftover `.wrangler/staging-*` directories privately after interruptions. The [browser regression](../../orient-system-management/e2e/manager.spec.ts) simulates Access. Only the live checks below establish edge behavior.
 
-| Environment | Target and safeguards                                                                                                                                                                      |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Local       | [wrangler.json](../wrangler.json) uses localhost, a dummy account and emulated demo D1. Use the local launcher. Never deploy this file.                                                    |
-| Staging     | Exact private manifest and separate inventory, staging-specific token, verified remote D1, explicit terminal confirmation per operation. CI and the example cannot perform remote actions. |
-| Production  | Separate account credentials, bindings, secrets and domains. The staging command rejects production. Production release automation is outside this increment.                              |
+## Isolation gate
 
-## Prepare the installation manually
+Keep local emulation, staging and production separate. Use [wrangler.json](../wrangler.json) only for the fictional local demo. Each installation and environment needs its own Worker pair, hostnames, D1, bindings, secrets, configuration, operational credentials and data. Never use production data or share runtime resources across restaurants. [Architecture §5](../../specifications/all/Architecture.md#5-cloudflare-and-environments) calls for a dedicated zone and identifies the risks of centralized accounts. Prefer a dedicated staging account, especially if grants can reach public workloads.
 
-1. Obtain authorization and a private resource inventory. Choose an installation slug of at most 40 lowercase letters, numbers or hyphens, starting with a letter or number. Reserve `demo` and `example`. Use a dedicated active DNS zone for this installation with available `manager-staging.<zone>` and `api-staging.<zone>` names. Confirm that the HTTPS origins are same-site, DNS records do not conflict, both belong to the selected account and neither serves production. [Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) manage DNS and certificates. Require HTTPS at the edge. Keep workers.dev and preview URLs disabled.
-2. Separate provisioning and deployment permissions. An administrator needs control of the chosen zone, certificates, DNS, HTTPS enforcement and Zero Trust Access applications and policies. Scope the staging token to the selected account and zone only. Grant D1 read for identity checks and edit for migrations and operator writes, Workers Scripts edit for versions, secrets, assets and schedules, Zone read and Workers Routes edit for domains. Grant log and analytics read to reviewers separately. Restrict token lifetime. Prefer a dedicated staging account when account-wide grants could reach production. Never reuse production credentials or provide Cloudflare administration credentials to a Worker or browser.
-3. Before exposing either hostname, configure two self-hosted Cloudflare Access applications covering all paths. Allow only the staging group with the approved identity provider. Deny other users. On the API application enable **Bypass OPTIONS requests to origin** under advanced CORS settings. Browsers omit credentials on preflight. The Worker still checks the exact origin. Do not bypass actual requests or inject service tokens into the SPA. Follow [Access CORS guidance](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/cors/). Sign into Access on the API hostname in a top-level tab first, then on the Manager. Repeat after Access expiry if a fetch encounters an Access redirect. Application login and server authorization remain mandatory.
-4. In the selected account's D1 dashboard create a new empty database named `orient-<instance>-staging-db`. Record its UUID independently. Check it against the inventory of all installations and production. Reserve Worker names `orient-<instance>-staging-api` and `orient-<instance>-staging-manager`. Stop if a name, domain or UUID is already assigned elsewhere. No bucket is needed by the current access module.
-5. In a clean private operator shell, load `ORIENT_STAGING_ACCOUNT_ID`, `ORIENT_STAGING_DATABASE_ID` and `ORIENT_STAGING_ZONE` from the approved inventory. Set `CLOUDFLARE_ACCOUNT_ID` from the active account and inject `ORIENT_STAGING_API_TOKEN` from a secret manager. Remove unrelated Cloudflare credentials, profiles and API overrides. Keep shell tracing off. Use the zone name alone in lowercase. Copy the template once, substituting your approved slug for the example shell value below.
+**Orient Food first deployment is on hold.** The operator reports two Access applications, API-only OPTIONS pass-through, a dedicated staging D1 and a 30-day bootstrap token with Workers Admin, D1 read/write and zone permissions. Verify these privately before use. The existing public website shares the account and DNS zone. The dedicated database and distinct subdomains do not satisfy the dedicated-zone requirement. The wrapper verifies target identifiers but cannot prove isolation, effective token scope or Access policy.
+
+Obtain a dedicated zone and isolate account-wide privileges, or obtain an explicit, time-limited exception from the architecture and site owners before any further remote action on the shared target. Record the affected resources, approved operations, owner, residual risk, expiry, rollback and exit plan privately. An exception cannot authorize sharing application resources, production data or secrets. Stop if any safeguard below cannot be demonstrated.
+
+- **Administrative access.** Product-level Workers Admin can change unrelated Workers. Zone-level route rights can redirect public traffic. D1 permissions may cover other databases in the account. Inventory actual grants, require independent review for provisioning and route changes, revoke broad access promptly and isolate the account if access cannot be constrained as approved.
+- **Public traffic.** Compare existing DNS, wildcard routes, Custom Domains, certificates, Access policies, redirects, cache, WAF and response rules against a private baseline. Limit changes to the two exact staging hosts. Never replace a record, change the apex, `www`, the public Worker or a zone-wide setting. Stop on any conflict or unexpected diff. Verify the public site's configuration remains unchanged after each step.
+- **Same-site exposure.** Sibling hosts share a browser site. Parent-domain cookies could reach staging and same-site requests may carry cookies. Verify cookie scopes and collisions, retain host-only application cookies, exact Manager Origin and CSRF checks, and protect every path. Reject unsafe inherited rules or cookies. Use an isolated domain if necessary.
+- **Shared limits.** Review quotas, plan costs, traffic limits and alerting with the site owner. Monitor both workloads and halt staging on public impact. Keep staging rollback independent of public DNS and services.
+
+## Provisioning and permissions
+
+1. Obtain an approved inventory and installation slug of 1–40 lowercase letters, digits or hyphens, starting with a letter or digit. Reserve `demo` and `example`. Verify the account ID, active zone, exact same-site HTTPS origins `https://api-staging.<zone>` and `https://manager-staging.<zone>`, and availability of both names. Let [Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) manage DNS and certificates. Enforce HTTPS for these hosts.
+2. Verify or provision two self-hosted Access applications before exposing either Worker. Allow only the approved staging group and identity provider. Deny everyone else. Protect **every Manager path**, including `/config.json`, navigations, fonts and bundles. On the API application only, enable [Bypass OPTIONS requests to origin](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/cors/). The Backend alone handles CORS. Keep all actual API requests protected. Never add exemptions, edge-generated CORS headers or client service tokens.
+3. Verify or provision `orient-<instance>-staging-db`. Independently compare its UUID and name with the inventory of every installation and production. Stop on reuse or unexpected data. Access, categories, audits and [durable idempotency](005-idempotency.md) use the sole `DB` binding. The hourly cron handles both cleanups. No additional Worker, bucket, queue, KV namespace or Durable Object is needed for these features.
+4. Reserve `orient-<instance>-staging-api` and `orient-<instance>-staging-manager`. Check existing ownership, version IDs, bindings and routes. Use the permissions below to provision missing Workers without public endpoints. Keep `workers.dev`, preview URLs and source-triggered deployments disabled. Check again after each version change.
+
+Follow [Cloudflare Workers roles and permissions](https://developers.cloudflare.com/workers/authorization/workers/). Confirm the scopes actually available in the selected account. Legacy Workers Scripts Edit is insufficient evidence of creation rights.
+
+| Phase                     | Required access and limits                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Initial provisioning      | A trusted provisioner uses temporary **Workers Admin at Workers product scope** to create both missing Workers. Per-Worker roles require an existing Worker. This also matters if `secret put` or the first Manager deployment would create one. Prefer pre-creation, verify both names and revoke Admin immediately. The reported 30-day expiry is a backstop. |
+| Subsequent deployments    | Use a separate short-lived staging token with **Workers Editor scoped only to the two existing Workers** for versions, assets, schedules and existing Worker secrets. Stop on a creation prompt. Never keep Admin as the fallback for failed deployments.                                                                                                       |
+| D1 operations             | Grant D1 read/write for identity, bookmarks, migrations, queries and operator writes at the narrowest available scope. Verify permissions for Wrangler's remote binding proxy before operator use. Keep database administration separate where possible.                                                                                                        |
+| Custom Domains            | Scope Zone Read and Workers Routes Write to the selected zone for connection changes, alongside Worker Editor. Remove route write when no connection changes are needed. Review any unexpected route reconciliation before granting access.                                                                                                                     |
+| Administration and review | Keep DNS, certificate, HTTPS and Access administration separate. Give reviewers only the necessary log and analytics read access. Keep administrative tokens out of the Worker runtime, Manager, Git and CI.                                                                                                                                                    |
+
+**Authentication capacity.** [Workers Free allows 10 ms of CPU per HTTP request](https://developers.cloudflare.com/workers/platform/limits/#cpu-time). Local password verification used roughly 48 ms of Node process CPU in the readiness review. Edge consumption remains unverified. We recommend Workers Paid for staging. Verify the effective limit on the serving version and deploy a new version after a plan upgrade. Preserve Better Auth's existing scrypt configuration. Require the [edge login checks](#authentication-and-edge-cpu) before opening access.
+
+## First-deployment checklist
+
+Stop after any failure, unexpected creation or overwrite prompt, or disagreement with the approved inventory. Record only sanitized results in the private release record.
+
+- [ ] Complete local preparation and clear the isolation gate. Confirm the plan, both Access policies, reserved resources, scoped grants and bootstrap revocation.
+- [ ] Prepare the private manifest and run the two local checks below.
+- [ ] Confirm the recovery point, inspect D1, migrate and verify the complete applied history.
+- [ ] Set the signing secret, deploy the API and confirm Access and signed-out health.
+- [ ] Create the first owner and test accounts, deploy the Manager and remove deployment credentials.
+- [ ] Pass all edge, authentication, category, audit and cleanup checks. Record Worker versions, migration level, rollback readiness and release approval before allowing testers.
+
+### Private target
+
+Use a clean private terminal. Load `ORIENT_STAGING_ACCOUNT_ID`, `ORIENT_STAGING_DATABASE_ID` and lowercase `ORIENT_STAGING_ZONE` from the approved inventory. Set `CLOUDFLARE_ACCOUNT_ID` independently from the active account. Use a bare zone name. Keep credentials out of local checks. Substitute the approved slug below.
 
 ```sh
+set +x
+umask 077
 instance=your-installation
 config="infrastructure/cloudflare/$instance.staging.private.json"
-cp -n infrastructure/cloudflare/staging.example.json "$config"
+git check-ignore -v -- "$config"
+git ls-files -- "$config"
 ```
 
-Replace all occurrences of `<instance>`, `<account-id>`, `<database-id>` and `<zone>` inside the ignored file. Keep the sole remote binding `DB`, migration path, cron, origins and domain routes intact. Never put tokens, the signing secret or account seeds in it. The [validator](../infrastructure/scripts/staging-target.ts) reconstructs the expected manifest from the independent inventory, rejects additional fields and checks the operator target. The Manager manifest and CSP are generated from the same selection. Never copy production files as a starting point.
-
-## Release order
-
-Each remote command below requires its own explicit invocation from a terminal. Review the displayed installation, origins, account and database against the private record. The remote guard verifies the D1 name and UUID through Cloudflare before requesting the database UUID for confirmation. Stop on any mismatch. Raw Wrangler commands bypass the wrapper.
+Proceed only if Git reports an ignore rule and no tracked file. Copy the template once with `cp -n infrastructure/cloudflare/staging.example.json "$config"`. Replace `<instance>`, `<account-id>`, `<database-id>` and `<zone>` throughout the ignored file. Never copy production files or add tokens, account seeds or signing material. Store exports and credentials outside the repository. Ignore rules cannot protect tracked or force-added files.
 
 ```sh
 pnpm staging validate --instance "$instance" --env staging
 pnpm staging dry-run --instance "$instance" --env staging
+```
+
+The [validator](../infrastructure/scripts/staging-target.ts) reconstructs the exact manifest from the inventory, rejects extra fields and generates the Manager manifest and CSP from that selection. Local output identifies the **inventory** account. No remote identity check has occurred.
+
+### D1 inspection and migration
+
+**Remote operations start here.** Inject `ORIENT_STAGING_API_TOKEN` privately from a secret manager. Use a clean shell without saved profile overrides, unrelated credentials, dotenv files or proxies. Remote staging commands reject `CF_*`, `CLOUDFLARE_*` and `WRANGLER_*` variables except `CLOUDFLARE_ACCOUNT_ID` and `WRANGLER_SEND_METRICS`. This includes generic API tokens, global keys, email, auth profiles, API URLs, headers and environment overrides. The staging token is passed to Wrangler only in the isolated environment for remote operations.
+
+Each command requires an interactive terminal and independent UUID confirmation. Compare the displayed **verified** account ID, instance, database and applicable origins with the private record. The guard checks the account against the manifest and verifies the D1 name and UUID through Cloudflare before confirmation. Raw Wrangler commands bypass these checks.
+
+**Treat first inspection as write-capable.** Wrangler 4.177.0 creates `d1_migrations` if absent when listing migrations, even on an empty database. The wrapper obtains [Time Travel information](https://developers.cloudflare.com/d1/reference/time-travel/) **before** listing. If a pristine recovery point must be secured before any write, have the authorized D1 administrator capture and verify the current bookmark independently before running `inspect`. The two commands run consecutively without a pause. Record the UUID, UTC time, retention and bookmark privately. A later bookmark may already include the empty ledger. For an existing database, first record previous Worker versions, take an encrypted export and verify recovery below. Pause writes for incompatible migrations.
+
+```sh
 pnpm staging inspect --instance "$instance" --env staging
 ```
 
-1. Review pending SQL against the expected migration history. Record the D1 Time Travel bookmark and previous Worker versions in the private release record. For an existing database take an encrypted export and verify the restore procedure below before changing it. Pause writes for an incompatible migration.
-2. Run `pnpm staging migrate --instance "$instance" --env staging`. Review the new bookmark and Wrangler's migration prompt. Re-run `inspect` and verify no pending migrations. Never edit applied SQL, remove triggers, bypass guarded writes or apply a migration through a second tool.
-3. Generate an independent high-entropy signing secret for this installation and environment in a password manager, for example 48 random bytes encoded as base64url. Run `pnpm staging secret --instance "$instance" --env staging` and enter it at Wrangler's hidden prompt. When bootstrapping a missing Worker, confirm only creation of the expected API Worker behind the perimeter. Check that no public development URL is enabled. [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/) stay out of config, command arguments and logs. Rotation uses this same operation and can activate a new version immediately. Schedule it, expect reauthentication, test a fresh session and retire the old value. Do not restore a compromised secret during rollback.
-4. Run `pnpm staging deploy-api --instance "$instance" --env staging`. The wrapper checks the required secret name, then uses Wrangler strict deployment. Verify identity, schedule, domain, Access and signed-out health before continuing. Investigate conflicts instead of forcing an overwrite.
-5. For a new database run `pnpm user:create --instance "$instance" --env staging` once. Use a fictional owner and private unique password. Confirm the target ID. Use the same inventory and staging token for operator recovery. No public provisioning route exists.
-6. Run `pnpm staging deploy-manager --instance "$instance" --env staging`. This rebuilds and verifies assets locally immediately before publishing. Record both version IDs and the migration level. Perform all smoke checks before opening staging to testers.
+Review the pre-list bookmark and pending SQL against the [release migration directory](../packages/database/migrations/). A fresh database must show every numbered SQL file pending. Reconcile any existing history before proceeding.
+
+```sh
+pnpm staging migrate --instance "$instance" --env staging
+pnpm staging inspect --instance "$instance" --env staging
+```
+
+Record the pre-apply bookmark, review Wrangler's prompt and then require zero pending migrations. Record the post-apply bookmark. In the verified D1 console compare the ordered names exactly with the release SQL filenames. Verify the expected triggers, a single menu-order row (version 1 on a fresh installation) and no foreign-key errors.
+
+```sql
+SELECT name FROM d1_migrations ORDER BY id;
+SELECT name FROM sqlite_schema WHERE type = 'trigger' ORDER BY name;
+SELECT id, order_version FROM menu_order;
+PRAGMA foreign_key_check;
+```
+
+Both operator commands check the full ordered history before writing. Missing, extra or reordered entries block the operation. Use a matching checkout and investigate drift. Never edit the ledger, change applied SQL, disable triggers or apply SQL through another tool.
+
+### API, accounts and Manager
+
+1. Generate an independent high-entropy signing secret for this installation and environment in a password manager, for example 48 random bytes encoded as base64url. Run `pnpm staging secret --instance "$instance" --env staging` and enter `BETTER_AUTH_SECRET` only at Wrangler's hidden prompt. [Secret changes](https://developers.cloudflare.com/workers/configuration/secrets/) can activate a version immediately. Recheck public endpoints. Schedule rotation, expect reauthentication, test a fresh session and retire the old value. Never restore compromised signing material.
+2. Run `pnpm staging deploy-api --instance "$instance" --env staging`. The wrapper checks the secret name and deploys with `--strict`. Verify the exact domain, `DB`, instance, environment, origins, `nodejs_compat`, hourly `17 * * * *` UTC schedule and disabled invocation logs. Confirm denial without Access. Authenticate through Access on the API host in a top-level tab first. Without an application session, `GET /api/v1/admin/session` must return `401 UNAUTHENTICATED`, no-store and a request ID.
+3. For a new database run `pnpm user:create --instance "$instance" --env staging`. Explicitly select `owner` because the default is `user`. Use fictional identities and unique private passwords. Verify the profile and audit reference. Create separate fictional admin and user accounts for acceptance. Use the same approved target for operator recovery. Reconcile ambiguous results before retrying.
+4. Run `pnpm staging deploy-manager --instance "$instance" --env staging`. The wrapper builds and verifies fresh assets locally before publishing. Verify the exact domain, record both version IDs and migration level, then `unset ORIENT_STAGING_API_TOKEN`. Close the private shell after verification. Ensure bootstrap privileges have been revoked.
 
 ## Response policies and smoke checks
 
-The Manager uses [Workers Static Assets SPA fallback](https://developers.cloudflare.com/workers/static-assets/routing/single-page-application/) and [header rules](https://developers.cloudflare.com/workers/static-assets/headers/). The staging build disables Vite public-directory copying and env-file loading. Only the built index, fingerprinted JS, CSS and bundled Inter WOFF2 files are accepted. The packager adds the public API origin in `config.json` and the [_headers policy](../../orient-system-management/infrastructure/cloudflare/_headers). HTML uses default revalidation, runtime configuration is JSON with no-store, and fingerprinted assets are immutable for one year. Never upload the development build directory or Storybook.
+### Access and assets
 
-CSP starts from deny-all. Scripts, styles, fonts, images and forms are restricted to self. Connections allow only self and the selected API. The API serves data with a deny-all CSP. Both hosts deny framing and base URL injection, disable MIME sniffing, suppress referrers and disable camera, microphone and geolocation. HSTS covers each HTTPS staging host for one day. There is no preload or subdomain inheritance. Local API responses omit HSTS. Do not broaden this scope without domain review.
+- In an unauthorized browser, verify both hosts block access, including direct requests for `/config.json` and fingerprinted assets. Check for alternate Worker endpoints. Verify TLS and HTTPS enforcement. Exclude API and configuration responses from cache overrides. Check for edge script injection incompatible with CSP.
+- Authenticate through Access on the API and then the Manager. The browser sends the Manager [Access cookie](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/) on the same-origin configuration request. Expect `200` JSON with only the selected `apiBaseUrl` and `Cache-Control: no-store` before the session lookup. Check direct navigation and reload on `/account` and `/products`. After Access expiry, reauthenticate in top-level tabs and retry. Keep application authentication mandatory.
+- Verify [SPA fallback](https://developers.cloudflare.com/workers/static-assets/routing/single-page-application/), revalidating HTML, MIME types, both themes and one-year immutable caching for fingerprinted JS, CSS and Inter WOFF2 assets. The staging packager disables public-directory copying and env-file loading and adds only configuration and [header rules](../../orient-system-management/infrastructure/cloudflare/_headers) to the checked build. Never upload the development build or Storybook.
+- Confirm the Manager CSP starts from deny-all. Scripts, styles, fonts and forms use self. `img-src 'self' blob:` permits local image previews. Connections allow only self and the selected API. The API has a deny-all CSP. Both hosts deny framing and base URL injection, disable MIME sniffing, suppress referrers and disable camera, microphone and geolocation. HSTS covers each HTTPS staging host for one day without preload or subdomain inheritance. Local API responses omit HSTS.
 
-- From an unauthorized browser confirm both hosts block access and there are no alternate public Worker endpoints. Check valid TLS, HTTPS enforcement and effective headers at the edge. Exclude API and configuration paths from cache overrides. Disable any edge script injection incompatible with CSP.
-- Without cookies, check the API preflight from a terminal. Expect 204 with the exact Manager origin, credentials enabled, Content-Type and all five methods. Repeat with `https://untrusted.invalid` as Origin and expect 403 with no allow-origin header.
+### Preflight
+
+Use the approved zone in a credential-free shell. These requests need no cookies and print only selected response headers.
 
 ```sh
-curl --silent --show-error --dump-header - --output /dev/null \
-  --request OPTIONS "https://api-staging.$ORIENT_STAGING_ZONE/api/auth/sign-in/email" \
-  --header "Origin: https://manager-staging.$ORIENT_STAGING_ZONE" \
-  --header "Access-Control-Request-Method: POST" \
-  --header "Access-Control-Request-Headers: content-type"
+api="https://api-staging.$ORIENT_STAGING_ZONE"
+manager="https://manager-staging.$ORIENT_STAGING_ZONE"
+categories=/api/v1/admin/categories
+item="$categories/11111111-1111-4111-8111-111111111111"
+orient_staging_preflight() {
+  curl --disable --silent --show-error --output /dev/null --dump-header - \
+    --request OPTIONS "$api$1" --header "Origin: $2" \
+    --header "Access-Control-Request-Method: $3" \
+    --header "Access-Control-Request-Headers: $4" |
+    grep -Ei '^(HTTP/|access-control-allow-(origin|credentials|headers|methods):|vary:)'
+}
+orient_staging_preflight /api/auth/sign-in/email "$manager" POST content-type
+orient_staging_preflight "$categories" "$manager" POST content-type,idempotency-key
+orient_staging_preflight "$item" "$manager" PATCH content-type,idempotency-key
+orient_staging_preflight "$item?expectedVersion=1" "$manager" DELETE idempotency-key
+orient_staging_preflight "$categories" https://untrusted.invalid POST content-type,idempotency-key
 ```
 
-- After Access authentication, visit the Manager without an application cookie. A credentialed GET to `/api/v1/admin/session` must return 401 `UNAUTHENTICATED`, no-store and a request ID. This checks routing and policy without exposing infrastructure. A signed-in GET and profile verification also exercise D1. Do not add a public diagnostics route.
-- Check direct navigation and refresh at `/account`, MIME types, CSP console, fonts and both themes. Verify one login POST, no extra handoff GET, host-only Secure HttpOnly SameSite=Lax cookies, successful restoration and an unchanged deadline. Open a second tab and confirm logout hides both profiles. Verify a separate browser profile remains independent. Check blocked origins, denied actions, operator reset and scheduled cleanup with fictional accounts. Never save cookie values, form bodies or unsanitized browser traces.
-- In Workers Logs filter by instance, request ID, action, method, status, durationMs and failure. Check latency percentiles, CPU, 5xx rates, sign-in 401s, 429s, `account.locked`, `session_compensation` and failed `access.cleanup` or `idempotency.cleanup` events. Compare both cleanup actions with the hourly cron and check for [sustained replay backlog](005-idempotency.md#retention-and-maintenance). Investigate via [bounded diagnostics](003-session-delivery.md#failure-handling). Keep invocation logs disabled to avoid recording request details. Record only redacted results and the release decision.
+Require 204, the exact Manager origin and credentials enabled for the first four requests. Login advertises Content-Type and GET, POST, PATCH, PUT and DELETE. Each category preflight advertises only its requested method plus Content-Type and Idempotency-Key. Require 403 without allow-origin for the last request. Reject Access challenges on valid preflights, duplicate headers and permissive origins.
+
+### Authentication and edge CPU
+
+1. Use fictional accounts. Check one successful login POST, no extra session handoff GET, host-only Secure HttpOnly SameSite=Lax application cookie and unchanged expiry after restoration. Verify the profile against D1. Confirm logout in one tab hides private views in both tabs and leaves an independent browser profile signed in. Exercise operator reset and revocation on a disposable account.
+2. On the deployed API version, isolate successful login requests and wrong-password requests for existing active accounts in separate quiet measurement windows. Expect 200 and 401 `INVALID_EMAIL_OR_PASSWORD` respectively. Stay below rate and lockout thresholds. Use several fictional accounts and clear failures with successful logins. Check the [Worker CPU time and errors by outcome](https://developers.cloudflare.com/workers/observability/metrics-and-analytics/) for each window. Record version, plan, effective budget, sample count, CPU P50/P99 and failures. Wall time and local benchmarks cannot establish CPU headroom.
+3. Hold rollout for missing evidence, little headroom, any `exceededCpu` outcome, 1102 or unexpected 5xx. Review capacity, deploy an approved version on the appropriate plan and repeat both paths. Never weaken hashing to fit a plan. Keep invocation logs disabled. Never retain passwords, cookies, form bodies or unsanitized traces.
+
+### Categories and durable idempotency
+
+Use the [Categories contract](API-Contract.md#categories) with freshly created fictional actors and a unique run prefix. Use the Manager and an authenticated browser on its origin for direct API probes. Let the browser send cookies with `credentials: "include"`. Use `/api/v1/admin/categories` as the collection, append `/{id}` for items and use JSON for POST and PATCH. Generate one fresh UUID `Idempotency-Key` per new action. Keep the original key and exact request in memory only for deliberate replay and key-conflict probes. Never log keys, hashes or snapshots.
+
+1. **Create and read.** As owner, create one category with the run prefix in its name, a distinct search term in its description and no products. Require 201, version 1 and zero products. GET its ID and compare the 200 response. Check a fresh-key duplicate with case or accent differences returns `409 CATEGORY_NAME_CONFLICT`.
+2. **Replay.** Within 24 hours, resend the successful POST as the same actor with the original key and input. Expect the same 201 and body, a new request ID, unchanged expiry and still one category. Change the name under that key and expect `409 IDEMPOTENCY_CONFLICT`. Verify the original record remains intact.
+3. **Search and paginate.** As admin, create ten more matching categories. Search the prefix with different case and accents. With `limit=10`, offsets 0, 10 and 20 must return 10, 1 and 0 disjoint items, total 11 each, ordered by normalized name then ID. Verify a description-only match is excluded. Check the Manager's pagination controls and refresh.
+4. **Authorize.** An active `user` can list and read detail but sees no write controls. Submit otherwise valid POST, PATCH and DELETE requests as that user. Require `403 FORBIDDEN`. Behind Access without an application session require 401. Denials must leave data, audits and completions unchanged.
+5. **Edit and conflict.** As admin, PATCH the first item with `expectedVersion: 1` and a changed description. Require 200 and version 2. Replay the identical PATCH and compare its original success. With new keys submit stale PATCH and DELETE requests at version 1. Both must return `409 VERSION_CONFLICT`. Verify the current detail and unchanged product count.
+6. **Delete and reconcile.** As owner, DELETE the empty item with `?expectedVersion=2` and no body. Require empty 204, the same 204 on identical keyed replay and `404 NOT_FOUND` on a fresh detail GET. The item must leave the active list. Remove remaining test categories through authorized API actions after verification. Preserve audit history and let completions expire normally.
+
+Before cleanup, use the verified staging D1 console for read-only checks. Substitute the fictional resource and actor IDs below. Compare before and after each probe in an isolated run. Restrict the actors to this test. Inspect neither credential columns nor stored response bodies.
+
+```sql
+SELECT version, deleted_at IS NOT NULL AS deleted
+FROM categories WHERE id = '<first-category-id>';
+
+SELECT actor_user_id, action, request_id
+FROM audit_logs
+WHERE resource_id = '<first-category-id>' AND action GLOB 'category.*'
+ORDER BY rowid;
+
+SELECT actor_id, operation, response_status, COUNT(*) AS completions,
+       MIN(expires_at) AS first_expiry,
+       MIN(expires_at - created_at) AS min_ttl_ms,
+       MAX(expires_at - created_at) AS max_ttl_ms
+FROM idempotency_records
+WHERE actor_id IN ('<owner-id>', '<admin-id>', '<user-id>')
+  AND operation GLOB 'catalog.category.*'
+GROUP BY actor_id, operation, response_status;
+
+PRAGMA foreign_key_check;
+```
+
+Require version 3 and a soft deletion, exactly one `category.created`, `category.updated` and `category.deleted` for the first item, with the original actors and request IDs. Expect one owner create (201), ten admin creates (201), one admin update (200) and one owner delete (204). Each completion lasts 86,400,000 ms. Compare `first_expiry` before and after each replay. Reject any extension, extra rows, duplicate effects, user completions or foreign-key errors. A true no-op edit, if tested separately, records a completion without an audit. Reconcile any ambiguity against [durable replay rules](005-idempotency.md#release-compatibility) before retrying.
+
+### Scheduled work and monitoring
+
+At minute 17 UTC each hour verify both `access.cleanup` and `idempotency.cleanup` on the selected API. Check expired session, rate bucket and replay removal and investigate [sustained replay backlog](005-idempotency.md#retention-and-maintenance). Review latency percentiles, CPU, 5xx rates, sign-in 401s, 429s, `account.locked`, `session_compensation` and cleanup failures. Filter by instance, request ID, action, method, status, durationMs and failure. Use [bounded diagnostics](003-session-delivery.md#failure-handling). Retain only redacted evidence and the release decision.
 
 ## Backup, rollback and recovery
 
-Stop rollout for wrong bindings, exposure, mismatched migrations, broken authentication, policy regressions, failed cleanup, repeated errors or unacceptable latency relative to the previous release. Restrict Access, pause writes and retain sanitized evidence. Do not replay unconfirmed requests.
+Stop rollout for wrong bindings, exposure, mismatched migrations, broken authentication, inconsistent audits or replay, policy regressions, failed cleanup, repeated errors or unacceptable latency relative to the previous release. Restrict Access, pause writes and retain sanitized evidence. Do not replay unconfirmed requests.
 
 - **Application rollback.** In the selected account open each affected Worker's deployments, verify its exact staging name and domain, and roll back to the recorded compatible version. Check bindings, secrets, routes, cron, Manager configuration and headers separately. This leaves D1 unchanged. For a first release with no safe predecessor, keep access blocked and fix forward.
 - **Database backup.** After target verification use the selected D1 dashboard's export feature. Store the export as sensitive data in separate encrypted, access-controlled backup storage outside Git. Record the timestamp, migration level, database UUID and [Time Travel bookmark](https://developers.cloudflare.com/d1/reference/time-travel/). Check the actual retention window. Rehearse import into a new isolated recovery database and check migration history, constraints, triggers, audit integrity and access invariants without exposing records.
-- **Database recovery.** Prefer a tested forward migration. If restoration is necessary, obtain approval for data loss after the chosen time. Reconfirm account, database name and UUID with `inspect`, stop writers and scheduled changes, capture another bookmark and restore the selected staging D1 to the recorded point using Time Travel. Verify migrations, last active owner, locks, revocations and audit history. Recovery can resurrect old credentials or sessions. Reconcile security changes, rotate signing material as needed and repeat smoke checks with compatible Workers before reopening access.
+- **Database recovery.** Prefer a tested forward migration. If restoration is necessary, obtain approval for data loss after the chosen time. Reconfirm account, database name and UUID with `inspect`, stop writers and scheduled changes, capture another bookmark and restore the selected staging D1 to the recorded point using Time Travel. Verify migrations, last active owner, locks, revocations, audit history and idempotency records. Recovery can resurrect old credentials or sessions and remove recent completions. Reconcile uncertain writes before accepting retries. Reconcile security changes, rotate signing material as needed and repeat smoke checks with compatible Workers before reopening access.

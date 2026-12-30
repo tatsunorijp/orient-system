@@ -49,6 +49,46 @@ test("loads the built not-found page and stylesheet without a backend", async ({
   expect(requests).toEqual([]);
 });
 
+test("loads Access-protected configuration with the Manager cookie before checking the session", async ({
+  page,
+  baseURL,
+}) => {
+  const manager = new URL("/", baseURL).href;
+  const requests: string[] = [];
+  await page.route(manager + "**", async (route) => {
+    const request = route.request();
+    const cookies = await request.headerValue("cookie");
+    if (!cookies?.split("; ").includes("CF_Authorization=example"))
+      return route.fulfill({ status: 403 });
+    if (request.url() === manager + "config.json") {
+      requests.push("config");
+      return route.fulfill({ json: { apiBaseUrl } });
+    }
+    return route.continue();
+  });
+  await page.route(sessionUrl, (route) => {
+    requests.push("session");
+    return verified(route);
+  });
+  await emptyCategories(page);
+
+  expect((await page.goto("/config.json"))?.status()).toBe(403);
+  await page.context().addCookies([
+    {
+      url: manager,
+      name: "CF_Authorization",
+      value: "example",
+      httpOnly: true,
+    },
+  ]);
+  await page.goto("/products");
+  await expect(page.getByRole("link", { name: "Productos" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  expect(requests).toEqual(["config", "session"]);
+});
+
 test("blocks missing, malformed and unsafe settings until setup is corrected", async ({
   page,
 }) => {

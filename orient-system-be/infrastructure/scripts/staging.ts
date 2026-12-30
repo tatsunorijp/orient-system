@@ -10,7 +10,7 @@ import {
 import { join, resolve } from "node:path";
 import { input } from "@inquirer/prompts";
 import { z } from "zod";
-import { selection, checkRemote } from "./target.ts";
+import { selection, checkRemote, wranglerEnvironment } from "./target.ts";
 import {
   example,
   requireRemoteStaging,
@@ -40,33 +40,33 @@ async function run() {
     preview ? undefined : JSON.parse(readFileSync(target.configPath, "utf8")),
   );
   const { db, account, apiOrigin, managerOrigin } = staging;
+  const remote = action !== "dry-run" && action !== "validate";
+  const credentials = remote
+    ? requireRemoteStaging(
+        preview,
+        Boolean(process.env.CI),
+        Boolean(process.stdin.isTTY && process.stdout.isTTY),
+        process.env,
+      )
+    : undefined;
+  if (credentials) {
+    if (credentials.CLOUDFLARE_ACCOUNT_ID !== account)
+      throw new Error("Account mismatch");
+    await checkRemote(account, credentials.CLOUDFLARE_API_TOKEN, db);
+  }
   console.log(
     target.instance,
     "/ staging /",
+    remote ? "verified account ID" : "inventory account ID",
+    account,
+    "/",
     db.database_name,
     apiOrigin,
     managerOrigin,
   );
   if (action === "validate") return;
 
-  const env: NodeJS.ProcessEnv = {
-    PATH: process.env.PATH,
-    HOME: process.env.HOME,
-    TMPDIR: process.env.TMPDIR,
-    WRANGLER_SEND_METRICS: "false",
-    CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "false",
-  };
-  const remote = action !== "dry-run";
   if (remote) {
-    const token = requireRemoteStaging(
-      preview,
-      Boolean(process.env.CI),
-      Boolean(process.stdin.isTTY && process.stdout.isTTY),
-      process.env.ORIENT_STAGING_API_TOKEN,
-    );
-    if (process.env.CLOUDFLARE_ACCOUNT_ID !== account)
-      throw new Error("Account mismatch");
-    await checkRemote(account, token, db);
     if (
       (await input({
         message: "Type the staging database UUID to authorize " + action,
@@ -78,19 +78,14 @@ async function run() {
   mkdirSync(".wrangler", { recursive: true });
   const dir = mkdtempSync(resolve(".wrangler/staging-"));
   try {
+    const env = wranglerEnvironment(process.env);
     env.WRANGLER_LOG_PATH = join(dir, "logs");
     const api = join(dir, "api.json");
     writeFileSync(api, JSON.stringify(staging.config));
     const wrangler = resolve("node_modules/.bin/wrangler");
     const options = {
       cwd: dir,
-      env: remote
-        ? {
-            ...env,
-            CLOUDFLARE_ACCOUNT_ID: account,
-            CLOUDFLARE_API_TOKEN: process.env.ORIENT_STAGING_API_TOKEN,
-          }
-        : env,
+      env: { ...env, ...credentials },
     };
     function execute(args: string[], config = api) {
       execFileSync(wrangler, [...args, "--config", config], {
@@ -100,8 +95,9 @@ async function run() {
     }
     switch (action) {
       case "inspect":
-        execute(["d1", "migrations", "list", "DB", "--remote"]);
+        // Even listing migrations can create the ledger on a fresh database.
         execute(["d1", "time-travel", "info", "DB"]);
+        execute(["d1", "migrations", "list", "DB", "--remote"]);
         break;
       case "migrate":
         execute(["d1", "time-travel", "info", "DB"]);
@@ -144,7 +140,7 @@ run().catch((error: unknown) => {
   if (error instanceof AssertionError)
     console.error("Static Assets verification failed", error.operator);
   console.error(
-    "Staging operation not confirmed. Check selection, inventory, manifest, account, D1 and command output before retrying.",
+    "Staging operation not confirmed. Check selection, inventory, manifest, account, conflicting Cloudflare settings, D1 and command output before retrying.",
   );
   process.exitCode = 1;
 });

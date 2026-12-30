@@ -1,4 +1,5 @@
-import { parseArgs } from "node:util";
+import { readdirSync } from "node:fs";
+import { isDeepStrictEqual, parseArgs } from "node:util";
 import { z } from "zod";
 
 const options = z.strictObject({
@@ -54,6 +55,64 @@ export function checkTarget(
   )
     throw new Error("Target mismatch");
   return db;
+}
+
+export function wranglerEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return {
+    PATH: env.PATH,
+    HOME: env.HOME,
+    TMPDIR: env.TMPDIR,
+    WRANGLER_SEND_METRICS: "false",
+    CLOUDFLARE_CF_FETCH_ENABLED: "false",
+    CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "false",
+  };
+}
+
+export function remoteCredentials(
+  environment: "staging" | "production",
+  env: NodeJS.ProcessEnv,
+) {
+  const staging = environment === "staging";
+  // Wrangler accepts legacy aliases and gives global keys priority over tokens.
+  for (const name of Object.keys(env)) {
+    if (name === "CLOUDFLARE_ACCOUNT_ID" || name === "WRANGLER_SEND_METRICS")
+      continue;
+    if (!staging && name === "CLOUDFLARE_API_TOKEN") continue;
+    if (
+      /^(CF_|CLOUDFLARE_|WRANGLER_)/i.test(name) ||
+      (!staging && name.startsWith("ORIENT_STAGING_"))
+    )
+      throw new Error("Conflicting Cloudflare environment");
+  }
+  const account = env.CLOUDFLARE_ACCOUNT_ID;
+  const token = staging
+    ? env.ORIENT_STAGING_API_TOKEN
+    : env.CLOUDFLARE_API_TOKEN;
+  if (!account || !token || /\s/.test(token))
+    throw new Error("Cloudflare credentials required");
+  return { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token };
+}
+
+export async function checkMigrations(db: D1Database) {
+  const directory = new URL(
+    "../../packages/database/migrations/",
+    import.meta.url,
+  );
+  const required = readdirSync(directory, { withFileTypes: true })
+    .filter((file) => file.isFile() && file.name.endsWith(".sql"))
+    .map((file) => file.name)
+    .sort();
+  const { results } = await db
+    .prepare("SELECT name FROM d1_migrations ORDER BY id")
+    .all<{ name: string }>();
+  if (
+    !required.length ||
+    !isDeepStrictEqual(
+      results.map(({ name }) => name),
+      required,
+    )
+  )
+    throw new Error("Migration history mismatch");
 }
 
 export async function checkRemote(

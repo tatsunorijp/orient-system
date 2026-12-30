@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, test, vi } from "vitest";
-import { selection, checkRemote } from "../infrastructure/scripts/target.ts";
+import {
+  selection,
+  checkRemote,
+  remoteCredentials,
+  wranglerEnvironment,
+} from "../infrastructure/scripts/target.ts";
 import {
   stagingInventory,
   stagingTarget,
@@ -86,16 +91,91 @@ test("requires a private, exact staging manifest bound to an independent install
   expect(() => stagingTarget(target, pins)).toThrow();
 });
 
+const stagingEnv = {
+  CLOUDFLARE_ACCOUNT_ID: pins.account,
+  ORIENT_STAGING_API_TOKEN: "test",
+};
+
 test("allows the example only for local validation and refuses remote execution in CI or without a terminal", () => {
   const preview = stagingTarget(select("example"), example);
   expect(preview.preview).toBe(true);
   expect(() => stagingTarget(select("example"), pins)).toThrow();
   expect(() => stagingTarget(select("example"), example, manifest())).toThrow();
-  expect(() => requireRemoteStaging(true, false, true, "test")).toThrow();
-  expect(() => requireRemoteStaging(false, true, true, "test")).toThrow();
-  expect(() => requireRemoteStaging(false, false, false, "test")).toThrow();
-  expect(() => requireRemoteStaging(false, false, true)).toThrow();
-  expect(requireRemoteStaging(false, false, true, "test")).toBe("test");
+  expect(() => requireRemoteStaging(true, false, true, stagingEnv)).toThrow();
+  expect(() => requireRemoteStaging(false, true, true, stagingEnv)).toThrow();
+  expect(() => requireRemoteStaging(false, false, false, stagingEnv)).toThrow();
+  expect(() => requireRemoteStaging(false, false, true, {})).toThrow();
+});
+
+test("isolates Wrangler from unrelated settings and selects only the intended token", () => {
+  const env = {
+    ...stagingEnv,
+    PATH: "/bin",
+    HOME: "/home/example",
+    TMPDIR: "/tmp",
+    OTHER_SECRET: "unrelated",
+    WRANGLER_SEND_METRICS: "true",
+  };
+  expect(wranglerEnvironment(env)).toEqual({
+    PATH: env.PATH,
+    HOME: env.HOME,
+    TMPDIR: env.TMPDIR,
+    WRANGLER_SEND_METRICS: "false",
+    CLOUDFLARE_CF_FETCH_ENABLED: "false",
+    CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "false",
+  });
+  expect(requireRemoteStaging(false, false, true, env)).toEqual({
+    CLOUDFLARE_ACCOUNT_ID: pins.account,
+    CLOUDFLARE_API_TOKEN: "test",
+  });
+  const production = {
+    CLOUDFLARE_ACCOUNT_ID: pins.account,
+    CLOUDFLARE_API_TOKEN: "other",
+  };
+  expect(remoteCredentials("production", production)).toEqual(production);
+  expect(() =>
+    remoteCredentials("production", { ...env, ...production }),
+  ).toThrow();
+  for (const token of [undefined, "", " "])
+    expect(() =>
+      remoteCredentials("staging", { ...env, ORIENT_STAGING_API_TOKEN: token }),
+    ).toThrow();
+});
+
+test("rejects competing Cloudflare credentials, profiles, aliases and API overrides", () => {
+  for (const name of [
+    "CLOUDFLARE_API_TOKEN",
+    "CLOUDFLARE_API_KEY",
+    "CLOUDFLARE_EMAIL",
+    "CF_API_TOKEN",
+    "CF_API_KEY",
+    "CF_EMAIL",
+    "CF_ACCOUNT_ID",
+    "CLOUDFLARE_AUTH_PROFILE",
+    "CLOUDFLARE_CONFIG_FILE",
+    "WRANGLER_PROFILE",
+    "CLOUDFLARE_API_HEADERS",
+    "CLOUDFLARE_API_BASE_URL",
+    "CF_API_BASE_URL",
+    "WRANGLER_API_ENVIRONMENT",
+    "WRANGLER_AUTH_URL",
+    "CLOUDFLARE_ENV",
+    "CLOUDFLARE_COMPLIANCE_REGION",
+    "WRANGLER_CF_AUTHORIZATION_TOKEN",
+  ]) {
+    const overrides = { [name]: "unrelated" };
+    expect(() =>
+      requireRemoteStaging(false, false, true, { ...stagingEnv, ...overrides }),
+    ).toThrow("Conflicting Cloudflare environment");
+    if (name !== "CLOUDFLARE_API_TOKEN")
+      expect(() =>
+        remoteCredentials("production", {
+          CLOUDFLARE_ACCOUNT_ID: pins.account,
+          CLOUDFLARE_API_TOKEN: "other",
+          ...overrides,
+        }),
+      ).toThrow("Conflicting Cloudflare environment");
+  }
 });
 
 test("requires Cloudflare to confirm the exact D1 UUID and name and refuses redirects", async () => {

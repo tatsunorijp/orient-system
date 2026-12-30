@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
 import { input, select, password, confirm } from "@inquirer/prompts";
-import { getPlatformProxy } from "wrangler";
 import {
   role,
   email,
@@ -16,36 +15,46 @@ import {
   stagingTarget,
   requireRemoteStaging,
 } from "./staging-target.ts";
-import { checkTarget, checkRemote, selection } from "./target.ts";
+import {
+  checkMigrations,
+  checkRemote,
+  checkTarget,
+  remoteCredentials,
+  selection,
+  wranglerEnvironment,
+} from "./target.ts";
 
 export async function run(action: "create" | "reset") {
+  const originalEnv = process.env;
   try {
     const target = selection(process.argv.slice(2));
     if (!process.stdin.isTTY || !process.stdout.isTTY)
       throw new Error("Interactive terminal required");
-    const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-    const token =
-      target.env === "staging"
-        ? process.env.ORIENT_STAGING_API_TOKEN
-        : process.env.CLOUDFLARE_API_TOKEN;
     const raw: unknown = JSON.parse(await readFile(target.configPath, "utf8"));
-    const binding = checkTarget(target, raw, accountId);
-    if (target.env === "staging") {
-      const staging = stagingTarget(target, stagingInventory(process.env), raw);
-      process.env.CLOUDFLARE_API_TOKEN = requireRemoteStaging(
-        staging.preview,
-        Boolean(process.env.CI),
-        true,
-        token,
+    const binding = checkTarget(target, raw, originalEnv.CLOUDFLARE_ACCOUNT_ID);
+    const env = wranglerEnvironment(originalEnv);
+    if (target.env !== "local") {
+      const credentials =
+        target.env === "staging"
+          ? requireRemoteStaging(
+              stagingTarget(target, stagingInventory(originalEnv), raw).preview,
+              Boolean(originalEnv.CI),
+              true,
+              originalEnv,
+            )
+          : remoteCredentials(target.env, originalEnv);
+      await checkRemote(
+        credentials.CLOUDFLARE_ACCOUNT_ID,
+        credentials.CLOUDFLARE_API_TOKEN,
+        binding,
       );
-    }
-    if (binding.remote) {
-      if (!accountId || !token)
-        throw new Error("Cloudflare credentials required");
-      await checkRemote(accountId, token, binding);
+      Object.assign(env, credentials);
     }
     console.log(
       `Selected ${target.instance} / ${target.env} / DB / ${binding.database_name} / ${binding.database_id}`,
+      binding.remote
+        ? `/ verified account ID ${env.CLOUDFLARE_ACCOUNT_ID}`
+        : "",
     );
     if (
       (await input({ message: "Type the expected database ID" })) !==
@@ -90,6 +99,9 @@ export async function run(action: "create" | "reset") {
       (await password({ message: "Repeat password", toggleMask: false }))
     )
       throw new Error("Mismatch");
+    // The in-process proxy reads ambient settings, including at import time.
+    process.env = env;
+    const { getPlatformProxy } = await import("wrangler");
     const proxy = await getPlatformProxy<{ DB: D1Database }>({
       configPath: target.configPath,
       remoteBindings: binding.remote,
@@ -97,11 +109,7 @@ export async function run(action: "create" | "reset") {
     });
     try {
       const db = proxy.env.DB;
-      const applied = await db
-        .prepare("SELECT name FROM d1_migrations WHERE name=?")
-        .bind("0001_access_invariants.sql")
-        .first();
-      if (!applied) throw new Error("Unmigrated database");
+      await checkMigrations(db);
       const data = { email: address, password: credential };
       const requestId = crypto.randomUUID();
       const result = profile
@@ -119,8 +127,10 @@ export async function run(action: "create" | "reset") {
   } catch {
     // Validation and database exceptions can include sensitive input or SQL parameters.
     console.error(
-      "Operation not confirmed. Check the target, credentials, migrations, account and audit history before retrying.",
+      "Operation not confirmed. Check the target, credentials, conflicting Cloudflare settings, migrations, account and audit history before retrying.",
     );
     process.exitCode = 1;
+  } finally {
+    process.env = originalEnv;
   }
 }
