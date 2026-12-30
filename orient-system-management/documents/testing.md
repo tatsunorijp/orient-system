@@ -83,8 +83,10 @@ The image story receives the exact `img-src` directive from the [Manager header 
 
 ## Continuous integration
 
-Start feature and fix branches from `develop` and target `develop` by pull request. Only pull requests from `develop` may merge into `main`. The [Manager workflow](../../.github/workflows/manager.yml), [backend workflow](../../.github/workflows/backend.yml) and staging validation run on `pull_request` activities `opened` and `synchronize` for matching paths. Ordinary branch pushes have no independent trigger. Retarget an incorrect base before the final push. Verify the run's head SHA and intended base before merging.
+Start feature and fix branches from `develop`, the default pull request base. Only this repository's `develop` branch may merge into `main`. Both protected branches require a pull request and block force pushes and deletion.
 
-The Manager workflow checks changes to this package and its own workflow. It installs from the frozen lockfile, runs `pnpm check`, builds the application and Storybook and tests both builds in Chromium. It uses read-only repository permissions, runs independently of backend validation and has no deployment step.
+Every pull request requires [Manager checks](../../.github/workflows/manager.yml), [Backend checks](../../.github/workflows/backend.yml) and [Staging dry run](../../.github/workflows/staging.yml) to pass. All three run in parallel when a pull request opens, reopens or receives new commits, regardless of the files changed. Each workflow cancels its previous run for the same pull request. Ordinary branch pushes have no independent trigger. Pull requests into `main` also require [Main source branch](../../.github/workflows/main-source.yml).
+
+The Manager workflow installs from the frozen lockfile, runs `pnpm check`, builds the application and Storybook and tests both builds in Chromium. It uses read-only repository permissions and has no deployment step.
 
 The Manager suite uses intercepted API responses, including the two-page BroadcastChannel test. Both theme flows also apply the staging CSP from the Manager header template. Component tests cover delayed results, concurrent denials, competing writers, role changes, fallback and cleanup. Run `pnpm test:e2e --grep "two Manager pages"` after both builds to isolate the cross-tab case. The [staging validation workflow](../../.github/workflows/staging.yml) checks the actual Static Assets responses locally. The [real full-stack suite](../../specifications/peding-automated-integration-tests.md) remains deferred.

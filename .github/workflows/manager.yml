@@ -2,16 +2,18 @@ name: Manager validation
 
 on:
   pull_request:
-    types: [opened, synchronize]
-    paths:
-      - "orient-system-management/**"
-      - ".github/workflows/manager.yml"
+    types: [opened, reopened, synchronize]
+
+concurrency:
+  group: ${{ github.workflow }}-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
   validate:
+    name: Manager checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
