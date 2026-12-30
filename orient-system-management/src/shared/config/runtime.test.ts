@@ -40,7 +40,7 @@ test.each([
   expect(() => parseConfig({ apiBaseUrl })).toThrow();
 });
 
-test("reads public JSON only from the Manager without credentials or redirects", async () => {
+test("sends same-origin credentials for Manager configuration and rejects redirects", async () => {
   const config = { apiBaseUrl: "https://localhost:8787" };
   const fetch = vi
     .fn()
@@ -53,7 +53,7 @@ test("reads public JSON only from the Manager without credentials or redirects",
   expect(fetch).toHaveBeenCalledWith("/config.json", {
     signal: expect.any(AbortSignal),
     mode: "same-origin",
-    credentials: "omit",
+    credentials: "same-origin",
     cache: "no-store",
     redirect: "error",
   });

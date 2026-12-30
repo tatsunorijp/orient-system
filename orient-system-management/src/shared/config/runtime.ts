@@ -33,7 +33,7 @@ export async function loadConfig(
       const response = await fetch("/config.json", {
         signal,
         mode: "same-origin",
-        credentials: "omit",
+        credentials: "same-origin",
         cache: "no-store",
         redirect: "error",
       });
