@@ -6,6 +6,7 @@ import {
   getCategory,
   listCategories,
   type CategoryDTO,
+  type CategoryListQuery,
 } from "./categories";
 
 const category: CategoryDTO = {
@@ -203,10 +204,14 @@ afterEach(() => {
 });
 
 test("reads only the canonical category paths through the configured GET transport", async () => {
+  const outOfRange = {
+    data: [],
+    pagination: { offset: max, limit: 10, total: 1 },
+  };
   const fetch = vi
     .fn<typeof globalThis.fetch>()
     .mockResolvedValueOnce(Response.json(list))
-    .mockResolvedValueOnce(Response.json(list))
+    .mockResolvedValueOnce(Response.json(outOfRange))
     .mockResolvedValueOnce(Response.json({ data: category }));
   vi.stubGlobal("fetch", fetch);
   await expect(listCategories(request, { q: " \t " }, signal)).resolves.toEqual(
@@ -218,7 +223,7 @@ test("reads only the canonical category paths through the configured GET transpo
       { q: "  Café  '%_\" &+  ", offset: max, limit: 10 },
       signal,
     ),
-  ).resolves.toEqual(list);
+  ).resolves.toEqual(outOfRange);
   await expect(
     getCategory(request, category.id.toUpperCase(), signal),
   ).resolves.toEqual(category);
@@ -242,6 +247,51 @@ test("reads only the canonical category paths through the configured GET transpo
     ],
     [new URL(url + "/" + category.id), options],
   ]);
+});
+
+test("accepts matching category IDs including Nil and Max", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  vi.stubGlobal("fetch", fetch);
+  for (const id of [category.id, nilId, maxId]) {
+    const data = { ...category, id };
+    fetch.mockResolvedValueOnce(Response.json({ data }));
+    await expect(getCategory(request, id, signal)).resolves.toEqual(data);
+  }
+});
+
+test("rejects a valid category returned for a different ID", async () => {
+  const body = {
+    data: { ...category, id: "83d36f89-af08-47db-b274-a47239503b58" },
+  };
+  expect(decodeCategory(body)).toEqual(body.data);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(body)));
+
+  const result = getCategory(request, category.id, signal);
+  await expect(result).rejects.toBeInstanceOf(ApiError);
+  await expect(result).rejects.toMatchObject({ kind: "response", status: 200 });
+});
+
+test.each([
+  { field: "offset", query: { offset: 25 } },
+  { field: "limit", query: { limit: 10 } },
+] as const)("rejects a valid page with the wrong $field", async ({ query }) => {
+  expect(decodeCategories(list)).toEqual(list);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(list)));
+
+  const result = listCategories(request, query, signal);
+  await expect(result).rejects.toBeInstanceOf(ApiError);
+  await expect(result).rejects.toMatchObject({ kind: "response", status: 200 });
+});
+
+test("checks the page requested before the caller changed its filters", async () => {
+  const filters: CategoryListQuery = { offset: 50, limit: 50 };
+  const page = { data: [], pagination: { ...filters, total: 1 } };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(page)));
+
+  const result = listCategories(request, filters, signal);
+  filters.offset = 0;
+  filters.limit = 25;
+  await expect(result).resolves.toEqual(page);
 });
 
 test("refuses invalid IDs, filters and pagination before dispatch", async () => {

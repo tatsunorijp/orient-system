@@ -159,10 +159,18 @@ export async function listCategories(
   query: CategoryListQuery,
   signal: AbortSignal,
 ) {
+  const params = categoryListParams(query);
   return request(
     categoriesPath,
-    { method: "GET", query: categoryListParams(query), signal },
-    decodeCategories,
+    { method: "GET", query: params, signal },
+    (body) => {
+      const page = decodeCategories(body);
+      if (
+        page?.pagination.offset === params.offset &&
+        page.pagination.limit === params.limit
+      )
+        return page;
+    },
   );
 }
 
@@ -171,9 +179,13 @@ export async function getCategory(
   id: string,
   signal: AbortSignal,
 ) {
+  const requestedId = categoryId(id);
   return request(
-    categoriesPath + "/" + categoryId(id),
+    categoriesPath + "/" + requestedId,
     { method: "GET", signal },
-    decodeCategory,
+    (body) => {
+      const category = decodeCategory(body);
+      if (category?.id === requestedId) return category;
+    },
   );
 }

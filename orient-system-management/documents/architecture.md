@@ -96,9 +96,13 @@ The paired Categorías frames (61:49658 and 61:50351) set the heading, tab width
 
 #### Category HTTP boundary
 
-The [GET adapters](../src/features/catalog/api/categories.ts) take the configured client and an AbortSignal. List uses `/api/v1/admin/categories` and preserves the returned pagination, even on an empty page with a nonzero total. Detail appends a validated, lowercased ID and unwraps the single data field. Both expect 200 JSON. The callable client accepts any successful 2xx with a valid JSON document and matching decoder. Exact write statuses remain part of the keyed transport.
+The [GET adapters](../src/features/catalog/api/categories.ts) take the configured client and an AbortSignal. Both endpoints specify 200 JSON. The callable client accepts any successful 2xx with a valid JSON document and matching decoder. Exact write statuses remain part of the keyed transport.
 
-Validate closed response objects as server output. IDs are lowercase, text is trimmed, blank descriptions are null and counters are safe integers. Catalog shares the [ID and path rules](../src/shared/api/catalog.ts) with keyed preflight. Preserve Access's separate UUID rules. Compare UTC instants at D1 millisecond precision from 1970 through 9999. Version 1 requires equal timestamps and later versions permit equal or increasing instants. Extra fraction digits must be zero. The active assigned product count can change without advancing the category version.
+`decodeCategory` and `decodeCategories` validate the structure of closed envelopes, category rows and list pagination independently of the request. IDs are lowercase, text is trimmed, blank descriptions are null and counters are safe integers. Catalog shares the [ID and path rules](../src/shared/api/catalog.ts) with keyed preflight. Preserve Access's separate UUID rules. Compare UTC instants at D1 millisecond precision from 1970 through 9999. Version 1 requires equal timestamps and later versions permit equal or increasing instants. Extra fraction digits must be zero. The active assigned product count can change without advancing the category version.
+
+Each adapter then checks that the decoded response matches its request. `getCategory` validates and lowercases the ID once for both the `/api/v1/admin/categories/{id}` path and the comparison with `data.id`. `listCategories` captures `categoryListParams(query)` once for the collection GET and requires the same `offset` and `limit` in the response. A mismatch returns `undefined` from the request-specific decoder, so the client rejects with an `ApiError` of kind `response`. Preserve server order and pagination, including a nonzero total on an empty page.
+
+In FE-04, capture the [normalized inputs](state-management.md#resource-keys-and-dependencies) once for both the Catalog key and its `privateQuery` function. Never read mutable form or filter values when the function runs or refetches.
 
 FE-04 must use [blocking operations](blocking-operations.md#transport-and-lifetime) for the following writes. Keep the user's draft for conflict review and never silently substitute a newer version.
 
