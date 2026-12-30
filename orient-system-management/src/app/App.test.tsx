@@ -24,6 +24,7 @@ import {
   runPrivateMutation,
   signIn,
 } from "../features/auth";
+import { catalogCopy } from "../features/catalog";
 import { App } from "./App";
 import { copy } from "./copy";
 import { ErrorBoundary } from "./providers/ErrorBoundary";
@@ -460,7 +461,91 @@ test("checks the cookie on login, keeps credentials local and hands off to the r
   expect(history.state.usr).toBeNull();
 });
 
-test.each(["/account", "https://example.com", "/account?secret=1", "/login"])(
+test.each(["UNAUTHENTICATED", "SESSION_EXPIRED"])(
+  "returns to Products after %s without retaining search, fragments or credentials",
+  async (code) => {
+    const { mount, fetch } = start("/products?token=private#secret");
+    fetch
+      .mockResolvedValueOnce(failure(401, code))
+      .mockResolvedValueOnce(signedIn());
+    mount();
+    const { submit } = await fillLogin();
+    expect(location.pathname).toBe("/login");
+    expect(history.state.usr).toEqual({
+      returnTo: "/products",
+      expired: code === "SESSION_EXPIRED",
+    });
+    expect(screen.queryByText(copy.expired) !== null).toBe(
+      code === "SESSION_EXPIRED",
+    );
+    fireEvent.click(submit);
+    await screen.findByRole("heading", { name: catalogCopy.products });
+    expect(location.pathname + location.search + location.hash).toBe(
+      "/products",
+    );
+    expect(history.state.usr).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(3);
+  },
+);
+
+test("withholds Products until configuration and session verification succeed", async () => {
+  const { mount, fetch } = start("/products");
+  const config = deferredResponse();
+  const session = deferredResponse();
+  fetch
+    .mockReset()
+    .mockReturnValueOnce(config.promise)
+    .mockReturnValueOnce(session.promise)
+    .mockResolvedValueOnce(success());
+  mount();
+  await screen.findByText(copy.loading);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("navigation")).toBeNull();
+  config.resolve(Response.json({ apiBaseUrl: "https://api.example.com" }));
+  await screen.findByText(copy.checking);
+  expect(screen.queryByRole("tablist")).toBeNull();
+  session.resolve(failure(503, "SERVICE_UNAVAILABLE"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(copy.unavailable);
+  expect(screen.queryByRole("navigation")).toBeNull();
+  expect(screen.queryByRole("tablist")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: copy.retry }));
+  await screen.findByRole("heading", { name: catalogCopy.products });
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+test.each(["owner", "admin", "user"])(
+  "admits a verified %s to Products without any business requests or actions",
+  async (role) => {
+    const { fetch, mount, client } = start("/products");
+    fetch.mockResolvedValueOnce(success({ ...user, role }));
+    mount();
+    await screen.findByRole("heading", {
+      level: 1,
+      name: catalogCopy.products,
+    });
+    const link = screen.getByRole("link", { name: catalogCopy.products });
+    expect(link).toHaveAttribute("href", "/products");
+    expect(link).toHaveAttribute("aria-current", "page");
+    const main = within(screen.getByRole("main"));
+    expect(main.getByRole("status")).toHaveTextContent(catalogCopy.unavailable);
+    expect(main.queryByRole("button")).toBeNull();
+    expect(main.queryByRole("table")).toBeNull();
+    expect(main.queryByRole("textbox")).toBeNull();
+    expect(main.queryByRole("searchbox")).toBeNull();
+    expect(
+      client.getQueryCache().findAll({ queryKey: ["private"] }),
+    ).toHaveLength(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  },
+);
+
+test.each([
+  "/account",
+  "https://example.com",
+  "/account?secret=1",
+  "/products?secret=1",
+  "/login",
+])(
   "restores existing cookies at login and validates %s before redirect",
   async (returnTo) => {
     const { fetch, mount } = start("/login");

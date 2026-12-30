@@ -22,18 +22,21 @@ Each business feature owns its query keys, resource dependencies and reconciliat
 
 ### Resource keys and dependencies
 
-Group queries by resource so one prefix can match all affected variants. Include every identifier, filter, sort and page used by the read. Use narrower keys for individual details when appropriate. Keep HTTP calls and decoders independently testable. The planned Catalog layout groups key factories and invalidation rules together.
+Group queries by resource so one prefix can match all affected variants. Include every identifier, filter, sort and page used by the read. Use narrower keys for individual details when appropriate. Keep HTTP calls and decoders independently testable.
+
+The [Catalog factories](../src/features/catalog/queries/keys.ts) return unscoped keys. Pass them to [privateQuery](#private-queries-and-mutations) on the originating QueryClient. Only Auth adds the private prefix and generation.
 
 ```text
-features/catalog/
-  queries/
-    keys.ts
-    invalidation.ts
+["catalog", "categories", "list", { offset: 0, limit: 25 }]
+["catalog", "categories", "list", { q: "Café", offset: 10, limit: 10 }]
+["catalog", "categories", "detail", id]
 ```
 
-`keys.ts` defines the resource hierarchy and key factories. `invalidation.ts` maps each operation to the lists, details, counts and other resources it can change. Cover filtered pages even when the affected record was absent from the old page. Choose non-overlapping prefixes to avoid duplicate refetches. Keep dependencies out of tabs and navigation components. Use another feature's public API for a concrete dependency. Avoid per-tab invalidators, event buses and speculative registries.
+Use the same [normalized request](../src/features/catalog/api/categories.ts) for the key and GET. Snapshot the filters independently of editable inputs. Trim `q`, omit blank searches and preserve literal interior whitespace, punctuation and case. A nonblank search must have a nonempty normalized key and fit 1000 UTF-16 units. The server matches names only and owns normalization and sorting. Offset defaults to 0 and must be a nonnegative safe integer. Limit defaults to 25 and also supports 10 and 50. The list owns one-based page conversion and correction after a total changes. Detail IDs are canonical lowercase.
 
-FE-03 establishes Catalog structure and key conventions. FE-04 implements category queries and invalidation. FE-05 extends dependencies for products and stock, and FE-06 for menu and ordering.
+FE-03 mounts no Catalog queries. In FE-04, place resource dependencies in `features/catalog/queries/invalidation.ts`. Cover all affected list variants, relevant details and counts, including filtered pages where the record was previously absent. Choose non-overlapping prefixes. Add sibling `products` and `menu` roots only as their queries ship. Creation affects categories and menu order. Editing or deleting a category can also affect product labels, assignments or versions. Deletion unlinks active products and changes menu revision. Product changes can in turn affect category counts.
+
+The [workflow](blocking-operations.md#refresh-and-reconciliation) must outlive transient editors and tabs. Keep affected IDs or prefixes and the original verified scope outside the draft. The Tabs component keeps hidden panels mounted, so unmount inactive read content or disable its observers. On confirmed success or replay, relevant conflicts or entry into reconciliation, apply the refresh sequence below once. Preserve the same key and payload during retry recovery. A successful GET or absent record cannot resolve uncertainty on its own. If a refresh fails after a confirmed write, retry only the GET.
 
 ### Session-scoped refresh
 

@@ -8,8 +8,9 @@ import {
   SidebarItem,
 } from "../../design-system";
 import { authCopy, roles } from "../../features/auth";
+import { catalogCopy } from "../../features/catalog";
 import { copy } from "../copy";
-import { account, dashboard } from "../router/paths";
+import { account, dashboard, products } from "../router/paths";
 import { useVerifiedSession } from "../router/SessionGuard";
 import { Brand } from "./Brand";
 
@@ -35,6 +36,7 @@ function NavigationLinks({ collapsed, onNavigate }: NavigationOptions) {
     session: { user },
   } = useVerifiedSession();
   const home = useNavigationLink(dashboard, onNavigate);
+  const catalog = useNavigationLink(products, onNavigate);
   const profile = useNavigationLink(account, onNavigate);
   return (
     <>
@@ -48,6 +50,12 @@ function NavigationLinks({ collapsed, onNavigate }: NavigationOptions) {
           {...home}
           label={copy.dashboard}
           icon="LayoutGrid"
+          collapsed={collapsed}
+        />
+        <SidebarItem
+          {...catalog}
+          label={catalogCopy.products}
+          icon="Package"
           collapsed={collapsed}
         />
       </div>

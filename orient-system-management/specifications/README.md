@@ -31,4 +31,4 @@ Historical references may be recovered from Git history or provided again when n
 
 ## Active Specifications
 
-[Catalog FE-02 — Operation Lifecycle & Loading](catalog/phases/FE-02-Operation-Lifecycle.md) is active through code review. It delivers session-bound blocking operations and explicit same-key recovery using the existing transport, authentication and design-system primitives. Catalog navigation belongs to FE-03; category management belongs to FE-04. The approved FE-01 components and permanent design-system guide are the visual baseline.
+[Catalog FE-03 — Catalog Foundation](catalog/phases/FE-03-Catalog-Foundation.md) is active through code review. It establishes the protected Productos route, Catalog navigation, category contract boundary and feature-owned query-key conventions. FE-04 integrates Categories with real reads, writes, invalidation and reconciliation. The approved FE-01 design system and permanent FE-02 operation and cache guides remain authoritative.

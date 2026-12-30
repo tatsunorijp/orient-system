@@ -157,6 +157,13 @@ for (const theme of ["light", "dark"] as const) {
         name: "Navegación principal",
       });
       const link = nav.getByRole("link", { name: "Inicio" });
+      const products = nav.getByRole("link", { name: "Productos" });
+      await expect(products).toHaveAttribute("href", "/products");
+      await expect(products).toHaveCSS("width", "216px");
+      await expect(products.locator("svg.lucide-package")).toHaveAttribute(
+        "width",
+        "20",
+      );
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       await expect(link).toHaveAttribute("aria-current", "page");
       await expect(link).toHaveAttribute("href", "/dashboard");
@@ -171,26 +178,28 @@ for (const theme of ["light", "dark"] as const) {
       await expect(link).toBeFocused();
       await expect(link).toHaveCSS("outline-style", "solid");
       // Observe whether the router consumed a modified click, without opening a tab.
-      const intercepted = await link.evaluate((anchor) => {
-        let prevented = false;
-        document.addEventListener(
-          "click",
-          (event) => {
-            prevented = event.defaultPrevented;
-            event.preventDefault();
-          },
-          { once: true },
-        );
-        anchor.dispatchEvent(
-          new MouseEvent("click", {
-            ctrlKey: true,
-            bubbles: true,
-            cancelable: true,
-          }),
-        );
-        return prevented;
-      });
-      expect(intercepted).toBe(false);
+      for (const item of [link, products]) {
+        const intercepted = await item.evaluate((anchor) => {
+          let prevented = false;
+          document.addEventListener(
+            "click",
+            (event) => {
+              prevented = event.defaultPrevented;
+              event.preventDefault();
+            },
+            { once: true },
+          );
+          anchor.dispatchEvent(
+            new MouseEvent("click", {
+              ctrlKey: true,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+          return prevented;
+        });
+        expect(intercepted).toBe(false);
+      }
       await page.keyboard.press("Enter");
       await expect(page).toHaveURL("/dashboard");
       await expect(link).toBeFocused();
@@ -198,6 +207,18 @@ for (const theme of ["light", "dark"] as const) {
         page.getByRole("button", { name: "Expandir menú" }),
       ).toBeVisible();
       const profile = nav.getByRole("link", { name: "Mi cuenta" });
+      await page.keyboard.press("Tab");
+      await expect(products).toBeFocused();
+      await expect(products).toHaveCSS("width", "44px");
+      await expect(products).toHaveAttribute("aria-label", "Productos");
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL("/products");
+      await expect(products).toHaveAttribute("aria-current", "page");
+      await expect(products).toBeFocused();
+      await expect(link).not.toHaveAttribute("aria-current", "page");
+      await expect(
+        page.getByRole("button", { name: "Expandir menú" }),
+      ).toBeVisible();
       await page.keyboard.press("Tab");
       await expect(profile).toBeFocused();
       await expect(profile).toHaveCSS("outline-style", "solid");
@@ -226,6 +247,12 @@ for (const theme of ["light", "dark"] as const) {
       await expect(menu).toBeFocused();
       await expect(nav).toHaveCount(0);
       await menu.click();
+      await products.click();
+      await expect(page).toHaveURL("/products");
+      await expect(nav).toHaveCount(0);
+      await expect(menu).toBeFocused();
+      await menu.click();
+      await expect(products).toHaveAttribute("aria-current", "page");
       await profile.click();
       await expect(page).toHaveURL("/account");
       await expect(menu).toBeFocused();
@@ -238,6 +265,117 @@ for (const theme of ["light", "dark"] as const) {
 }
 
 for (const theme of ["light", "dark"] as const) {
+  test(
+    "keeps only Categories available on the Products route in " + theme,
+    async ({ page }) => {
+      const requests: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().includes("/api/")) requests.push(request.url());
+      });
+      await page.emulateMedia({ colorScheme: theme });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await mockSession(page, verified);
+      await page.goto("/products");
+      const heading = page.getByRole("heading", {
+        level: 1,
+        name: "Productos",
+      });
+      await expect(heading).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const link = page.getByRole("link", { name: "Productos" });
+      await expect(link).toHaveAttribute("aria-current", "page");
+      await expect(link).toHaveCSS(
+        "background-color",
+        theme === "light" ? "rgb(229, 242, 242)" : "rgb(32, 68, 62)",
+      );
+      await expect(heading).toHaveCSS("font-size", "28px");
+      await expect(heading).toHaveCSS("line-height", "36px");
+      const list = page.getByRole("tablist", {
+        name: "Secciones de productos",
+      });
+      const tabs = list.getByRole("tab");
+      await expect(tabs).toHaveText([
+        "Menú",
+        "Todos los productos",
+        "Categorías",
+      ]);
+      expect(await list.boundingBox()).toMatchObject({
+        x: 297,
+        y: 84,
+        height: 44,
+      });
+      for (const [index, width] of [116, 184, 132].entries())
+        await expect(tabs.nth(index)).toHaveCSS("width", width + "px");
+      const selected = list.getByRole("tab", {
+        name: "Categorías",
+        selected: true,
+      });
+      await expect(selected).toBeEnabled();
+      await expect(selected).toHaveCSS(
+        "border-bottom-color",
+        theme === "light" ? "rgb(0, 123, 126)" : "rgb(97, 214, 209)",
+      );
+      await expect(selected).toHaveCSS("font-weight", "600");
+      const panel = page.getByRole("tabpanel", { name: "Categorías" });
+      await expect(panel.getByRole("status")).toHaveText(
+        "La gestión de categorías aún no está disponible.",
+      );
+      expect(await selected.getAttribute("aria-controls")).toBe(
+        await panel.getAttribute("id"),
+      );
+      for (const tab of [tabs.first(), tabs.nth(1)]) {
+        await expect(tab).toBeDisabled();
+        await tab.click({ force: true });
+        await expect(tab).toHaveAttribute("aria-selected", "false");
+        await expect(selected).toBeVisible();
+      }
+      await page.getByRole("link", { name: "Inicio" }).click();
+      const home = page.getByRole("heading", { name: "Inicio" });
+      await expect(home).toBeVisible();
+      await page.goBack();
+      await expect(heading).toBeVisible();
+      await page.goForward();
+      await expect(page).toHaveURL("/dashboard");
+      await expect(home).toBeVisible();
+      await link.click();
+      await expect(heading).toBeVisible();
+      await page.setViewportSize({ width: 320, height: 640 });
+      const menu = page.getByRole("button", { name: "Abrir menú" });
+      await menu.focus();
+      await page.keyboard.press("Tab");
+      await expect(selected).toBeFocused();
+      await expect(selected).toHaveCSS("outline-style", "solid");
+      for (const key of [
+        "ArrowLeft",
+        "ArrowRight",
+        "Home",
+        "End",
+        "Enter",
+        "Space",
+      ]) {
+        await page.keyboard.press(key);
+        await expect(selected).toBeFocused();
+      }
+      await page.keyboard.press("Tab");
+      await expect(panel).toBeFocused();
+      await expect(panel.getByRole("status")).toBeVisible();
+      for (const tab of await tabs.all()) {
+        await expect(tab).toBeInViewport({ ratio: 1 });
+        expect(
+          await tab.evaluate(
+            (el) =>
+              el.scrollWidth <= el.clientWidth &&
+              el.scrollHeight <= el.clientHeight,
+          ),
+        ).toBe(true);
+      }
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBe(320);
+      expect(requests).toEqual([sessionUrl]);
+    },
+  );
+
   test(
     "signs in with the keyboard, switches themes, restores and signs out in " +
       theme,
