@@ -73,6 +73,19 @@ return (
 
 **A confirmed write stays confirmed if the read fails.** End blocking feedback when the write settles. Show background progress and a read-specific failure through query state, retaining safe last-known data with a stale indication. Retry the read with the current query's `refetch()`. Never call `submit` or `retry` to repair a view. Handle asynchronous errors under the [original scope](state-management.md#session-scoped-refresh) and suppress feedback for a departed owner. Keep synchronous commit exceptions distinct from read failures.
 
+## Category review
+
+The [Catalog workflow](../src/features/catalog/hooks/useCategoryWorkflow.ts) owns one coordinator above tab content and dialogs. Only an admitted action retains its intended fields, target, version and scoped refresh. Success closes the dialogs and announces the result once while the list refreshes independently. Review and refresh never write a response snapshot into Query. A local commit failure keeps the write confirmed, starts a repair read and requires explicit review before further writes.
+
+A duplicate name focuses the field and refreshes categories. Other input errors keep the draft for correction. Forbidden access blocks submission during an exact Auth session recheck. CSRF errors point to access configuration. A definitive version, membership or missing-target rejection requires a fresh review. With the editor open, the user may accept the current version while keeping the draft for comparison and a later intentional save. Missing targets close the edit path. Nothing automatically resubmits.
+
+For an uncertain attempt, first offer explicit same-key recovery while it is available. Cancellation, expiry, key conflict or rejection after uncertainty leaves a review notice. Closing the editor or alert preserves that obligation. The user can still search and page through the catalog. [Revisar datos](../src/features/catalog/components/CategoryReview.tsx) opens a fresh read-only inspection.
+
+- **Create.** Search by the submitted name with server pagination. A single exact normalized-name match on the inspected page can satisfy the user's intention only after explicit acknowledgment. No match, a partial substring, ambiguity or a failed read keeps the block.
+- **Edit or delete.** Compare the original ID and expected version with a fresh detail. A newer version or an application `404 NOT_FOUND` with a closed, correlated error document means the original version guard can no longer apply to the inspected target. Require explicit acknowledgment. An unchanged version, including a possible no-op, is inconclusive.
+
+Neither path proves authorship or the original outcome. A matching create cannot exclude later delivery following a rename or deletion. No success toast is issued for an uncertain result reviewed this way. Without adequate evidence, continue read-only inspection. There is no operation-status lookup or universal dismissal. Leaving the workflow or reloading loses in-memory recovery. On return, verify possible effects against fresh data before considering a distinct action.
+
 ## Public actions and outcomes
 
 `submit(action)` returns an admission boolean immediately. A true result reserves the workflow, including during serialization. Check the state for the eventual outcome. A false result leaves the action unsent. No duplicate is queued. `retry()` returns true only when it starts another attempt. Use the controls from the current render. A delayed review or dialog callback cannot resolve a later operation.

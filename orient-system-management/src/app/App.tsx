@@ -2,14 +2,18 @@ import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router";
 import { ThemeProvider, type createThemeController } from "../design-system";
 import { useSessionSync } from "../features/auth";
-import { CatalogPage } from "../features/catalog";
 import { copy } from "./copy";
 import { ProtectedLayout } from "./layouts/ProtectedLayout";
 import { PublicLayout } from "./layouts/PublicLayout";
 import { Configuration } from "./providers/Configuration";
 import { ErrorBoundary } from "./providers/ErrorBoundary";
 import { account, dashboard, login, products } from "./router/paths";
-import { LoginRoute, AccountRoute, SessionGuard } from "./router/SessionGuard";
+import {
+  LoginRoute,
+  AccountRoute,
+  CatalogRoute,
+  SessionGuard,
+} from "./router/SessionGuard";
 
 function NotFound() {
   return (
@@ -48,7 +52,7 @@ export function App({
                 <Route element={<SessionGuard />}>
                   <Route element={<ProtectedLayout />}>
                     <Route path={account} element={<AccountRoute />} />
-                    <Route path={products} element={<CatalogPage />} />
+                    <Route path={products} element={<CatalogRoute />} />
                     <Route
                       path={dashboard}
                       element={

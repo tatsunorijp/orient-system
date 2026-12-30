@@ -2,6 +2,17 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 import { managerCsp } from "./manager-csp";
 import { apiBaseUrl, sessionUrl, reply, sessionDocument } from "./api";
 
+const categoryListUrl =
+  apiBaseUrl + "/api/v1/admin/categories?offset=0&limit=25";
+async function emptyCategories(page: Page) {
+  await page.route(categoryListUrl, (route) =>
+    reply(route, 200, {
+      data: [],
+      pagination: { offset: 0, limit: 25, total: 0 },
+    }),
+  );
+}
+
 async function mockSession(
   page: Page,
   respond: (route: Route) => Promise<void>,
@@ -152,6 +163,7 @@ for (const theme of ["light", "dark"] as const) {
     async ({ page }) => {
       await page.emulateMedia({ colorScheme: theme });
       await mockSession(page, verified);
+      await emptyCategories(page);
       await page.goto("/dashboard#start");
       const nav = page.getByRole("navigation", {
         name: "Navegación principal",
@@ -275,6 +287,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: theme });
       await page.setViewportSize({ width: 1440, height: 900 });
       await mockSession(page, verified);
+      await emptyCategories(page);
       await page.goto("/products");
       const heading = page.getByRole("heading", {
         level: 1,
@@ -318,7 +331,7 @@ for (const theme of ["light", "dark"] as const) {
       await expect(selected).toHaveCSS("font-weight", "600");
       const panel = page.getByRole("tabpanel", { name: "Categorías" });
       await expect(panel.getByRole("status")).toHaveText(
-        "La gestión de categorías aún no está disponible.",
+        "Todavía no hay categorías.",
       );
       expect(await selected.getAttribute("aria-controls")).toBe(
         await panel.getAttribute("id"),
@@ -334,6 +347,7 @@ for (const theme of ["light", "dark"] as const) {
       await expect(home).toBeVisible();
       await page.goBack();
       await expect(heading).toBeVisible();
+      await expect(panel.getByRole("searchbox")).toBeVisible();
       await page.goForward();
       await expect(page).toHaveURL("/dashboard");
       await expect(home).toBeVisible();
@@ -372,7 +386,12 @@ for (const theme of ["light", "dark"] as const) {
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(320);
-      expect(requests).toEqual([sessionUrl]);
+      expect(requests).toEqual([
+        sessionUrl,
+        categoryListUrl,
+        categoryListUrl,
+        categoryListUrl,
+      ]);
     },
   );
 

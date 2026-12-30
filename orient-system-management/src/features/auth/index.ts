@@ -5,6 +5,8 @@ export { authCopy, roles } from "./copy";
 export {
   capturePrivateScope,
   privateQuery,
+  privateKey,
+  usePrivateGeneration,
   runPrivateMutation,
 } from "./privateOperations";
 export { useSessionSync } from "./sessionSync";

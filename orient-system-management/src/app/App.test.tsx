@@ -461,13 +461,21 @@ test("checks the cookie on login, keeps credentials local and hands off to the r
   expect(history.state.usr).toBeNull();
 });
 
+function categories() {
+  return Response.json({
+    data: [],
+    pagination: { offset: 0, limit: 25, total: 0 },
+  });
+}
+
 test.each(["UNAUTHENTICATED", "SESSION_EXPIRED"])(
   "returns to Products after %s without retaining search, fragments or credentials",
   async (code) => {
     const { mount, fetch } = start("/products?token=private#secret");
     fetch
       .mockResolvedValueOnce(failure(401, code))
-      .mockResolvedValueOnce(signedIn());
+      .mockResolvedValueOnce(signedIn())
+      .mockResolvedValueOnce(categories());
     mount();
     const { submit } = await fillLogin();
     expect(location.pathname).toBe("/login");
@@ -484,7 +492,8 @@ test.each(["UNAUTHENTICATED", "SESSION_EXPIRED"])(
       "/products",
     );
     expect(history.state.usr).toBeNull();
-    expect(fetch).toHaveBeenCalledTimes(3);
+    await screen.findByText(catalogCopy.empty);
+    expect(fetch).toHaveBeenCalledTimes(4);
   },
 );
 
@@ -496,7 +505,8 @@ test("withholds Products until configuration and session verification succeed", 
     .mockReset()
     .mockReturnValueOnce(config.promise)
     .mockReturnValueOnce(session.promise)
-    .mockResolvedValueOnce(success());
+    .mockResolvedValueOnce(success())
+    .mockResolvedValueOnce(categories());
   mount();
   await screen.findByText(copy.loading);
   expect(fetch).toHaveBeenCalledTimes(1);
@@ -510,14 +520,17 @@ test("withholds Products until configuration and session verification succeed", 
   expect(screen.queryByRole("tablist")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: copy.retry }));
   await screen.findByRole("heading", { name: catalogCopy.products });
-  expect(fetch).toHaveBeenCalledTimes(3);
+  await screen.findByText(catalogCopy.empty);
+  expect(fetch).toHaveBeenCalledTimes(4);
 });
 
 test.each(["owner", "admin", "user"])(
-  "admits a verified %s to Products without any business requests or actions",
+  "admits a verified %s to Products with only the category list and role-appropriate actions",
   async (role) => {
     const { fetch, mount, client } = start("/products");
-    fetch.mockResolvedValueOnce(success({ ...user, role }));
+    fetch
+      .mockResolvedValueOnce(success({ ...user, role }))
+      .mockResolvedValueOnce(categories());
     mount();
     await screen.findByRole("heading", {
       level: 1,
@@ -527,15 +540,18 @@ test.each(["owner", "admin", "user"])(
     expect(link).toHaveAttribute("href", "/products");
     expect(link).toHaveAttribute("aria-current", "page");
     const main = within(screen.getByRole("main"));
-    expect(main.getByRole("status")).toHaveTextContent(catalogCopy.unavailable);
-    expect(main.queryByRole("button")).toBeNull();
-    expect(main.queryByRole("table")).toBeNull();
-    expect(main.queryByRole("textbox")).toBeNull();
-    expect(main.queryByRole("searchbox")).toBeNull();
+    await main.findByText(catalogCopy.empty);
+    expect(main.getByRole("searchbox")).toBeEnabled();
+    const create = main.queryByRole("button", { name: catalogCopy.create });
+    if (role === "user") expect(create).toBeNull();
+    else expect(create).toBeEnabled();
     expect(
       client.getQueryCache().findAll({ queryKey: ["private"] }),
-    ).toHaveLength(0);
-    expect(fetch).toHaveBeenCalledTimes(2);
+    ).toHaveLength(1);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(String(fetch.mock.calls[2]?.[0])).toBe(
+      "https://api.example.com/api/v1/admin/categories?offset=0&limit=25",
+    );
   },
 );
 

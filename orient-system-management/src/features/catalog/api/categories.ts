@@ -12,7 +12,7 @@ export interface CategoryDTO {
   productCount: number;
 }
 
-type Limit = 10 | 25 | 50;
+export type Limit = 10 | 25 | 50;
 
 export interface CategoryListQuery {
   q?: string;
@@ -39,8 +39,26 @@ function isLimit(value: unknown): value is Limit {
   return value === 10 || value === 25 || value === 50;
 }
 
-function hasSearchKey(text: string) {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").trim().length > 0;
+export function normalizedName(text: string) {
+  return text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFC");
+}
+
+export function validSearch(text: string) {
+  const trimmed = text.trim();
+  return !trimmed || (trimmed.length <= 1000 && !!normalizedName(trimmed));
+}
+
+export function validName(text: string) {
+  return (
+    text.length <= 100 &&
+    !/[\p{Cc}\u2028\u2029]/u.test(text) &&
+    !!normalizedName(text)
+  );
 }
 
 function isTrimmedText(value: unknown, limit: number): value is string {
@@ -96,8 +114,7 @@ function isCategory(value: unknown): value is CategoryDTO {
     !catalogId.test(id) ||
     id !== id.toLowerCase() ||
     !isTrimmedText(name, 100) ||
-    /[\p{Cc}\u2028\u2029]/u.test(name) ||
-    !hasSearchKey(name) ||
+    !validName(name) ||
     (description !== null && !isTrimmedText(description, 1000)) ||
     !isCount(sortOrder) ||
     !isCount(productCount) ||
@@ -143,8 +160,7 @@ export function categoryListParams(query: CategoryListQuery) {
   )
     throw new ApiError("request");
   const search = q?.trim();
-  if (search && (search.length > 1000 || !hasSearchKey(search)))
-    throw new ApiError("request");
+  if (search && !validSearch(search)) throw new ApiError("request");
   return search ? { q: search, offset, limit } : { offset, limit };
 }
 

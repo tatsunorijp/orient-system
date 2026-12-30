@@ -31,4 +31,4 @@ Historical references may be recovered from Git history or provided again when n
 
 ## Active Specifications
 
-[Catalog FE-03 — Catalog Foundation](catalog/phases/FE-03-Catalog-Foundation.md) is active through code review. It establishes the protected Productos route, Catalog navigation, category contract boundary and feature-owned query-key conventions. FE-04 integrates Categories with real reads, writes, invalidation and reconciliation. The approved FE-01 design system and permanent FE-02 operation and cache guides remain authoritative.
+[Catalog FE-04 — Categories Management](catalog/phases/FE-04-Categories-Management.md) is active through code review. It delivers real BE-03 category reads and keyed CRUD, role-aware Spanish UI, server pagination, resource-scoped invalidation and explicit reconciliation using the approved FE-01/02/03 foundation. The permanent Manager architecture, state-management and blocking-operation guides and the backend Categories API contract remain authoritative. Products, media and menu integration are deferred.[
