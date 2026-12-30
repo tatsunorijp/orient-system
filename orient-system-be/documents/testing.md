@@ -9,7 +9,7 @@ pnpm --silent openapi
 pnpm bundle
 ```
 
-`pnpm check` combines `pnpm check:static` (Worker and full-project type checks, ESLint and Prettier) and an ordinary Vitest run. For one pass with measurement use `pnpm check:static` followed by `pnpm coverage`. Backend CI uses that combination on relevant pull requests and pushes to main, generates the API document and dry-runs bundling. No deployment credentials are needed.
+`pnpm check` combines `pnpm check:static` (Worker and full-project type checks, ESLint and Prettier) and an ordinary Vitest run. For one pass with measurement use `pnpm check:static` followed by `pnpm coverage`. The [Backend checks job](../../.github/workflows/backend.yml) runs that combination on every pull request, generates the API document and dry-runs bundling. A new commit cancels the previous run for that pull request. No deployment credentials are needed.
 
 [Vitest configuration](../vitest.config.ts) pins the V8 provider to the Vitest release through the package manifest. Review the console table, open `coverage/index.html` locally for uncovered lines or read `coverage/coverage-summary.json` for machine-readable counts. Aggregate covered and total counts before calculating layer percentages. Do not average file percentages. Reports are ignored by Git.
 

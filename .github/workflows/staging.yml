@@ -2,17 +2,18 @@ name: Staging configuration validation
 
 on:
   pull_request:
-    types: [opened, synchronize]
-    paths:
-      - "orient-system-be/**"
-      - "orient-system-management/**"
-      - ".github/workflows/staging.yml"
+    types: [opened, reopened, synchronize]
+
+concurrency:
+  group: ${{ github.workflow }}-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
   dry-run:
+    name: Staging dry run
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
