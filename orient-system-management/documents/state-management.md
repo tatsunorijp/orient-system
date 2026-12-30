@@ -20,6 +20,8 @@ The Backend is authoritative for business data. TanStack Query is the sole owner
 
 Each business feature owns its query keys, resource dependencies and reconciliation decisions. [Operations](blocking-operations.md) coordinates write admission, duplicate protection, explicit idempotent retries and observable outcomes. It knows no business modules and never invalidates queries globally. Auth owns verified access, session generation and private data retirement. TanStack Query owns caching, cancellation and refetching on the installation's QueryClient.
 
+Each QueryClient serves one installation through one configured API client for its lifetime. Private keys rely on this pairing. Never reuse a QueryClient across API origins.
+
 ### Resource keys and dependencies
 
 Group queries by resource so one prefix can match all affected variants. Include every identifier, filter, sort and page used by the read. Use narrower keys for individual details when appropriate. Keep HTTP calls and decoders independently testable.
@@ -34,9 +36,17 @@ The [Catalog factories](../src/features/catalog/queries/keys.ts) return unscoped
 
 Use the same [normalized request](../src/features/catalog/api/categories.ts) for the key and GET. Snapshot the filters independently of editable inputs. Trim `q`, omit blank searches and preserve literal interior whitespace, punctuation and case. A nonblank search must have a nonempty normalized key and fit 1000 UTF-16 units. The server matches names only and owns normalization and sorting. Offset defaults to 0 and must be a nonnegative safe integer. Limit defaults to 25 and also supports 10 and 50. The list owns one-based page conversion and correction after a total changes. Detail IDs are canonical lowercase.
 
-FE-03 mounts no Catalog queries. In FE-04, place resource dependencies in `features/catalog/queries/invalidation.ts`. Cover all affected list variants, relevant details and counts, including filtered pages where the record was previously absent. Choose non-overlapping prefixes. Add sibling `products` and `menu` roots only as their queries ship. Creation affects categories and menu order. Editing or deleting a category can also affect product labels, assignments or versions. Deletion unlinks active products and changes menu revision. Product changes can in turn affect category counts.
+The [category list and detail observers](../src/features/catalog/queries/categories.ts) use zero stale time, a fresh read on mount and the standard focus and reconnect checks. They pass the query signal to the configured client. No polling or automatic retries are needed. A new workflow requires a successful current list read before editing. An editor requires its own fresh detail before exposing a draft. Closing it removes that observer. Keep the draft and version pinned across later reads.
 
-The [workflow](blocking-operations.md#refresh-and-reconciliation) must outlive transient editors and tabs. Keep affected IDs or prefixes and the original verified scope outside the draft. The Tabs component keeps hidden panels mounted, so unmount inactive read content or disable its observers. On confirmed success or replay, relevant conflicts or entry into reconciliation, apply the refresh sequence below once. Preserve the same key and payload during retry recovery. A successful GET or absent record cannot resolve uncertainty on its own. If a refresh fails after a confirmed write, retry only the GET.
+Apply valid trimmed search after 300 ms. Clearing is immediate. Reset the page with the search or page size in one update. Do not run an invalid search. A page change can retain pagination controls while loading, but rows always belong to the current key. Correct an offset beyond the end only from a settled, fresh result. A correction strictly decreases the page. Same-key background failures keep known rows and expose a GET-only retry.
+
+[Category invalidation](../src/features/catalog/queries/invalidation.ts) captures the current Auth scope and its private categories prefix before dispatch. Create, edit and delete each cancel that prefix, await cancellation, verify the original scope and invalidate it once with active refetch. This includes every page, search and detail. A fresh missing detail outside write review refreshes just the list prefix. Inactive variants become stale. Configuration, Auth and other features are outside that prefix.
+
+Add product and menu dependencies only when their integrations ship. Creation affects menu order. Updates can change product labels and menu information. Deletion unlinks active products, advances their versions and changes menu order. Future product changes can affect category counts independently of category versions.
+
+The [workflow](blocking-operations.md#refresh-and-reconciliation) must outlive transient editors and tabs. Keep affected IDs or prefixes and the original verified scope outside the draft. The Tabs component keeps hidden panels mounted, so unmount inactive read content or disable its observers. Apply the refresh sequence below once on confirmed success or replay. Preserve the same key and payload during retry recovery.
+
+For reconciliation, conflict review and confirmed local repair, retain the admitted action's refresh descriptor through two distinct events. Refresh once on entry. A delayed write can commit after this read, and a later detail or name search can see a newer snapshot under another key. Refresh once more when the user explicitly resolves the review with current evidence. Never copy inspection data into the main list. Keep the current filters, page size and valid page, correcting an empty final page from the fresh total. A failed refresh offers only a GET retry. A successful read cannot establish the outcome of an uncertain write.
 
 ### Session-scoped refresh
 
@@ -98,7 +108,7 @@ The [session query](../src/features/auth/hooks/useSession.ts) owns identity unde
 
 ### Private queries and mutations
 
-Import `privateQuery` and `runPrivateMutation` from the [auth entry point](../src/features/auth/index.ts). Keep endpoint-specific HTTP calls and decoders in the owning feature. Use a protected component's QueryClient and configured API client. Pass public filters to both the key factory and the request.
+Import `privateQuery`, `privateKey` and `runPrivateMutation` from the [auth entry point](../src/features/auth/index.ts). Keep endpoint-specific HTTP calls and decoders in the owning feature. Use a protected component's QueryClient and configured API client. Use `privateKey` to scope a resource prefix without constructing a dummy query. The Auth hook `usePrivateGeneration` observes retirement through the generation signal without creating another session query. Catalog keys its workflow by this generation, installation and role so even an identical same-user sign-in discards drafts, feedback and recovery. The role on `capturePrivateScope` comes from the verified lookup at capture. Pass public filters to both the key factory and the request.
 
 ```ts
 const options = privateQuery(client, [featureName, "list", filters], (signal) =>

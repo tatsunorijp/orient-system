@@ -8,13 +8,13 @@ Keep the workflow above any tab or route that can change while the same work con
 
 ## Consumer example
 
-This illustrative create workflow uses the feature's unfiltered collection prefix from `privateQuery`. Its descendants include all affected page variants. The feature supplies validation, a synchronous decoder independent of the draft and cache, and [prepareRefresh](state-management.md#session-scoped-refresh). Capture the prefix and verified scope together before submission. Only an admitted action may replace the workflow's pending refresh.
+This example shows admission and the initial refresh for a create. The feature supplies validation, a synchronous decoder independent of the draft and cache, and [prepareRefresh](state-management.md#session-scoped-refresh). Capture the collection prefix and verified scope together before submission. Only an admitted action may replace the workflow's pending refresh. See [Category review](#category-review) for evidence and completion.
 
 ```tsx
 const client = useQueryClient();
 const operation = useBlockingOperation();
 const { state } = operation;
-const impact = useRef<(() => void) | undefined>(undefined);
+const pending = useRef<(() => void) | undefined>(undefined);
 
 function save(draft: Draft) {
   const json = validateDraft(draft);
@@ -33,36 +33,26 @@ function save(draft: Draft) {
       closeEditor();
     },
   });
-  if (admitted) impact.current = refresh;
+  if (admitted) {
+    pending.current = refresh;
+    setAction({ intent: json, refresh });
+  }
 }
 
 useEffect(() => {
   if (state.phase === "pending" || state.phase === "recovery") return;
-  const refresh = impact.current;
-  impact.current = undefined;
+  const refresh = pending.current;
+  pending.current = undefined;
   if (
     state.phase === "needsReconciliation" ||
-    (state.phase === "rejected" && state.code === "CATALOG_CONFLICT")
+    (state.phase === "rejected" && state.code === "CATALOG_CONFLICT") ||
+    (state.phase === "succeeded" && state.commitFailed)
   )
     refresh?.();
 }, [state]);
-
-return (
-  <>
-    {editing && (
-      <Editor
-        state={state}
-        onSave={save}
-        onClose={closeEditor}
-        onReviewConfirmed={operation.resolveReconciliation}
-      />
-    )}
-    <OperationFeedback {...operation} />
-  </>
-);
 ```
 
-`WriteAction<T>` pairs a decoder with a synchronous `commit(value)` returning `undefined`. DELETE has a parameterless commit. The example starts the read in commit so closing the editor does not delay refresh. Its effect handles other outcomes once, even if the reconciliation alert is later dismissed. After consuming the refresh action, retain only the identifiers needed for resource-specific review until resolution or retirement. The effect never sends a write.
+`WriteAction<T>` pairs a decoder with a synchronous `commit(value)` returning `undefined`. DELETE has a parameterless commit. The example starts the read in commit so closing the editor does not delay refresh. The effect consumes the pending entry once, even if the alert is later dismissed. During review the admitted action still holds the same refresh and the intended fields. Clear that context on completion or retirement.
 
 ## Refresh and reconciliation
 
@@ -70,8 +60,22 @@ return (
 - **Uncertain attempt.** During `recovery` keep the original key and immutable request. Further ambiguous attempts stay in the same recovery without repeated refresh. A timeout, abort or lost response leaves the server outcome unknown.
 - **Reconciliation.** On cancellation, abandonment of recovery, expiry, key conflict or another transition to `needsReconciliation`, start a targeted refresh under the original verified scope. Preserve the obligation across editor and tab changes. The feature decides when a distinct action is safe. Neither a successful GET nor a missing record establishes rollback.
 - **Definitive rejection.** Refresh affected resources for `VERSION_CONFLICT`, `CATALOG_CONFLICT`, `NOT_FOUND` and other conflicts that indicate changed state under the endpoint contract. Preserve the draft for review. Skip refresh for local validation, proven pre-dispatch failure, blocked duplicates and definitive validation failures unrelated to server changes. A rejection after uncertainty still requires reconciliation. Leave permission and session handling with Auth. Retirement discards private data and stops obsolete refresh work.
+- **Explicit resolution.** The entry refresh may precede a delayed commit. When the user accepts sufficient current evidence, check the original workflow, action and session. Consume the action synchronously so a second callback cannot resolve it again. Complete the review and start one more [scoped refresh](state-management.md#session-scoped-refresh) using that action's original descriptor. This also applies to conflict adoption and confirmed local repair. Opening, closing or repeating an inspection never triggers this completion refresh.
 
 **A confirmed write stays confirmed if the read fails.** End blocking feedback when the write settles. Show background progress and a read-specific failure through query state, retaining safe last-known data with a stale indication. Retry the read with the current query's `refetch()`. Never call `submit` or `retry` to repair a view. Handle asynchronous errors under the [original scope](state-management.md#session-scoped-refresh) and suppress feedback for a departed owner. Keep synchronous commit exceptions distinct from read failures.
+
+## Category review
+
+The [Catalog workflow](../src/features/catalog/hooks/useCategoryWorkflow.ts) owns one coordinator above tab content and dialogs. Only an admitted action retains its intended fields, target, version and scoped refresh. Success closes the dialogs and announces the result once while the list refreshes independently. Review and refresh never write a response snapshot into Query. A local commit failure keeps the write confirmed, starts a repair read and requires explicit review before further writes.
+
+A duplicate name focuses the field and refreshes categories. Other input errors keep the draft for correction. Forbidden access blocks submission during an exact Auth session recheck. CSRF errors point to access configuration. A definitive version, membership or missing-target rejection requires a fresh review. With the editor open, the user may accept the current version while keeping the draft for comparison and a later intentional save. Missing targets close the edit path. Nothing automatically resubmits.
+
+For an uncertain attempt, first offer explicit same-key recovery while it is available. Cancellation, expiry, key conflict or rejection after uncertainty leaves a review notice. Closing the editor or alert preserves that obligation. The user can still search and page through the catalog. [Revisar datos](../src/features/catalog/components/CategoryReview.tsx) opens a fresh read-only inspection.
+
+- **Create.** Search by the submitted name with server pagination. A single exact normalized-name match on the inspected page can satisfy the user's intention only after explicit acknowledgment. No match, a partial substring, ambiguity or a failed read keeps the block.
+- **Edit or delete.** Compare the original ID and expected version with a fresh detail. A newer version or an application `404 NOT_FOUND` with a closed, correlated error document means the original version guard can no longer apply to the inspected target. Require explicit acknowledgment. An unchanged version, including a possible no-op, is inconclusive.
+
+Neither path proves authorship or the original outcome. A matching create cannot exclude later delivery following a rename or deletion. No success toast is issued for an uncertain result reviewed this way. Without adequate evidence, continue read-only inspection. There is no operation-status lookup or universal dismissal. Leaving the workflow or reloading loses in-memory recovery. On return, verify possible effects against fresh data before considering a distinct action.
 
 ## Public actions and outcomes
 
@@ -87,7 +91,7 @@ return (
 | `recovery`            | The outcome is unknown. Only explicit `retry()` when `canRetry` is true can resend the same logical request. `cancel()`, Close and Escape discard replay data and enter `needsReconciliation`.                                                                                                             |
 | `needsReconciliation` | Cancellation, expiry, a key conflict or a rejection after uncertainty prevents replay and ordinary submission. Dismissing the notice leaves the obligation in place. Call `resolveReconciliation()` only when a resource-specific review establishes that a new action is safe. Otherwise stay blocked.    |
 
-In the example, disable Save during review and call `onReviewConfirmed` only after resource-specific verification. A later denial cannot settle a lost response. Confirmed session denial retires the operation through Auth and lets SessionGuard navigate.
+Disable Save during review. Use `resolveReconciliation()` for verified explicit completion of uncertainty or local repair. A definitive conflict needs only the feature's review gate. A later denial cannot settle a lost response. Confirmed session denial retires the operation through Auth and lets SessionGuard navigate.
 
 [OperationFeedback](../src/features/operations/OperationFeedback.tsx) uses the existing LoadingModal and Alert. It accepts optional localized loading `title` and `description`. It shows no generic success or business rejection. When Save becomes disabled after cancellation, choose a useful review target in the editor. If both dialogs close together, restore the page trigger or a logical replacement after the commit. Follow the [dialog focus contract](design-system/README.md#focus-and-dismissal).
 

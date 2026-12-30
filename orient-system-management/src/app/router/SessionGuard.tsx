@@ -6,6 +6,7 @@ import {
   useOutletContext,
 } from "react-router";
 import { AccountPage, LoginPage, useSession } from "../../features/auth";
+import { CatalogPage } from "../../features/catalog";
 import { copy } from "../copy";
 import { Brand } from "../layouts/Brand";
 import { Loading, Failure } from "../layouts/PublicLayout";
@@ -78,6 +79,11 @@ export function SessionGuard() {
 
 export function useVerifiedSession() {
   return useOutletContext<Verified>();
+}
+
+export function CatalogRoute() {
+  const { session } = useVerifiedSession();
+  return <CatalogPage role={session.user.role} />;
 }
 
 export function AccountRoute() {

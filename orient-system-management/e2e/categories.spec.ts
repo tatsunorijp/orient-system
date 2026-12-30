@@ -1,0 +1,427 @@
+import { expect, test, type Page, type Route } from "@playwright/test";
+import { apiBaseUrl, reply, sessionDocument, sessionUrl } from "./api";
+import { managerCsp } from "./manager-csp";
+
+const url = apiBaseUrl + "/api/v1/admin/categories";
+const id = "715aa502-3805-4b2b-9acd-53ec251462d1";
+const timestamp = "2026-12-01T00:00:00Z";
+const tea = {
+  id,
+  name: "Tea",
+  description: "Hot drinks",
+  version: 1,
+  productCount: 3,
+  sortOrder: 100,
+  createdAt: timestamp,
+  lastUpdatedAt: timestamp,
+};
+const error = (code: string) => ({
+  error: { code, requestId: id, message: "Private details" },
+});
+const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+
+async function start(page: Page, role = "admin") {
+  const session = sessionDocument();
+  session.data.user.role = role;
+  const writes: Route[] = [];
+  const reads: URL[] = [];
+  const calls: string[] = [];
+  const data = { rows: [tea], detail: tea, fail: false };
+  await page.route("**/products", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      headers: {
+        ...response.headers(),
+        "Content-Security-Policy": managerCsp(),
+      },
+    });
+  });
+  await page.route("**/config.json", (route) =>
+    route.fulfill({ json: { apiBaseUrl } }),
+  );
+  await page.route(sessionUrl, (route) => reply(route, 200, session));
+  await page.route(url + "**", async (route) => {
+    const request = route.request();
+    const endpoint = new URL(request.url());
+    calls.push(request.method());
+    if (request.method() !== "GET") {
+      writes.push(route);
+      return;
+    }
+    expect(await request.headerValue("Idempotency-Key")).toBeNull();
+    reads.push(endpoint);
+    if (data.fail) return reply(route, 503, error("SERVICE_UNAVAILABLE"));
+    if (endpoint.pathname.endsWith("/" + id))
+      return reply(route, 200, { data: data.detail });
+    const limit = Number(endpoint.searchParams.get("limit"));
+    const offset = Number(endpoint.searchParams.get("offset"));
+    return reply(route, 200, {
+      data: data.rows,
+      pagination: { offset, limit, total: data.rows.length },
+    });
+  });
+  async function write(index: number) {
+    await expect.poll(() => writes.length).toBe(index + 1);
+    const route = writes[index];
+    if (!route) throw Error("Missing write");
+    expect(await route.request().headerValue("Idempotency-Key")).toMatch(
+      /^[a-f\d-]{36}$/,
+    );
+    return route;
+  }
+  await page.goto("/products");
+  await page.getByRole("table").waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  return { data, reads, calls, writes, write };
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(
+    "category controls, native forms, confirmation and 320px reflow in " +
+      theme,
+    async ({ page }, info) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const { data, write, writes } = await start(page, "owner");
+      const search = page.getByRole("searchbox", { name: "Buscar categorías" });
+      const create = button(page, "Nueva categoría");
+      const edit = button(page, "Editar Tea");
+      const name = page.getByRole("textbox", { name: "Nombre" });
+      const description = page.getByRole("textbox", { name: "Descripción" });
+      const snapshot = (name: string) =>
+        page.screenshot({ path: info.outputPath(theme + "-" + name + ".png") });
+      await expect(search).toHaveCSS("width", "320px");
+      await expect(create).toHaveCSS("width", "194px");
+      await expect(page.getByRole("row").last()).toHaveCSS("height", "72px");
+      await expect(page.getByRole("columnheader").first()).toHaveCSS(
+        "font-size",
+        "12px",
+      );
+      await expect(page.getByRole("columnheader").first()).toHaveCSS(
+        "background-color",
+        theme === "light" ? "rgb(241, 243, 241)" : "rgb(38, 50, 48)",
+      );
+      await expect(page.locator(".lucide-shapes")).toHaveAttribute(
+        "width",
+        "20",
+      );
+      await page.getByRole("tabpanel").focus();
+      await page.keyboard.press("Tab");
+      await expect(search).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(create).toBeFocused();
+      await expect(create).toHaveCSS("outline-style", "solid");
+      await page.keyboard.press("Enter");
+      const editor = page.getByRole("dialog");
+      await expect(editor).toHaveCSS("width", "600px");
+      await expect(button(page, "Cerrar")).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(name).toBeFocused();
+      await name.press("Enter");
+      await expect(name).toHaveAttribute("aria-invalid", "true");
+      await page.keyboard.press("Escape");
+      await expect(create).toBeFocused();
+      await create.click();
+      await button(page, "Cerrar").click();
+      await create.click();
+      await name.fill(" Coffee ");
+      await description.fill(" Morning\nservice ");
+      await snapshot("create");
+      await name.press("Enter");
+      const post = await write(0);
+      expect(post.request().postDataJSON()).toEqual({
+        name: "Coffee",
+        description: "Morning\nservice",
+      });
+      expect(post.request().method()).toBe("POST");
+      await expect(
+        page.getByRole("heading", { name: "Procesando solicitud" }),
+      ).toBeFocused();
+      const coffee = {
+        ...tea,
+        id: "715aa502-3805-4b2b-9acd-53ec251462d2",
+        name: "Coffee",
+        description: "Morning\nservice",
+      };
+      data.rows = [coffee, tea];
+      await reply(post, 201, { data: coffee });
+      await expect(editor).toHaveCount(0);
+      await expect(page.getByText("Categoría creada.")).toBeVisible();
+      await expect(search).toBeFocused();
+      await expect(page.getByText("Coffee")).toBeVisible();
+      await snapshot("toast");
+      await button(page, "Cerrar notificación").click();
+      await edit.click();
+      await expect(name).toHaveValue("Tea");
+      await snapshot("edit");
+      await name.fill("Unsaved");
+      await button(page, "Eliminar").click();
+      const confirmation = page.getByRole("dialog", {
+        name: "¿Eliminar categoría?",
+      });
+      await expect(confirmation).toContainText("“Tea”");
+      await expect(confirmation).toContainText("quedarán sin categoría");
+      await snapshot("delete");
+      await page.keyboard.press("Escape");
+      await expect(button(page, "Eliminar")).toBeFocused();
+      await expect(name).toHaveValue("Unsaved");
+      await button(page, "Cancelar").click();
+      await expect(edit).toBeFocused();
+      await edit.click();
+      await description.fill(" ");
+      await button(page, "Guardar cambios").click();
+      const patch = await write(1);
+      expect(patch.request().method()).toBe("PATCH");
+      expect(patch.request().postDataJSON()).toEqual({
+        expectedVersion: 1,
+        name: "Tea",
+        description: null,
+      });
+      data.detail = { ...tea, version: 2 };
+      data.rows = [coffee, data.detail];
+      await reply(patch, 200, { data: { ...data.detail, description: null } });
+      await expect(page.getByText("Categoría actualizada.")).toBeVisible();
+      await edit.click();
+      await button(page, "Eliminar").click();
+      await confirmation.getByRole("button", { name: "Eliminar" }).click();
+      const removal = await write(2);
+      expect(removal.request().method()).toBe("DELETE");
+      expect(removal.request().url()).toBe(
+        url + "/" + id + "?expectedVersion=2",
+      );
+      expect(removal.request().postData()).toBeNull();
+      data.rows = [
+        coffee,
+        ...["Desserts", "Drinks", "Lunch", "Sides"].map((name, index) => ({
+          ...tea,
+          id: id.slice(0, -1) + (index + 3),
+          name,
+          description: "Seasonal selection",
+        })),
+      ];
+      await removal.fulfill({
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": new URL(page.url()).origin,
+          "Access-Control-Allow-Credentials": "true",
+        },
+      });
+      await expect(page.getByText("Categoría eliminada.")).toBeVisible();
+      await expect(search).toBeFocused();
+      await expect(edit).toHaveCount(0);
+      await button(page, "Cerrar notificación").click();
+      await snapshot("list");
+      await page.setViewportSize({ width: 320, height: 640 });
+      data.rows = [
+        { ...tea, name: "X".repeat(100), description: "D".repeat(1000) },
+      ];
+      await search.fill("X");
+      await expect(page.getByText(data.rows[0]?.name ?? "")).toBeVisible();
+      const region = page.getByRole("region", { name: "Categorías" });
+      expect(
+        await region.evaluate((el) => el.scrollWidth > el.clientWidth),
+      ).toBe(true);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBe(320);
+      await snapshot("mobile");
+      await create.click();
+      await expect(editor).toBeInViewport({ ratio: 1 });
+      expect(
+        await editor.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      await snapshot("mobile-editor");
+      await page.keyboard.press("Escape");
+      await expect(create).toBeFocused();
+      expect(writes).toHaveLength(3);
+    },
+  );
+}
+
+test("read-only users search and select server page sizes without write controls", async ({
+  page,
+}) => {
+  const { reads, writes } = await start(page, "user");
+  await expect(page.getByRole("columnheader")).toHaveText([
+    "Categoría",
+    "Descripción",
+    "Productos",
+  ]);
+  await expect(page.locator("form")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: /Nueva categoría|Editar |Eliminar/ }),
+  ).toHaveCount(0);
+  await page.getByRole("searchbox").fill("  Té %_  ");
+  await expect.poll(() => reads.length).toBe(2);
+  await expect(page.getByText("Tea")).toBeVisible();
+  for (const size of [10, 50, 25]) {
+    await page.getByRole("combobox").click();
+    await page.getByRole("option", { name: String(size), exact: true }).click();
+    await expect
+      .poll(() => reads.at(-1)?.search)
+      .toBe("?q=T%C3%A9+%25_&offset=0&limit=" + size);
+    await expect(page.getByRole("combobox")).toBeFocused();
+  }
+  expect(reads).toHaveLength(5);
+  expect(writes).toHaveLength(0);
+});
+
+test("keeps success separate from failed GET and requires review before adopting a conflicting version", async ({
+  page,
+}) => {
+  const { write, data, writes } = await start(page);
+  await button(page, "Editar Tea").click();
+  const name = page.getByLabel("Nombre", { exact: true });
+  await name.fill("Draft");
+  await name.press("Enter");
+  const first = await write(0);
+  data.detail = { ...tea, name: "Changed", version: 2 };
+  await reply(first, 409, error("VERSION_CONFLICT"));
+  await button(page, "Revisar datos").click();
+  await expect(
+    page.getByRole("dialog", { name: "Revisar datos" }),
+  ).toContainText("Changed");
+  await button(page, "Usar versión actual y conservar borrador").click();
+  await expect(name).toHaveValue("Draft");
+  await expect(name).toBeFocused();
+  await button(page, "Guardar cambios").click();
+  const second = await write(1);
+  expect(second.request().postDataJSON()).toMatchObject({
+    name: "Draft",
+    expectedVersion: 2,
+  });
+  data.fail = true;
+  await reply(second, 200, { data: { ...tea, name: "Draft", version: 3 } });
+  await expect(page.getByText("Categoría actualizada.")).toHaveCount(1);
+  await expect(page.getByRole("alert")).toContainText("desactualizados");
+  await expect(page.getByText("Tea")).toBeVisible();
+  data.fail = false;
+  data.rows = [{ ...tea, name: "Latest", version: 4 }];
+  await button(page, "Reintentar").click();
+  await expect(page.getByText("Latest")).toBeVisible();
+  expect(writes).toHaveLength(2);
+});
+
+test("accepting a delayed create refreshes the original list after a separate name search", async ({
+  page,
+}) => {
+  const { data, reads, writes, write } = await start(page);
+  await button(page, "Nueva categoría").click();
+  await page.getByLabel("Nombre", { exact: true }).fill("Coffee");
+  await button(page, "Crear").click();
+  const post = await write(0);
+  expect(post.request().method()).toBe("POST");
+  await reply(post, 503, error("SERVICE_UNAVAILABLE"));
+  const earlier = { ...tea, name: "Green tea", version: 2 };
+  data.rows = [earlier];
+  await page
+    .getByRole("dialog", { name: /No pudimos confirmar/ })
+    .getByRole("button", { name: "Cancelar" })
+    .click();
+  await page.keyboard.press("Escape");
+  await expect(button(page, "Editar Green tea")).toBeDisabled();
+  const coffee = { ...tea, id: id.slice(0, -1) + "2", name: "Coffee" };
+  data.rows = [coffee];
+  await button(page, "Revisar datos").click();
+  const accept = button(page, "Esta categoría ya cubre mi solicitud");
+  await expect(accept).toBeVisible();
+  expect(reads.map((read) => read.searchParams.get("q"))).toEqual([
+    null,
+    null,
+    "Coffee",
+  ]);
+  data.rows = [coffee, earlier];
+  await accept.click();
+  await expect(button(page, "Editar Coffee")).toBeEnabled();
+  await expect(button(page, "Editar Green tea")).toBeEnabled();
+  expect(reads).toHaveLength(4);
+  expect(reads[3]?.href).toBe(reads[0]?.href);
+  expect(writes).toHaveLength(1);
+  await expect(page.getByText("Categoría creada.")).toHaveCount(0);
+});
+
+test("a timed-out create cannot be replaced after cancellation, closing and fresh empty review", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const { data, writes, write } = await start(page);
+  await button(page, "Nueva categoría").click();
+  await page.getByLabel("Nombre", { exact: true }).fill("Coffee");
+  await button(page, "Crear").click();
+  await write(0);
+  await page.clock.fastForward(15001);
+  const alert = page.getByRole("dialog", { name: /No recibimos/ });
+  await alert.getByRole("button", { name: "Cancelar" }).click();
+  await expect(button(page, "Crear")).toBeDisabled();
+  await expect(button(page, "Revisar datos")).toBeFocused();
+  await page.locator("form").evaluate((form) => {
+    if (form instanceof HTMLFormElement) form.requestSubmit();
+  });
+  await page.keyboard.press("Escape");
+  await expect(button(page, "Nueva categoría")).toBeDisabled();
+  data.rows = [];
+  await button(page, "Revisar datos").click();
+  await expect(page.getByText(/no permiten descartar/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await button(page, "Revisar datos").click();
+  await expect(page.getByText(/no permiten descartar/)).toBeVisible();
+  data.rows = [{ ...tea, name: "Coffee" }];
+  await button(page, "Volver a consultar").click();
+  await button(page, "Esta categoría ya cubre mi solicitud").click();
+  await expect(button(page, "Nueva categoría")).toBeEnabled();
+  await expect(button(page, "Editar Coffee")).toBeEnabled();
+  await expect(page.getByText("Categoría creada.")).toHaveCount(0);
+  expect(writes).toHaveLength(1);
+});
+
+test("FORBIDDEN blocks direct resubmission during Auth revalidation and drops the draft on role change", async ({
+  page,
+}) => {
+  const { write, writes } = await start(page);
+  const recheck = page.waitForRequest(sessionUrl);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(sessionUrl, async (route) => {
+    await held;
+    const session = sessionDocument();
+    session.data.user.role = "user";
+    await reply(route, 200, session);
+  });
+  await button(page, "Nueva categoría").click();
+  await page.getByLabel("Nombre", { exact: true }).fill("Draft");
+  await button(page, "Crear").click();
+  await reply(await write(0), 403, error("FORBIDDEN"));
+  await recheck;
+  await expect(button(page, "Crear")).toBeDisabled();
+  await page.locator("form").evaluate((form) => {
+    if (form instanceof HTMLFormElement) form.requestSubmit();
+  });
+  release();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("table")).toBeVisible();
+  await expect(button(page, "Nueva categoría")).toHaveCount(0);
+  await expect(button(page, "Editar Tea")).toHaveCount(0);
+  expect(writes).toHaveLength(1);
+  await expect(page).toHaveURL("/products");
+});
+
+test("a confirmed expired session drops all category dialogs and returns through the protected route", async ({
+  page,
+}) => {
+  const { write, writes } = await start(page);
+  await button(page, "Nueva categoría").click();
+  await page.getByLabel("Nombre", { exact: true }).fill("Draft");
+  await button(page, "Crear").click();
+  await reply(await write(0), 401, error("SESSION_EXPIRED"));
+  await expect(page).toHaveURL("/login");
+  await expect(
+    page.getByText("Tu sesión venció. Volvé a iniciar sesión."),
+  ).toBeVisible();
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await expect(page.locator("html")).not.toHaveCSS("overflow", "hidden");
+  expect(writes).toHaveLength(1);
+});

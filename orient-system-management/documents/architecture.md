@@ -50,6 +50,8 @@ Create directories as needed. The [auth feature](../src/features/auth/index.ts) 
 ```text
 features/catalog/
 ├── api/
+├── components/
+├── hooks/
 ├── pages/
 ├── queries/
 ├── copy.ts
@@ -90,9 +92,11 @@ Shared code cannot depend on features, app or design-system. Design system canno
 
 The [Catalog entry point](../src/features/catalog/index.ts) exposes the page and localized copy. The protected shell owns the single **Productos** link with the Package icon between Inicio and Mi cuenta in expanded, collapsed and mobile navigation. Verified owners, admins and users can open `/products` and have read access under the [category contract](../../orient-system-be/documents/API-Contract.md#categories). Only owners and admins may write. The server enforces permissions.
 
-The [page](../src/features/catalog/pages/CatalogPage.tsx) owns local selection in the controlled Tabs component. Keep the order **Menú → Todos los productos → Categorías**. During category-first delivery only Categorías is enabled and selected. FE-03 shows an unavailable message with no business requests, results or actions. FE-04 replaces that message with the category workflow. Enable each remaining tab with its integration and restore Menú as the default when ready. Back and Forward navigate between routes.
+The [page](../src/features/catalog/pages/CatalogPage.tsx) owns local selection in the controlled Tabs component. Keep the order **Menú → Todos los productos → Categorías**. During category-first delivery only Categorías is enabled and selected. [CatalogRoute](../src/app/router/SessionGuard.tsx) passes the verified role from the existing outlet. Read-only users see the table, search and pagination without the create action or Editar column. The workflow also verifies the current Auth scope and role at write admission. Enable each remaining tab with its integration and restore Menú as the default when ready. Back and Forward navigate between routes.
 
 The paired Categorías frames (61:49658 and 61:50351) set the heading, tab widths of 116, 184 and 132 px and the 20 px gap before content. The [page styles](../src/features/catalog/pages/catalog.css) let labels wrap within the tablist on narrow screens. Keep the shared shell, inherited colors and component focus and disabled states.
+
+The list instances (61:49714 and 61:50407) use a 320 px search control, 194 px action, 44 px headers and 72 px minimum rows. Use the Shapes glyph in a 40 px muted tile. Long text wraps, controls reflow and the named table region scrolls independently. The create and edit dialogs (61:50073, 61:50766, 61:51459 and 61:52358) use a 600 px width and 536 px desktop fields. Use the outlined danger variant for deletion. The shared Alert keeps its current close button and action order in place of the older confirmation symbol. Render it as a sibling of the editor so Escape only closes the confirmation. The bottom-right success Toast follows 61:50338 and 61:51031 and dismisses after 4.5 seconds or on user dismissal.
 
 #### Category HTTP boundary
 
@@ -102,15 +106,17 @@ The [GET adapters](../src/features/catalog/api/categories.ts) take the configure
 
 Each adapter then checks that the decoded response matches its request. `getCategory` validates and lowercases the ID once for both the `/api/v1/admin/categories/{id}` path and the comparison with `data.id`. `listCategories` captures `categoryListParams(query)` once for the collection GET and requires the same `offset` and `limit` in the response. A mismatch returns `undefined` from the request-specific decoder, so the client rejects with an `ApiError` of kind `response`. Preserve server order and pagination, including a nonzero total on an empty page.
 
-In FE-04, capture the [normalized inputs](state-management.md#resource-keys-and-dependencies) once for both the Catalog key and its `privateQuery` function. Never read mutable form or filter values when the function runs or refetches.
+The [category queries](../src/features/catalog/queries/categories.ts) capture the [normalized inputs](state-management.md#resource-keys-and-dependencies) once for both the Catalog key and its `privateQuery` function. Never read mutable form or filter values when the function runs or refetches.
 
-FE-04 must use [blocking operations](blocking-operations.md#transport-and-lifetime) for the following writes. Keep the user's draft for conflict review and never silently substitute a newer version.
+The [category actions](../src/features/catalog/api/categoryWrites.ts) use [blocking operations](blocking-operations.md#transport-and-lifetime) for the following writes. Keep the user's draft for conflict review and never silently substitute a newer version.
 
 | Method          | Request                                                                                                                                            | Success               |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
 | POST collection | Required name and optional nullable description                                                                                                    | 201 category envelope |
 | PATCH item      | Positive safe integer `expectedVersion` and at least one of name or description. Omission preserves a field. Blank or null clears the description. | 200 category envelope |
 | DELETE item     | Positive safe integer `expectedVersion` in the query, no body                                                                                      | 204 empty             |
+
+The form trims at submission. Names require a nonempty normalized key and 1–100 UTF-16 units without controls or line separators. Descriptions allow multiple lines and up to 1000 trimmed units. Both fields are sent on edit, including null to clear a description. Together the limits keep even JSON escapes under the 8192-byte ceiling. The server decides uniqueness and may return an unchanged version for a no-op. The PATCH decoder requires the requested ID. A mismatch is an uncertain outcome. See [category review](blocking-operations.md#category-review).
 
 ## Configuration and HTTP
 

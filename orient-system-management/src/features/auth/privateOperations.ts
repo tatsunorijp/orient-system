@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import {
   queryOptions,
   type QueryClient,
@@ -52,14 +53,35 @@ async function protectedOperation<T>(
   }
 }
 
+// A private workflow can outlive a cookie change with identical profile fields.
+// Observe retirement without mounting another session query.
+export function usePrivateGeneration(client: QueryClient) {
+  const generation = useSyncExternalStore(
+    (notify) => {
+      const { signal } = lifecycle(client).work;
+      signal.addEventListener("abort", notify);
+      return () => signal.removeEventListener("abort", notify);
+    },
+    () => lifecycle(client).generation,
+  );
+  return currentDeadline(client, generation) === undefined
+    ? undefined
+    : generation;
+}
+
+export function privateKey(client: QueryClient, key: QueryKey) {
+  return ["private", lifecycle(client).generation, ...key] as const;
+}
+
 export function privateQuery<T>(
   client: QueryClient,
   key: QueryKey,
   load: (signal: AbortSignal) => Promise<T>,
 ) {
-  const { generation } = lifecycle(client);
+  const queryKey = privateKey(client, key);
+  const generation = queryKey[1];
   return queryOptions({
-    queryKey: ["private", generation, ...key] as const,
+    queryKey,
     queryFn: ({ signal }) =>
       protectedOperation(client, generation, signal, load),
     retry: false,
@@ -71,7 +93,10 @@ export function privateQuery<T>(
 export function capturePrivateScope(client: QueryClient) {
   const { generation, work } = lifecycle(client);
   const expiresAt = requireCurrent(client, generation);
+  const access = client.getQueryData<Lookup>(sessionKey);
+  if (access?.status !== "verified") throw new ApiError("cancelled");
   return {
+    role: access.session.user.role,
     signal: work.signal,
     expiresAt,
     isCurrent: () => currentDeadline(client, generation) !== undefined,

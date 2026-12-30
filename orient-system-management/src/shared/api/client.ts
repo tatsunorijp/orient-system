@@ -80,9 +80,11 @@ function httpError(response: Response, body: unknown, keyed: boolean) {
     /^[a-f\d]{8}-[a-f\d]{4}-[1-8][a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(
       envelope.requestId,
     );
-  const trustedShape = keyed
-    ? closedEnvelope && (header === null || header === envelope.requestId)
-    : response.status !== 401 || !envelope || closedEnvelope;
+  // A missing resource can be review evidence only with a correlated envelope.
+  const trustedShape =
+    keyed || response.status === 404
+      ? closedEnvelope && (header === null || header === envelope.requestId)
+      : response.status !== 401 || !envelope || closedEnvelope;
   const valid =
     trustedShape &&
     typeof error?.message === "string" &&

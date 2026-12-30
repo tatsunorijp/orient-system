@@ -14,7 +14,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Opening `/` redirects to `/dashboard`. The sign-in page at `/login` and protected routes `/dashboard`, `/products` and `/account` require the installation configuration and API. The [Catalog foundation](documents/architecture.md#catalog) shows the available sections without requesting business data. A missing configuration offers setup retry. Unknown routes work independently. Use the HTTPS setup below for real sessions. Stop the server with Ctrl+C. The Manager has its own lockfile and requires no repository-wide install.
+Opening `/` redirects to `/dashboard`. The sign-in page at `/login` and protected routes `/dashboard`, `/products` and `/account` require the installation configuration and API. In [Productos](documents/architecture.md#catalog), every verified staff member can search categories by name, page through results and see product counts. Owners and admins can also create, edit and delete categories. Menú and Todos los productos remain disabled. If a write cannot be confirmed, follow the [review instructions](documents/blocking-operations.md#category-review) before starting another change. A missing configuration offers setup retry. Unknown routes work independently. Use the HTTPS setup below for real sessions. Stop the server with Ctrl+C. The Manager has its own lockfile and requires no repository-wide install.
 
 ### Runtime configuration
 
