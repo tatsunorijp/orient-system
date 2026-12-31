@@ -1,6 +1,6 @@
 # Catalog — boundary contracts
 
-Use the existing strict Zod schemas and inferred types in `packages/contracts/catalog.ts`. BE-01 established the models and contracts; BE-02 established the shared idempotency infrastructure. Register and advertise each HTTP operation only in its implementation phase. Preserve existing Access behavior, error envelopes and compatible response schemas. Test JSON Schema conversion using the installed Zod version and describe refinements not expressible in JSON Schema. The active BE-03 category contract is defined in [Categories API](Categories-API.md); other endpoint contracts remain planned until implemented.
+Use the existing strict Zod schemas and inferred types in `packages/contracts/catalog.ts`. BE-01 established the models and contracts; BE-02 established the shared idempotency infrastructure. Register and advertise each HTTP operation only in its implementation phase. Preserve existing Access behavior, error envelopes and compatible response schemas. Test JSON Schema conversion using the installed Zod version and describe refinements not expressible in JSON Schema. The completed BE-03 category contract is defined in [Categories API](Categories-API.md). The active BE-04 implementation is specified in [Products API](Products-API.md), including the deferred image association boundary. Product routes remain planned until implemented; other endpoint contracts remain deferred.
 
 ## Common primitives
 
