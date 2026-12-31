@@ -98,7 +98,15 @@ Record versioned amounts at creation and on every total change (`OrderTotalHisto
 
 Example domains include `orientfood.com.py`, `admin.orientfood.com.py`, and `api.orientfood.com.py`. Cloudflare Custom Domains requires a zone accessible to the appropriate account. Confirm DNS, transfers, and registrar details before provisioning. Follow API.md for authentication and cookies across subdomains. All D1/R2 bindings must point to resources for that instance and environment. Disable unnecessary public workers.dev endpoints. Keep Cloudflare administrative credentials out of the backend runtime.
 
-Isolate local Wrangler environments from production databases. Give staging separate resources and each customer a dedicated production environment. Create two fictional instances from the start. CI uses least-privilege credentials. Verify the expected account ID, database ID, bucket, and domain before changes. Name prefixes alone are insufficient. The initial centralized Cloudflare account proposal requires monitoring shared limits, billing, and administrative risk. Customers should preferably own their domains. Costs depend on plans, resources, and usage and are outside this document.
+Isolate local Wrangler environments from production databases. Give staging separate resources and each customer a dedicated production environment. Create two fictional instances from the start. CI validation is credential-free. Verify the expected account ID, database ID, bucket, and domain before changes. Name prefixes alone are insufficient. Customers should preferably own their domains. Costs depend on plans, resources, and usage and are outside this document.
+
+### 5.1. Temporary MVP exception (INF-01.3)
+
+Use one Cloudflare administration account during the MVP. The architecture and site owners approved temporary use of the existing public site zone for the first staging installation on 2026-12-30, subject to the [isolation gate](../../orient-system-be/documents/staging.md#isolation-gate). Review by **2027-01-29 00:00 UTC**, or earlier on an incident, privilege change, new client or production rollout. Suspend use of the exception at the deadline unless explicitly renewed. Keep the exact target, owner approval and baseline in the private installation record.
+
+Only the administrative boundary and this staging DNS zone are shared. Every client and environment keeps independent Workers, hostnames, databases, bindings, secrets, settings, storage and data. Keep account and zone configurable per installation. Account-wide grants, shared quotas and billing can affect unrelated workloads. Zone changes and parent-domain cookies can affect the public site. Require independent review, minimum privileges, an unchanged public baseline and the staging-only rollback described in the runbook.
+
+Move staging to a dedicated zone when available. Separate accounts if permissions or limits cannot be isolated adequately. Prepare Access before connections, verify new resource IDs, regenerate the private manifest and origins, rotate credentials, validate cookies and protection, and cut over staging only. Retire old staging mappings after verification. A future domain or brand decision does not change the project name.
 
 ## 6. Provisioning and configuration
 
