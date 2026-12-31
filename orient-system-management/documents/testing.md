@@ -105,3 +105,7 @@ Every pull request requires [Manager checks](../../.github/workflows/manager.yml
 The Manager workflow installs from the frozen lockfile, runs `pnpm check`, builds the application and Storybook and tests both builds in Chromium. It uses read-only repository permissions and has no deployment step.
 
 The Manager suite uses intercepted API responses, including the two-page BroadcastChannel test. Both theme flows also apply the staging CSP from the Manager header template. Component tests cover delayed results, concurrent denials, competing writers, role changes, fallback and cleanup. Run `pnpm test:e2e --grep "two Manager pages"` after both builds to isolate the cross-tab case. The [staging validation workflow](../../.github/workflows/staging.yml) checks the actual Static Assets responses locally. The [real full-stack suite](../../specifications/peding-automated-integration-tests.md) remains deferred.
+
+## Pending post-staging verification
+
+The [Catalog UX refinement acceptance criteria](../specifications/catalog/Catalog-UX-Refinements.md) apply when FE-04.1 is implemented. The [post-staging roadmap](../../specifications/Post-Staging-Roadmap.md) records the reported deployment and outstanding technical remote qualification; do not treat local smoke or a successful deployment as complete remote verification.

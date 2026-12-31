@@ -69,3 +69,7 @@ Adjust the sequence to operational needs. Define authorization interfaces and bo
 **Proposals** include R2, a centralized Cloudflare account, a financial discrepancy policy, and detailed permissions.
 
 **Open questions** include remote validation of Better Auth and D1, payment deadlines, cancellations and refunds, and detailed historical reporting. Website analysis is deferred. No repository changes or actual provisioning took place as part of the original specification.
+
+## Post-staging planning note
+
+See the [post-staging roadmap](../Post-Staging-Roadmap.md) for the next Catalog delivery sequence and pending refinements. The requested future definition of owner as platform owner (not restaurant owner) is tracked in [Platform owner provisioning](../../orient-system-be/specifications/access/Platform-Owner-Provisioning.md). Existing role behavior remains implemented as described above until the access-policy change is reviewed and delivered.

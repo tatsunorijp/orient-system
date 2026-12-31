@@ -31,4 +31,8 @@ Historical references may be recovered from Git history or provided again when n
 
 ## Active Specifications
 
-[Catalog FE-04 — Categories Management](catalog/phases/FE-04-Categories-Management.md) is active through code review. It delivers real BE-03 category reads and keyed CRUD, role-aware Spanish UI, server pagination, resource-scoped invalidation and explicit reconciliation using the approved FE-01/02/03 foundation. The permanent Manager architecture, state-management and blocking-operation guides and the backend Categories API contract remain authoritative. Products, media and menu integration are deferred.[
+[Catalog FE-04 — Categories Management](catalog/phases/FE-04-Categories-Management.md) is implemented and merged. Retain its context until the next phase's normal cleanup verifies that accepted behavior is preserved in permanent documents and tests. Staging deployment was reported complete; outstanding technical checks remain separate.
+
+## Planned Specifications
+
+[FE-04.1 — Catalog UX refinements](catalog/Catalog-UX-Refinements.md) is pending, recommended before FE-05. It does not block BE-04 or BE-05. See the [post-staging roadmap](../../specifications/Post-Staging-Roadmap.md) for the delivery sequence. Do not implement pending changes without a scoped task.

@@ -144,3 +144,7 @@ The loading card uses `width: 360px` and `max-width: calc(100% - var(--space-32)
 Masters 69:83564 / 69:83575 and screen instances 69:84245 / 69:86923 show a centered 360 px card, 32 px padding, Radius/24, a 1 px border and high elevation. A 40 px ring uses a 3 px `border` track and a round-ended quarter arc in `focus`. Space/16 separates the ring from the copy, with Space/8 between text frames. The 162 px reference height uses 18 and 14 px frames. Preserve the bound Heading 3 (18/26) and Body small (14/20) line heights when wrapping, trimming only the final line's excess space.
 
 The exported backdrop binds to opaque Light text (Teal900) with an 8 px Figma background blur in both themes. The approved loading pattern and V14 specify Teal900 at alpha 0x50 and 4 px CSS blur. Loading uses that translucent treatment in both modes. The ordinary modal keeps its existing overlay.
+
+## Pending Catalog UX refinements
+
+See the [post-staging UX specification](../../specifications/catalog/Catalog-UX-Refinements.md) for planned touched-field errors, read-only detail presentation, toast placement in the active native dialog layer, single vertical mobile scroll and the page-size Select width/no-wrap correction. Existing component contracts remain in effect until the changes are implemented and verified in both themes.
