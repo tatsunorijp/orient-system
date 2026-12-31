@@ -1,10 +1,12 @@
 # Catalog — boundary contracts
 
-Use the existing strict Zod schemas and inferred types in `packages/contracts/catalog.ts`. BE-01 established the models and contracts; BE-02 established the shared idempotency infrastructure. Register and advertise each HTTP operation only in its implementation phase. Preserve existing Access behavior, error envelopes and compatible response schemas. Test JSON Schema conversion using the installed Zod version and describe refinements not expressible in JSON Schema. The active BE-03 category contract is defined in [Categories API](Categories-API.md); other endpoint contracts remain planned until implemented.
+Use the existing strict Zod schemas and inferred types in `packages/contracts/catalog.ts`. BE-01 established the models and contracts; BE-02 established the shared idempotency infrastructure. Register and advertise each HTTP operation only in its implementation phase. Preserve existing Access behavior, error envelopes and compatible response schemas. Test JSON Schema conversion using the installed Zod version and describe refinements not expressible in JSON Schema. The completed BE-03 category contract is defined in [Categories API](Categories-API.md). The active BE-04 implementation is specified in [Products API](Products-API.md), including the deferred image association boundary. Product routes remain planned until implemented; other endpoint contracts remain deferred.
 
 ## Common primitives
 
 UUIDs, nullable UUIDs, trimmed text with limits and null normalization, safe integer money, scaled-quantity validation, inventory unit, boolean configuration flags, positive integer versions and ISO UTC dates. Use strict objects at every level. Reject unknown fields and wrong types instead of coercing JSON strings to numbers or booleans. Query string parsers may explicitly parse canonical decimal integers. All write schemas exclude server-owned fields. No `tenantId` or client-set `categoryName`, `productCount`, `stockStatus`, `imageUrl`, `sortOrder`, `id`, `createdAt`, `lastUpdatedAt`, `deletedAt`, `version`.
+
+Category and product names, descriptions, product subtitles and decoded `q` values must be well-formed Unicode. Reject unpaired UTF-16 surrogates at runtime before fingerprinting or planning a write. Valid pairs count as two UTF-16 code units. Keep this check out of generated schema patterns.
 
 ## Product inputs
 

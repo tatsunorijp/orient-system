@@ -40,9 +40,31 @@ Deletion unlinks every active member in one set update. A running sum of enabled
 
 A single candidate time is at least as recent as the category, affected rows and singleton for deletion. Deletion and last update use that same time. The category is soft-deleted and versioned even with zero members. The adapter rejects unsafe arithmetic and out-of-range time candidates. [Membership proofs](005-idempotency.md#category-membership-proofs), exact row counts, audit and idempotency complete in the same transaction.
 
+## Product reads and query plans
+
+The [product adapter](../apps/api/src/modules/catalog/infrastructure/product-reads.ts) uses a single projection for active page and detail reads. Category and both optional configuration joins have at most one match by primary key. SQL aliases keep the two names and enabled flags distinct in D1 batch results. A missing active category for a non-null assignment fails closed. The page and exact total share one predicate in one D1 batch. Only the page joins for display. The count joins a configuration only when its fields participate in the filter. SQL compares integer thousandths directly. The DTO uses the shared status policy after exact decoding.
+
+[Local EXPLAIN tests](../tests/products-plans.test.ts) capture the generated SQL and parameters. With 256 products split between a category and the null group, the observed plans were as follows.
+
+| Query                         | Access path                                                                                                                                                                                          |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Page without a group          | Scan `active_product_name` in normalized name and ID order. Probe joined primary keys. Literal `instr` search has no substring seek.                                                                 |
+| Counts without a group        | The default count scans the covering `products_by_category` index. Name search scans `active_product_name`. Menu and zero-stock counts can scan the relevant configuration and probe products by ID. |
+| Category or null group        | Search `products_by_category` by assignment and null deletion time. The page uses a temporary B-tree for name order. The total needs no sort.                                                        |
+| Detail and state proofs       | Detail searches all four primary keys. The full state predicate can instead use all four columns of `products_by_category` for the product. Configuration and reference checks remain indexed.       |
+| Append and predecessor checks | Search the covering group index in reverse order without a temporary sort. Enabled-only selection probes menu by product ID and may skip several disabled rows.                                      |
+
+Offset skips earlier matches. Exact totals and broad substring searches can still visit the whole relevant set. These measurements support retaining the existing schema through `0006` without a migration or backfill. Revisit group sorting and status selectivity using installation statistics and remote timings before adding indexes.
+
+## Product changes
+
+The [merge and ordering policy](../apps/api/src/modules/catalog/domain/product-change.ts) compares display text, assignments, prices and complete configurations. A matching no-op keeps identity, version, time and position. Otherwise the product advances once. Creation uses version 1 and equal timestamps. Effective changes take the latest of server time, prior product time and the singleton time when affected. Soft deletion uses the same value for deletion and last update and preserves both configuration rows, images and historical references.
+
+On creation or a category move, append a menu-enabled product after the active enabled tail. For a disabled or unconfigured destination member, use all active products in that group. First enable and re-enable append to the enabled sequence. Start at 100, advance by 100 and break ties by ID. Disabling alone preserves position. The singleton advances once when enabled membership changes or an enabled member changes group, including combined moves and toggles. Manual availability, stock, prices and display edits leave it alone. [Guarded writes](005-idempotency.md#production-product-adapter) verify the product, configurations, destination and revision in one transaction.
+
 ## Contract boundaries
 
-Convert [Zod contracts](../packages/contracts/catalog.ts) with input mode for requests and output mode for responses. The five [category operations](API-Contract.md#categories) share the Access OpenAPI document. The contract explains server-side refinements.
+Convert [Zod contracts](../packages/contracts/catalog.ts) with input mode for requests and output mode for responses. The [category](API-Contract.md#categories) and [product](API-Contract.md#products) operations share the Access OpenAPI document. The contract explains server-side refinements.
 
 - Trim before measuring UTF-16 code units. The current limits are 100 for names, 150 for subtitles and 1000 for descriptions. Blank optional text becomes null. Product and category searches use the name and description limits respectively. Preserve repeated query values for rejection before parsing. Numeric strings are allowed only for canonical query integers.
 - Apply defaults only on creation. Require a nonempty patch and nonempty nested changes. Omission preserves saved values. Null clears nullable scalars and can only leave a configuration absent. Validate the merged configuration, including sale price, precision and unit changes. A new unit on an existing configuration needs explicit stock and minimum, plus explicit purchase price if one was set. Zero is a price.
@@ -56,8 +78,8 @@ Administrative DTOs accept UTC ISO timestamps representable in D1 milliseconds. 
 
 Use [the BE-02 write port](005-idempotency.md) for **every catalog mutation**, including deletes, multipart uploads and reorder. Authenticate and authorize before replay. Check a UUID idempotency key for the same actor, operation and request fingerprint before evaluating versions. Reject conflicting reuse. Commit the guarded mutation, audit and replay record atomically in D1. Default retention is 24 hours. Keep credentials and session secrets out of replay records. See the [Access applicability matrix](005-idempotency.md#access-applicability) for existing writes.
 
-Row checks cannot enforce final state across tables. Immediate triggers for price and membership could reject valid intermediate states. Future use cases must guard against concurrent changes inside the same atomic write.
+Row checks cannot enforce final state across tables. Immediate triggers for price and membership could reject valid intermediate states. Each write guards its dependencies in the atomic batch.
 
-- BE-04 must check active references and the expected entity version, generate normalized keys and validate the merged state with [catalog policy](../apps/api/src/modules/catalog/domain/product.ts). An enabled menu requires a sale price even when unavailable.
+- Product mutations check active references and the expected entity version, generate normalized keys and validate the merged state with [catalog policy](../apps/api/src/modules/catalog/domain/product.ts). An enabled menu requires a sale price even when unavailable.
 - BE-05 must verify image bytes, signatures and ownership of the key and stable HTTPS URL. The limit is 2 MiB (2,097,152 bytes) for JPEG, PNG or WebP. Clear both image fields together and coordinate recoverable storage changes.
 - BE-03 through BE-06 must advance each affected entity version and timestamp on effective changes only. Guard safe integer overflow. Advance the singleton once for category creation or deletion, menu membership or group changes, or reordering. Renaming, prices, stock and availability alone leave it unchanged. BE-06 must guard the expected order revision and complete membership, including empty categories, before saving order. No reorder may move a product across groups.

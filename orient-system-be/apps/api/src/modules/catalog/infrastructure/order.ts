@@ -5,10 +5,18 @@ import { advance } from "../domain/category.ts";
 
 export const categoryTail = sql`SELECT id,sort_order FROM categories
   WHERE deleted_at IS NULL ORDER BY sort_order DESC,id DESC LIMIT 1`;
-export const menuTail = sql`SELECT p.id,p.sort_order FROM products p
-  JOIN product_menu m ON m.product_id=p.id AND m.is_enabled=1
-  WHERE p.category_id IS NULL AND p.deleted_at IS NULL
+export function productTail(
+  categoryId: string | null,
+  enabled: boolean,
+  except?: string,
+) {
+  return sql`SELECT p.id,p.sort_order FROM products p
+  ${enabled ? sql`JOIN product_menu m ON m.product_id=p.id AND m.is_enabled=1` : sql.empty()}
+  WHERE p.category_id IS ${categoryId} AND p.deleted_at IS NULL
+  ${except ? sql`AND p.id<>${except}` : sql.empty()}
   ORDER BY p.sort_order DESC,p.id DESC LIMIT 1`;
+}
+export const menuTail = productTail(null, true);
 
 type Order = {
   revision: number;
@@ -18,17 +26,23 @@ type Order = {
 };
 
 // Guard both the revision and the exact last member, including tied positions.
-export async function readOrder(db: D1Database, tailQuery: SQL) {
-  const source = sql`FROM menu_order o LEFT JOIN (${tailQuery}) t ON true WHERE o.id=1`;
+export async function readOrder(db: D1Database, tailQuery?: SQL) {
+  const source = tailQuery
+    ? sql`FROM menu_order o LEFT JOIN (${tailQuery}) t ON true WHERE o.id=1`
+    : sql`FROM menu_order o WHERE o.id=1`;
+  const position = tailQuery
+    ? sql`t.id AS tailId, coalesce(t.sort_order,0) AS tail`
+    : sql`NULL AS tailId, 0 AS tail`;
   const order = await drizzle(db)
     .get<Order>(sql`SELECT o.order_version AS revision,
-    o.last_updated_at AS updated, t.id AS tailId, coalesce(t.sort_order,0) AS tail ${source}`);
+    o.last_updated_at AS updated, ${position} ${source}`);
   const { revision, updated, tailId, tail } = order;
   const next = advance(revision);
   const guard: Assertion = {
     reason: "MEMBERSHIP_CHANGED",
     condition: sql`EXISTS(SELECT 1 ${source} AND o.order_version=${revision}
-      AND o.last_updated_at=${updated} AND t.id IS ${tailId} AND coalesce(t.sort_order,0)=${tail})`,
+      AND o.last_updated_at=${updated}
+      ${tailQuery ? sql`AND t.id IS ${tailId} AND coalesce(t.sort_order,0)=${tail}` : sql.empty()})`,
   };
   return {
     tail,

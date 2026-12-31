@@ -14,15 +14,20 @@ This reference covers all HTTP operations currently exposed by the backend. Star
 | [Create category](#create-category) | `POST /api/v1/admin/categories`        | Yes              | `owner`, `admin`         | 201 `{ data: CategoryDTO }`                          |
 | [Edit category](#edit-category)     | `PATCH /api/v1/admin/categories/{id}`  | Yes              | `owner`, `admin`         | 200 `{ data: CategoryDTO }`                          |
 | [Delete category](#delete-category) | `DELETE /api/v1/admin/categories/{id}` | Yes              | `owner`, `admin`         | 204, empty                                           |
+| [List products](#list-products)     | `GET /api/v1/admin/products`           | Yes              | `owner`, `admin`, `user` | 200 `{ data: ProductDTO[], pagination }`             |
+| [Read product](#read-product)       | `GET /api/v1/admin/products/{id}`      | Yes              | `owner`, `admin`, `user` | 200 `{ data: ProductDTO }`                           |
+| [Create product](#create-product)   | `POST /api/v1/admin/products`          | Yes              | `owner`, `admin`         | 201 `{ data: ProductDTO }`                           |
+| [Edit product](#edit-product)       | `PATCH /api/v1/admin/products/{id}`    | Yes              | `owner`, `admin`         | 200 `{ data: ProductDTO }`                           |
+| [Delete product](#delete-product)   | `DELETE /api/v1/admin/products/{id}`   | Yes              | `owner`, `admin`         | 204, empty                                           |
 
-Only category list and deletion take query parameters. There are no HTTP endpoints for listing users, registration, password changes, recovery or session refresh. Account creation and recovery require an operator.
+Only category and product list and deletion operations take query parameters. There are no HTTP endpoints for listing users, registration, password changes, recovery or session refresh. Account creation and recovery require an operator.
 
 ## Browser requests
 
 - Append the full path above to the installation's `apiBaseUrl`. Locally, the Manager runs at `https://localhost:5173` and the API at `https://localhost:8787`. Keep the two HTTPS origins on the same site. The installation determines the restaurant. Omit `tenantId`.
 - Set `credentials: "include"` on **every** fetch, including sign-in. The browser manages the host-only `__Secure-better-auth.session_token` cookie (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`). Never store credentials or session tokens in JavaScript storage. No bearer token is needed.
-- The browser supplies `Origin`. For non-browser clients, send the exact configured Manager origin on `POST`, `PATCH`, `PUT`, `DELETE` and `OPTIONS`. On `GET`, it may be absent but must match if present. An allowed CORS preflight returns `204`. The default permits `GET`, `POST`, `PATCH`, `PUT`, `DELETE` and `Content-Type`. Only a category mutation preflight for the matching method and path allows `Idempotency-Key` alongside `Content-Type` and advertises just that method. The routing table above still defines which operations exist. A permitted preflight grants no authorization.
-- Send UTF-8 JSON with `Content-Type: application/json` for sign-in, both profile edits, category creation and category edits. The body limit is **8192 bytes**. Send only the documented fields. Unknown keys, wrong types and unexpected `null` values fail validation. Only a category description can be explicitly null in these requests.
+- The browser supplies `Origin`. For non-browser clients, send the exact configured Manager origin on `POST`, `PATCH`, `PUT`, `DELETE` and `OPTIONS`. On `GET`, it may be absent but must match if present. An allowed CORS preflight returns `204`. The default permits `GET`, `POST`, `PATCH`, `PUT`, `DELETE` and `Content-Type`. Only a category or product mutation preflight for the matching method and path allows `Idempotency-Key` alongside `Content-Type` and advertises just that method. The routing table above still defines which operations exist. A permitted preflight grants no authorization.
+- Send UTF-8 JSON with `Content-Type: application/json` for sign-in, both profile edits, and creation and editing of categories and products. The body limit is **8192 bytes**. Send only the documented fields. Unknown keys, wrong types and unexpected `null` values fail validation. See the Catalog field rules below for nullable values.
 - Responses include `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and a server-generated UUID in `X-Request-Id`. The API also sets `Content-Security-Policy`, `Referrer-Policy` and `Permissions-Policy`, plus `Strict-Transport-Security` on non-local HTTPS responses. The Manager can read `X-Request-Id` and, when present, `Retry-After` across origins.
 
 **Sign-in takes one request.** Use the returned `data.user` and `data.expiresAt` immediately. [Read the session](#read-session) when reopening the Manager, reloading a page or rechecking access. This example uses the Manager [sign-in decoder](../../orient-system-management/src/features/auth/api/session.ts) and extracts the error code on failure. Use the configured transport in the application.
@@ -222,11 +227,17 @@ Repeating the request with a revoked or missing cookie returns `401 UNAUTHENTICA
 
 Use an active session for every request. All three roles can read active categories. Only owners and admins can create, edit or delete them. Use a UUID for `{id}`. A missing or deleted category returns `404 NOT_FOUND` on a fresh detail, edit or delete request. Unknown and repeated query fields are invalid. Detail, creation and edit accept no query fields. JSON bodies must be flat objects with unique, known fields.
 
+### Catalog text
+
+Category and product names, descriptions, product subtitles and decoded `q` values must be well-formed Unicode. An unpaired UTF-16 surrogate in valid JSON such as `{"name":"Tea\uD800"}` returns `422 VALIDATION_ERROR` before replay lookup or write planning. Invalid JSON syntax, including an incomplete Unicode escape, returns `400 INVALID_JSON`. Valid pairs count as two UTF-16 code units. Trimming and search normalization leave the spelling and accents of the trimmed display text intact.
+
 ### Idempotent requests
 
-Send exactly one `Idempotency-Key` UUID header on each category mutation, including DELETE. For example, send `Idempotency-Key: 9a7db490-4488-43ff-b6df-4b3f3c024203` on the create request below. Generate a new key for each new action. Reads and Access operations need no key.
+Send exactly one `Idempotency-Key` UUID header on each category or product mutation, including DELETE. For example, send `Idempotency-Key: 9a7db490-4488-43ff-b6df-4b3f3c024203` on the create request below. Generate a new key for each new action. Reads and Access operations need no key.
 
-If delivery is uncertain or the server returns 503, retry the same path, parsed query and semantic body with the original key within 24 hours of completion. The scope is the installation, authorized staff profile, operation and key. A new session for that profile can recover the original status and body, including a historical `productCount` or an empty 204. Authorization runs again before replay. Current existence and versions are checked only on a miss. A replay gets a fresh request ID and leaves expiry unchanged. Different input under a live key conflicts. Reconcile before retrying after expiry or across incompatible releases. See [decision 005](005-idempotency.md#release-compatibility).
+If delivery is uncertain or the server returns 503, retry the same path, parsed query and semantic body with the original key within 24 hours of completion. The scope is the installation, authorized staff profile, operation and key. A new session for that profile can recover the original status and body, including a historical `productCount` or product snapshot or an empty 204. Authorization runs again before replay. Current existence and versions are checked only on a miss. A replay gets a fresh request ID and leaves expiry unchanged. Different input under a live key conflicts. Reconcile before retrying after expiry or across incompatible releases. See [decision 005](005-idempotency.md#release-compatibility).
+
+Well-formed requests keep their existing fingerprints and replay behavior. A retry containing a previously accepted unpaired surrogate now fails validation even with the original key. A matching stored snapshot that fails the current text checks returns `503 SERVICE_UNAVAILABLE`. Existing rows and records are unchanged. Reconcile any uncertain historical write against current data before submitting corrected text.
 
 ### Create category
 
@@ -302,6 +313,84 @@ The trimmed name must be 1–100 UTF-16 code units, contain no controls or line 
 
 **204** has no response content. One transaction unlinks every active assigned product, advances each affected version and timestamp, soft-deletes the category and increments the menu revision once, even for an empty category. Enabled menu members append after the existing uncategorized menu tail in their prior `(sortOrder, id)` order. Other products keep their positions. Deleted products retain their historical references. The audit and replay record commit with the changes. A plan that cannot fit the [proof budgets](005-idempotency.md#category-membership-proofs) fails safely with 503 before dispatch.
 
+## Products
+
+All active staff roles can read the complete administrative product, including purchase price. Only owners and admins can create, edit or delete. Follow the [idempotency rules](#idempotent-requests) for all three mutations. Use a UUID for `{id}`. A fresh request for a missing or deleted product returns `404 NOT_FOUND`. Only list and delete take query parameters. Repeated and unknown parameters are invalid.
+
+The [Catalog text rules](#catalog-text) apply to product writes and name searches.
+
+### Read product
+
+`GET /api/v1/admin/products/{id}` · `getProduct` · **200** returns the full product. The following example also shows the success envelope for create and edit. All fields are present. The active category supplies `categoryName`, which may change independently of the product version. An unassigned product has null category ID and name.
+
+```json
+{
+  "data": {
+    "id": "ebf08d08-6728-4689-967c-a591efcb61ca",
+    "name": "Green tea",
+    "subtitle": null,
+    "description": null,
+    "categoryId": "715aa502-3805-4b2b-9acd-53ec251462d1",
+    "categoryName": "Drinks",
+    "imageKey": null,
+    "imageUrl": null,
+    "purchasePrice": 3500,
+    "salePrice": 7000,
+    "menu": { "isEnabled": true, "isAvailable": false },
+    "inventory": {
+      "isEnabled": true,
+      "unit": "l",
+      "stockQuantity": 1.001,
+      "minimumStock": 2
+    },
+    "stockStatus": "low_stock",
+    "sortOrder": 100,
+    "version": 1,
+    "createdAt": "2026-12-31T12:00:00.000Z",
+    "lastUpdatedAt": "2026-12-31T12:00:00.000Z"
+  }
+}
+```
+
+### List products
+
+`GET /api/v1/admin/products?q=tea&status=menu&limit=10` · `listProducts` · **200** returns `{ data: ProductDTO[], pagination: { offset, limit, total } }`. Combine filters with AND. Only active products participate. Sort by normalized name, then ID. The same [pagination rules](#list-categories) apply, including a total before slicing and a valid empty page beyond the end.
+
+- `q` matches a literal name substring with the [category normalizer](#list-categories). Trim to a single line of at most 100 UTF-16 code units with a nonempty normalized key. Omit it for an unrestricted search. Subtitles and descriptions are excluded.
+- `categoryId` accepts a category UUID or `uncategorized` for null assignments. Omission includes every group.
+- `status=menu` selects enabled menu members, including manually unavailable or out-of-stock products. `not_menu` selects missing or disabled menu configurations. `low_stock` and `out_of_stock` select the corresponding derived status.
+- Stock is `not_tracked` for missing or disabled inventory. Enabled inventory at zero is `out_of_stock`. A positive quantity at or below a non-null minimum is `low_stock`. Other enabled inventory is `in_stock`. Stock never changes manual availability.
+
+### Create product
+
+`POST /api/v1/admin/products` · `createProduct` · **201** returns the new product at version 1 with identical creation and update times. Only `name` is required. Repeated names are valid. The remaining writable fields default to null.
+
+- Trim text before measuring UTF-16 code units. Name must have a nonempty normalized key and at most 100 units. Subtitle allows 150 and description 1000. Name and subtitle must be single-line. Blank subtitle or description becomes null.
+- Supply an active `categoryId` or null. An invalid assignment gives `422 VALIDATION_ERROR`. A concurrent change to a guarded reference or order dependency can give `409 CATALOG_CONFLICT`.
+- `purchasePrice` and `salePrice` are nullable nonnegative safe integers in installation currency minor units. Zero is a price. Purchase price is a reference cost per inventory unit when configured, otherwise per product. Sale price applies to the offered product. Enabling menu membership requires a sale price even when unavailable.
+- `menu` and `inventory` are independent. Each first configuration requires a boolean `isEnabled`. Manual `menu.isAvailable` defaults to true. Inventory also requires `unit` and `stockQuantity`. `minimumStock` defaults to null. Quantities are nonnegative JSON numbers through 8,796,093,022,208. Use whole numbers for `unit` and `pair`, and up to three decimal places for `kg`, `g`, `l` and `ml`.
+- Image association and removal are deferred to BE-05. Omit `imageKey` to preserve any existing pair. Explicit null is accepted only when the key is already absent. A non-null key or client-supplied `imageUrl` fails validation. New products have both fields null.
+
+### Edit product
+
+`PATCH /api/v1/admin/products/{id}` · `updateProduct` · **200** returns the merged product. Send a positive safe integer `expectedVersion` and at least one writable field. Nested patches must be nonempty. Omission preserves data at each level. Null clears nullable scalar fields subject to the price and image rules. A null configuration can only leave an absent configuration absent. Disable with `isEnabled: false` to retain saved settings.
+
+Changing the unit requires explicit stock and minimum, including a null minimum if applicable. Also supply `purchasePrice` if a price was already set. The server does no automatic conversion.
+
+```json
+{
+  "expectedVersion": 1,
+  "purchasePrice": null,
+  "inventory": { "unit": "ml", "stockQuantity": 1001, "minimumStock": null }
+}
+```
+
+An effective change advances version and update time once, even when several fields change together. A matching no-op records a replay without changing the entity, audit or order. A stale version still conflicts. See [product ordering](004-catalog-persistence.md#product-changes) for position and revision rules.
+
+### Delete product
+
+`DELETE /api/v1/admin/products/{id}?expectedVersion=2` · `deleteProduct` · Supply a positive safe integer in canonical decimal form and no body. **204** is empty, including on replay. Soft deletion advances the version and removes the product from active lists and category counts. The historical row retains its category reference, image pair, prices and configurations.
+
 ## Errors
 
 Except for the [sign-in 401](#sign-in), errors have the following shape. Use the HTTP status and stable code for client logic. In JavaScript, `body.error?.code ?? body.code` handles both error formats. The API supplies a single message and no field-level error list. The body's `requestId` matches `X-Request-Id`. For sign-in denial, read the ID from the header.
@@ -316,28 +405,28 @@ Except for the [sign-in 401](#sign-in), errors have the following shape. Use the
 }
 ```
 
-| HTTP | Code                        | Applies to                                        | Meaning and client action                                                                                                             |
-| ---- | --------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| 400  | `IDEMPOTENCY_KEY_REQUIRED`  | Category mutations                                | Supply one key for the action.                                                                                                        |
-| 400  | `INVALID_IDEMPOTENCY_KEY`   | Category mutations                                | Send one RFC variant UUID, version 1–8.                                                                                               |
-| 400  | `INVALID_JSON`              | All JSON requests                                 | The JSON is malformed or the body is empty. Check serialization.                                                                      |
-| 401  | `INVALID_EMAIL_OR_PASSWORD` | Sign-in only                                      | Read `body.code`. Show a generic sign-in error.                                                                                       |
-| 401  | `UNAUTHENTICATED`           | All protected operations                          | Missing, invalid, revoked or unrecognized cookie, inactive account or missing profile. Clear signed-in state and show sign-in.        |
-| 401  | `SESSION_EXPIRED`           | All protected operations                          | The server recognized an expired session. Clear signed-in state, explain expiration and show sign-in.                                 |
-| 403  | `CSRF_INVALID`              | All operations                                    | Missing required or mismatched origin. Check the Manager origin and port. CORS may prevent browser code from reading the response.    |
-| 403  | `FORBIDDEN`                 | Profile edits and category mutations              | The caller lacks permission or lost it during the write. Keep the session and recheck the current role.                               |
-| 404  | `NOT_FOUND`                 | Profile edits and category detail, edit or delete | The target profile or active category is missing. Also check the method and path for an unknown route.                                |
-| 409  | `IDEMPOTENCY_CONFLICT`      | Category mutations                                | This key already identifies different input. Recover the original request or start a distinct action.                                 |
-| 409  | `CATEGORY_NAME_CONFLICT`    | Category create and edit                          | Choose a name with a distinct normalized key.                                                                                         |
-| 409  | `VERSION_CONFLICT`          | Category edit and delete                          | Reload the category and review changes before resubmitting.                                                                           |
-| 409  | `CATALOG_CONFLICT`          | Category mutations                                | A related count, membership, order or other guarded value changed. Refresh the affected data before retrying.                         |
-| 409  | `LAST_OWNER`                | Edit user only                                    | Keep at least one active owner.                                                                                                       |
-| 409  | `ACCOUNT_LOCKED`            | Edit user only                                    | Reactivation requires operator password recovery.                                                                                     |
-| 413  | `FILE_TOO_LARGE`            | All mutations, including Access                   | The request body exceeds 8192 bytes. Reduce it.                                                                                       |
-| 415  | `UNSUPPORTED_MEDIA_TYPE`    | All JSON requests                                 | Missing or incorrect `Content-Type`. Send `application/json`.                                                                         |
-| 422  | `VALIDATION_ERROR`          | All JSON requests and category routes             | Check path UUID, query fields, required fields, types, limits and unexpected or repeated keys. An empty JSON object fails validation. |
-| 429  | `RATE_LIMITED`              | Sign-in only                                      | Wait for `Retry-After` seconds before the next attempt.                                                                               |
-| 503  | `SERVICE_UNAVAILABLE`       | All operations                                    | Check the API origin or retry later. Keep the request ID for diagnostics.                                                             |
+| HTTP | Code                        | Applies to                                       | Meaning and client action                                                                                                             |
+| ---- | --------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 400  | `IDEMPOTENCY_KEY_REQUIRED`  | Catalog mutations                                | Supply one key for the action.                                                                                                        |
+| 400  | `INVALID_IDEMPOTENCY_KEY`   | Catalog mutations                                | Send one RFC variant UUID, version 1–8.                                                                                               |
+| 400  | `INVALID_JSON`              | All JSON requests                                | The JSON is malformed or the body is empty. Check serialization.                                                                      |
+| 401  | `INVALID_EMAIL_OR_PASSWORD` | Sign-in only                                     | Read `body.code`. Show a generic sign-in error.                                                                                       |
+| 401  | `UNAUTHENTICATED`           | All protected operations                         | Missing, invalid, revoked or unrecognized cookie, inactive account or missing profile. Clear signed-in state and show sign-in.        |
+| 401  | `SESSION_EXPIRED`           | All protected operations                         | The server recognized an expired session. Clear signed-in state, explain expiration and show sign-in.                                 |
+| 403  | `CSRF_INVALID`              | All operations                                   | Missing required or mismatched origin. Check the Manager origin and port. CORS may prevent browser code from reading the response.    |
+| 403  | `FORBIDDEN`                 | Profile edits and Catalog mutations              | The caller lacks permission or lost it during the write. Keep the session and recheck the current role.                               |
+| 404  | `NOT_FOUND`                 | Profile edits and Catalog detail, edit or delete | The target profile or active Catalog resource is missing. Also check the method and path for an unknown route.                        |
+| 409  | `IDEMPOTENCY_CONFLICT`      | Catalog mutations                                | This key already identifies different input. Recover the original request or start a distinct action.                                 |
+| 409  | `CATEGORY_NAME_CONFLICT`    | Category create and edit                         | Choose a name with a distinct normalized key.                                                                                         |
+| 409  | `VERSION_CONFLICT`          | Catalog edit and delete                          | The resource has changed. Refresh and try again.                                                                                      |
+| 409  | `CATALOG_CONFLICT`          | Catalog mutations                                | A related count, membership, order or other guarded value changed. Refresh the affected data before retrying.                         |
+| 409  | `LAST_OWNER`                | Edit user only                                   | Keep at least one active owner.                                                                                                       |
+| 409  | `ACCOUNT_LOCKED`            | Edit user only                                   | Reactivation requires operator password recovery.                                                                                     |
+| 413  | `FILE_TOO_LARGE`            | All mutations, including Access                  | The request body exceeds 8192 bytes. Reduce it.                                                                                       |
+| 415  | `UNSUPPORTED_MEDIA_TYPE`    | All JSON requests                                | Missing or incorrect `Content-Type`. Send `application/json`.                                                                         |
+| 422  | `VALIDATION_ERROR`          | All JSON requests and Catalog routes             | Check path UUID, query fields, required fields, types, limits and unexpected or repeated keys. An empty JSON object fails validation. |
+| 429  | `RATE_LIMITED`              | Sign-in only                                     | Wait for `Retry-After` seconds before the next attempt.                                                                               |
+| 503  | `SERVICE_UNAVAILABLE`       | All operations                                   | Check the API origin or retry later. Keep the request ID for diagnostics.                                                             |
 
 A network failure or 5xx response does not establish whether the user is signed out. Keep session state until it can be checked. Never log passwords or cookies.
 
@@ -347,6 +436,6 @@ Run `pnpm --silent openapi` in `orient-system-be` to print the OpenAPI 3.1 JSON 
 
 When generating a JavaScript client, check that the validator uses Unicode mode (`u`) for the `UserDTO.name` response pattern. It uses `\p{Cc}` to exclude control characters. Without Unicode mode, a validator can reject a valid name such as `Chen` and accept control characters.
 
-Category name patterns use explicit control and separator ranges for compatibility with validators that omit Unicode mode. Request schemas describe raw strings before trimming and decimal conversion. Response schemas describe the projected values. JSON Schema lengths or Unicode regex quantifiers can count code points differently from JavaScript UTF-16 units. The server checks trimmed lengths, nonempty normalized keys, numeric safety, timestamp precision and chronology, and database-dependent uniqueness and versions. It also handles blank-to-null conversion, byte limits and repeated fields. A generated validator alone cannot enforce all these rules.
+Catalog name and subtitle patterns use explicit control and separator ranges for compatibility with validators that omit Unicode mode. Request schemas describe raw strings before trimming and decimal conversion. Response schemas describe the projected values. JSON Schema lengths or Unicode regex quantifiers can count code points differently from JavaScript UTF-16 units. The server checks Unicode well-formedness, trimmed lengths, nonempty normalized keys, numeric safety, timestamp precision and chronology, and database-dependent uniqueness and versions. It also handles blank-to-null conversion, byte limits and repeated fields. A generated validator alone cannot enforce all these rules.
 
-The category handler checks duplicate JSON keys against Hono's cached original text. Parsing and reserializing would discard earlier occurrences. Escaped spellings such as `"n\u0061me"` and `"name"` denote the same key. This check assumes one flat object. Nested Product objects need per-object key tracking and must not reuse it unchanged.
+Catalog handlers check duplicate JSON keys against Hono's cached original text. Parsing and reserializing would discard earlier occurrences. Escaped spellings such as `"n\u0061me"` and `"name"` denote the same key. Each object has its own set of decoded keys. Both configurations may supply `isEnabled` once each. Structural characters inside strings are ignored.

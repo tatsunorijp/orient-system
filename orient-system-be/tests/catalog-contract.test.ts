@@ -170,6 +170,33 @@ test("normalize nullable text, trim before UTF-16 limits and keep multiline desc
   );
 });
 
+test("Catalog text and searches reject unpaired UTF-16 surrogates", () => {
+  for (const text of [
+    "\uD800",
+    "\uDC00",
+    "T\uD800ea",
+    "Tea\uDC00",
+    "\uDC00\uD800",
+  ]) {
+    for (const field of ["name", "subtitle", "description"]) {
+      const create = { name: "Tea", [field]: text };
+      const patch = { expectedVersion: 1, [field]: text };
+      rejects(catalog.createProductInput, create);
+      rejects(catalog.updateProductInput, patch);
+      rejects(catalog.productResponse, { data: { ...product, [field]: text } });
+      if (field !== "subtitle") {
+        rejects(catalog.createCategoryInput, create);
+        rejects(catalog.updateCategoryInput, patch);
+        rejects(catalog.categoryResponse, {
+          data: { ...category, [field]: text },
+        });
+      }
+    }
+    rejects(catalog.productsQuery, { q: text });
+    rejects(catalog.categoriesQuery, { q: text });
+  }
+});
+
 test("names and supplied searches need a nonempty Unicode lookup key", () => {
   for (const name of ["\u0301", "\u1ab0\u0308", " \u0301 \u2003 \u0300 "]) {
     rejects(catalog.createProductInput, { name });

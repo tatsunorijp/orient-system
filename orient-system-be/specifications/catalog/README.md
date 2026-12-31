@@ -8,7 +8,10 @@ Catalog supports independent restaurant installations: one product can be a menu
 
 | File                                                 | Use                                                                      |
 | ---------------------------------------------------- | ------------------------------------------------------------------------ |
-| [BE-03 — Categories API](phases/BE-03-Categories.md) | Current phase, scope and acceptance gates                                |
+| [BE-04 — Products API](phases/BE-04-Products.md)     | Active phase, scope and acceptance gates                                 |
+| [Products API](Products-API.md)                      | Product endpoints, read/write rules, concurrency and media boundary      |
+| [BE-04 tests](Testing-BE-04.md)                      | Product acceptance matrix                                                |
+| [BE-03 — Categories API](phases/BE-03-Categories.md) | Completed phase reference for shared dependencies                        |
 | [Categories API](Categories-API.md)                  | Category routes, behavior, persistence, security and transactional rules |
 | [BE-03 tests](Testing-BE-03.md)                      | Category acceptance matrix                                               |
 | [Models](Models.md)                                  | Domain objects, persistence and invariants                               |
@@ -19,16 +22,16 @@ Read the root and backend AGENTS.md first. Consult the backend README and perman
 
 ## Roadmap
 
-BE-01 and BE-02 are complete. The five [BE-03 operations](../../documents/API-Contract.md#categories) are implemented and awaiting review. The following roadmap describes planned scope, not a claim that later endpoints exist.
+BE-01 and BE-02 are complete. The five [BE-03 operations](../../documents/API-Contract.md#categories) are complete and integrated with the Manager. BE-04 is active; no product endpoint is claimed implemented yet. The following roadmap describes planned scope, not a claim that later endpoints exist.
 
-| Phase | Status        | Scope                                                                                     |
-| ----- | ------------- | ----------------------------------------------------------------------------------------- |
-| BE-01 | Complete      | Domain models, database schema/migrations, contracts and validation                       |
-| BE-02 | Complete      | Durable idempotency, guarded atomic writes, replay and 24-hour default retention          |
-| BE-03 | Active review | Categories API, counts, normalized name-only search, nullable unlinking and soft deletion |
-| BE-04 | Planned       | Products API, full administrative DTOs, filters, offset pagination, versioning            |
-| BE-05 | Planned       | Media operations, R2 bindings and recovery, product image association                     |
-| BE-06 | Planned       | Administrative/public menu, atomic ordering and backend quality review                    |
+| Phase | Status   | Scope                                                                                     |
+| ----- | -------- | ----------------------------------------------------------------------------------------- |
+| BE-01 | Complete | Domain models, database schema/migrations, contracts and validation                       |
+| BE-02 | Complete | Durable idempotency, guarded atomic writes, replay and 24-hour default retention          |
+| BE-03 | Complete | Categories API, counts, normalized name-only search, nullable unlinking and soft deletion |
+| BE-04 | Active   | Products API, full administrative DTOs, filters, offset pagination, versioning            |
+| BE-05 | Planned  | Media operations, R2 bindings and recovery, product image association                     |
+| BE-06 | Planned  | Administrative/public menu, atomic ordering and backend quality review                    |
 
 Frontend phases proceed separately. Orders, inventory movements, purchasing, financial history, recipe costing, offline storage and dedicated caching are out of scope. Future orders must validate current prices and stock and perform atomic, idempotent decrements.
 
