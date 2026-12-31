@@ -6,8 +6,8 @@ import {
   productResponse,
   productsResponse,
 } from "../packages/contracts/catalog.ts";
-import { api, origin, server } from "./harness.ts";
-import { admin, uuid } from "./categories-fixture.ts";
+import { api, error, origin, server } from "./harness.ts";
+import { admin, state, uuid } from "./categories-fixture.ts";
 import { both, collection, item, deletion } from "./products-fixture.ts";
 
 const list = openapi.paths[collection];
@@ -118,6 +118,7 @@ test("PROD-18 exactly five product operations, status mapping, roles, keys and s
   for (const op of [list.post, detail.patch])
     expect(op.requestBody.description).toMatch(/imageKey.*preserve/i);
   const generated = z.fromJSONSchema(create);
+  expect(generated.safeParse({ name: "Tea\uD800" }).success).toBe(true);
   expect(
     generated.safeParse({ ...both, name: " " + "茶".repeat(100) + " " })
       .success,
@@ -140,23 +141,96 @@ test("PROD-18 exactly five product operations, status mapping, roles, keys and s
     ).toBe(false);
 });
 
-test("PROD-02/18 bundled Worker success envelopes match all generated response schemas", async () => {
-  const request = async (method: string, path: string, body?: object) => {
-    const res = await server.getWorker().fetch(api + path, {
-      method,
-      headers: {
-        cookie: admin.cookie,
-        origin,
-        "Content-Type": json,
-        ...(method === "GET" ? {} : { "Idempotency-Key": uuid() }),
-      },
-      body: JSON.stringify(body),
-    });
-    expect(res.headers.get("Cache-Control")).toBe("no-store");
-    expect(res.headers.get("Access-Control-Allow-Origin")).toBe(origin);
-    z.uuid().parse(res.headers.get("X-Request-Id"));
-    return res;
+const request = async (
+  method: string,
+  path: string,
+  body?: object | string,
+  key = uuid(),
+) => {
+  const res = await server.getWorker().fetch(api + path, {
+    method,
+    headers: {
+      cookie: admin.cookie,
+      origin,
+      "Content-Type": json,
+      ...(method === "GET" ? {} : { "Idempotency-Key": key }),
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+  expect(res.headers.get("Cache-Control")).toBe("no-store");
+  expect(res.headers.get("Access-Control-Allow-Origin")).toBe(origin);
+  z.uuid().parse(res.headers.get("X-Request-Id"));
+  return res;
+};
+
+test("PROD-03 bundled Worker rejects escaped unpaired surrogates without D1 effects", async () => {
+  const created = await request("POST", collection, both);
+  expect(created.status).toBe(201);
+  const { id } = productResponse.parse(await created.json()).data;
+  const before = await state();
+  for (const [method, path, prefix] of [
+    ["POST", collection, "{"],
+    ["PATCH", item(id), '{"expectedVersion":1,'],
+  ]) {
+    for (const fields of [
+      '"name":"Tea\\uD800"',
+      '"name":"T\\uDC00ea"',
+      '"name":"Tea","subtitle":"Hot\\uDC00"',
+      '"name":"Tea","description":"A\\uDC00\\uD800B"',
+    ]) {
+      const res = await request(method, path, prefix + fields + "}");
+      await error(res, 422, "VALIDATION_ERROR");
+      expect(await state()).toEqual(before);
+    }
+    await error(
+      await request(method, path, '{"name":"\\uD80"}'),
+      400,
+      "INVALID_JSON",
+    );
+    expect(await state()).toEqual(before);
+  }
+});
+
+test("PROD-03/15 valid Unicode survives storage, literal search and same-key replay", async () => {
+  const key = uuid();
+  const fields = {
+    name: "Café Cafe\u0301 𠮷 🍣",
+    subtitle: "お茶",
+    description: "Hot\nCold",
   };
+  const first = await request("POST", collection, fields, key);
+  expect(first.status).toBe(201);
+  const bytes = await first.text();
+  const { data } = productResponse.parse(JSON.parse(bytes));
+  expect(data).toMatchObject(fields);
+  const saved = await state();
+  expect(saved.products).toMatchObject([
+    { ...fields, normalized_name: "cafe cafe 𠮷 🍣" },
+  ]);
+  expect(saved.records).toMatchObject([{ key, response_body: bytes }]);
+  const page = await request(
+    "GET",
+    collection + "?q=" + encodeURIComponent("CAFÉ 𠮷 🍣"),
+  );
+  expect(page.status).toBe(200);
+  expect(productsResponse.parse(await page.json()).data).toEqual([data]);
+  await error(
+    await request("POST", collection, { name: "Tea\uD800" }, key),
+    422,
+    "VALIDATION_ERROR",
+  );
+  const replay = await request(
+    "POST",
+    collection,
+    { ...fields, name: " " + fields.name + " " },
+    key,
+  );
+  expect(replay.status).toBe(201);
+  expect(await replay.text()).toBe(bytes);
+  expect(await state()).toEqual(saved);
+});
+
+test("PROD-02/18 bundled Worker success envelopes match all generated response schemas", async () => {
   const check = async (
     method: string,
     path: string,

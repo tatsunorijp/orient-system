@@ -69,6 +69,12 @@ Run `pnpm test tests/products-` for the full product slice or add `-t PROD-14` t
 - [Domain](../tests/products-domain.test.ts) and [writes](../tests/products-writes.test.ts) exercise configuration lifecycle, prices, exact thousandths, versioning, order, no-op, historical references and the image boundary.
 - [Concurrency](../tests/products-concurrency.test.ts) interleaves competing requests immediately before dispatch and injects trigger faults around real D1 writes. [Replay](../tests/products-replay.test.ts) checks prior snapshots, scope, expiry and lost acknowledgement with and without an available recovery lookup. Compare stored rows, revisions, audit and completion records after each fault.
 
+#### Catalog Unicode regression
+
+At the reviewed commit `00b3b0a`, the bundled Worker accepted separate raw product POSTs with `{"name":"Tea\uD800"}` and `{"name":"Tea\uDC00"}`. Each returned 201, committed one product, one `product.created` audit and one completion, and replayed the original escaped response byte for byte. On Wrangler 4.177.0 local D1, both `hex(name)` and `hex(normalized_name)` ended in `EDA080` for the high surrogate and `EDB080` for the low surrogate. Both column reads and the list GET decoded each invalid sequence as three U+FFFD characters. This observation is local to the harness.
+
+Run `pnpm test tests/catalog-contract.test.ts tests/categories-contract.test.ts tests/products-contract.test.ts`. Check decoded searches directly at the schema boundary because URL encoding can replace unpaired surrogates. The bundled Worker tests distinguish 422 field errors from 400 JSON syntax errors and compare products, categories, configurations, menu revision, business audits and replay records in isolated D1. Valid supplementary characters and accented display text must survive persistence, literal search and same-key replay.
+
 ## Staging validation
 
 [Target tests](../tests/staging.test.ts) exercise inventory, manifest, credential and remote D1 safeguards with fictional data. [HTTP tests](../tests/http.test.ts) exercise all five preflight methods, origin rejection, limits and response headers. After installing both packages run `pnpm staging dry-run --instance example --env staging` for local Worker bundling and Static Assets checks. See the [runbook](staging.md). The [real browser and Backend suite](../../specifications/peding-automated-integration-tests.md) is deferred.

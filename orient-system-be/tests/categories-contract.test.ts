@@ -10,7 +10,7 @@ import {
 } from "../packages/contracts/catalog.ts";
 import { errors as registry } from "../packages/contracts/errors.ts";
 import { openapi } from "../packages/contracts/openapi.ts";
-import { api, origin, server } from "./harness.ts";
+import { api, error, origin, server } from "./harness.ts";
 import {
   admin,
   collection,
@@ -328,6 +328,26 @@ test.each([
     expect(categoriesResponse.parse(result).data).toEqual([data]);
   },
 );
+
+test("CAT-07 unpaired surrogates pass structural schemas but fail before category writes", async () => {
+  const id = await seed();
+  const before = await state();
+  const create = { name: "Tea\uD800" };
+  const patch = { expectedVersion: 1, description: "Hot\uDC00" };
+  expect(generatedCreate.safeParse(create).success).toBe(true);
+  expect(generatedPatch.safeParse(patch).success).toBe(true);
+  await error(
+    await workerRequest("POST", collection, create),
+    422,
+    "VALIDATION_ERROR",
+  );
+  await error(
+    await workerRequest("PATCH", item(id), patch),
+    422,
+    "VALIDATION_ERROR",
+  );
+  expect(await state()).toEqual(before);
+});
 
 test("CAT-07 nullable descriptions, raw length limits, partial updates and version types", async () => {
   expect(createSchema).toMatchObject({

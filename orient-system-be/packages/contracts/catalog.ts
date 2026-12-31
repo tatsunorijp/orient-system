@@ -28,6 +28,8 @@ const trimmed = (limit: number) =>
     .string()
     .trim()
     .max(limit)
+    // In Unicode mode, only unpaired surrogates have category Cs.
+    .refine((text) => !/\p{Cs}/u.test(text))
     .refine((text) => text.length <= limit);
 const searchable = (limit: number) =>
   trimmed(limit)

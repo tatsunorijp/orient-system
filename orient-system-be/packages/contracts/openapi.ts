@@ -62,7 +62,7 @@ function schema(value: z.ZodType, io: "input" | "output" = "output") {
             : String.raw`[\s\S]`;
           const required = jsonSchema.minLength ? String.raw`(?=\S)` : "";
           jsonSchema.pattern = String.raw`^\s*${required}${chars}{0,${limit}}\s*$`;
-          jsonSchema.description = `Trim before measuring the ${limit} UTF-16 code unit limit.`;
+          jsonSchema.description = `Trim before measuring the ${limit} UTF-16 code unit limit. The server requires well-formed Unicode and rejects unpaired surrogates at runtime.`;
           delete jsonSchema.maxLength;
         }
       }

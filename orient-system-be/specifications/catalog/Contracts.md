@@ -6,6 +6,8 @@ Use the existing strict Zod schemas and inferred types in `packages/contracts/ca
 
 UUIDs, nullable UUIDs, trimmed text with limits and null normalization, safe integer money, scaled-quantity validation, inventory unit, boolean configuration flags, positive integer versions and ISO UTC dates. Use strict objects at every level. Reject unknown fields and wrong types instead of coercing JSON strings to numbers or booleans. Query string parsers may explicitly parse canonical decimal integers. All write schemas exclude server-owned fields. No `tenantId` or client-set `categoryName`, `productCount`, `stockStatus`, `imageUrl`, `sortOrder`, `id`, `createdAt`, `lastUpdatedAt`, `deletedAt`, `version`.
 
+Category and product names, descriptions, product subtitles and decoded `q` values must be well-formed Unicode. Reject unpaired UTF-16 surrogates at runtime before fingerprinting or planning a write. Valid pairs count as two UTF-16 code units. Keep this check out of generated schema patterns.
+
 ## Product inputs
 
 Illustrative TypeScript shapes (actual types inferred from schemas):

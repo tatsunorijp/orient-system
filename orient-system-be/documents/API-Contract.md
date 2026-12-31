@@ -227,11 +227,17 @@ Repeating the request with a revoked or missing cookie returns `401 UNAUTHENTICA
 
 Use an active session for every request. All three roles can read active categories. Only owners and admins can create, edit or delete them. Use a UUID for `{id}`. A missing or deleted category returns `404 NOT_FOUND` on a fresh detail, edit or delete request. Unknown and repeated query fields are invalid. Detail, creation and edit accept no query fields. JSON bodies must be flat objects with unique, known fields.
 
+### Catalog text
+
+Category and product names, descriptions, product subtitles and decoded `q` values must be well-formed Unicode. An unpaired UTF-16 surrogate in valid JSON such as `{"name":"Tea\uD800"}` returns `422 VALIDATION_ERROR` before replay lookup or write planning. Invalid JSON syntax, including an incomplete Unicode escape, returns `400 INVALID_JSON`. Valid pairs count as two UTF-16 code units. Trimming and search normalization leave the spelling and accents of the trimmed display text intact.
+
 ### Idempotent requests
 
 Send exactly one `Idempotency-Key` UUID header on each category or product mutation, including DELETE. For example, send `Idempotency-Key: 9a7db490-4488-43ff-b6df-4b3f3c024203` on the create request below. Generate a new key for each new action. Reads and Access operations need no key.
 
 If delivery is uncertain or the server returns 503, retry the same path, parsed query and semantic body with the original key within 24 hours of completion. The scope is the installation, authorized staff profile, operation and key. A new session for that profile can recover the original status and body, including a historical `productCount` or product snapshot or an empty 204. Authorization runs again before replay. Current existence and versions are checked only on a miss. A replay gets a fresh request ID and leaves expiry unchanged. Different input under a live key conflicts. Reconcile before retrying after expiry or across incompatible releases. See [decision 005](005-idempotency.md#release-compatibility).
+
+Well-formed requests keep their existing fingerprints and replay behavior. A retry containing a previously accepted unpaired surrogate now fails validation even with the original key. A matching stored snapshot that fails the current text checks returns `503 SERVICE_UNAVAILABLE`. Existing rows and records are unchanged. Reconcile any uncertain historical write against current data before submitting corrected text.
 
 ### Create category
 
@@ -310,6 +316,8 @@ The trimmed name must be 1–100 UTF-16 code units, contain no controls or line 
 ## Products
 
 All active staff roles can read the complete administrative product, including purchase price. Only owners and admins can create, edit or delete. Follow the [idempotency rules](#idempotent-requests) for all three mutations. Use a UUID for `{id}`. A fresh request for a missing or deleted product returns `404 NOT_FOUND`. Only list and delete take query parameters. Repeated and unknown parameters are invalid.
+
+The [Catalog text rules](#catalog-text) apply to product writes and name searches.
 
 ### Read product
 
@@ -428,6 +436,6 @@ Run `pnpm --silent openapi` in `orient-system-be` to print the OpenAPI 3.1 JSON 
 
 When generating a JavaScript client, check that the validator uses Unicode mode (`u`) for the `UserDTO.name` response pattern. It uses `\p{Cc}` to exclude control characters. Without Unicode mode, a validator can reject a valid name such as `Chen` and accept control characters.
 
-Catalog name and subtitle patterns use explicit control and separator ranges for compatibility with validators that omit Unicode mode. Request schemas describe raw strings before trimming and decimal conversion. Response schemas describe the projected values. JSON Schema lengths or Unicode regex quantifiers can count code points differently from JavaScript UTF-16 units. The server checks trimmed lengths, nonempty normalized keys, numeric safety, timestamp precision and chronology, and database-dependent uniqueness and versions. It also handles blank-to-null conversion, byte limits and repeated fields. A generated validator alone cannot enforce all these rules.
+Catalog name and subtitle patterns use explicit control and separator ranges for compatibility with validators that omit Unicode mode. Request schemas describe raw strings before trimming and decimal conversion. Response schemas describe the projected values. JSON Schema lengths or Unicode regex quantifiers can count code points differently from JavaScript UTF-16 units. The server checks Unicode well-formedness, trimmed lengths, nonempty normalized keys, numeric safety, timestamp precision and chronology, and database-dependent uniqueness and versions. It also handles blank-to-null conversion, byte limits and repeated fields. A generated validator alone cannot enforce all these rules.
 
 Catalog handlers check duplicate JSON keys against Hono's cached original text. Parsing and reserializing would discard earlier occurrences. Escaped spellings such as `"n\u0061me"` and `"name"` denote the same key. Each object has its own set of decoded keys. Both configurations may supply `isEnabled` once each. Structural characters inside strings are ignored.
