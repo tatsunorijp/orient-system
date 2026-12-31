@@ -6,7 +6,7 @@ export const errors = {
     "This key was already used for a different request.",
   ],
   CATEGORY_NAME_CONFLICT: [409, "An active category already uses this name."],
-  VERSION_CONFLICT: [409, "The category has changed. Refresh and try again."],
+  VERSION_CONFLICT: [409, "The resource has changed. Refresh and try again."],
   CATALOG_CONFLICT: [409, "The catalog has changed. Refresh and try again."],
   INVALID_JSON: [400, "Malformed JSON."],
   UNAUTHENTICATED: [401, "Sign in to continue."],

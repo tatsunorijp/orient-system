@@ -221,7 +221,7 @@ test("CAT-08 separate installation and no unrelated catalog endpoints", async ()
   expect(cross.status).toBe(401);
   for (const path of [
     "/api/v1/public/categories",
-    "/api/v1/admin/products",
+    "/api/v1/public/products",
     "/api/v1/admin/menu",
     "/api/v1/admin/media",
     "/api/v1/admin/test-only",

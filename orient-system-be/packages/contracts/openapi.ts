@@ -1,5 +1,10 @@
 import { z } from "zod";
 import {
+  productsQuery,
+  productsResponse,
+  productResponse,
+  createProductInput,
+  updateProductInput,
   categoriesQuery,
   categoriesResponse,
   catalogId,
@@ -26,15 +31,18 @@ import {
 
 // Some JSON Schema consumers (including Zod 4.6's importer) compile
 // patterns without Unicode mode. These ranges are exactly Cc, LS and PS.
-const categoryNameCharacter = String.raw`[^\u0000-\u001f\u007f-\u009f\u2028\u2029]`;
+const catalogNameCharacter = String.raw`[^\u0000-\u001f\u007f-\u009f\u2028\u2029]`;
 
 function schema(value: z.ZodType, io: "input" | "output" = "output") {
   const result = z.toJSONSchema(value, {
     io,
     override({ zodSchema, jsonSchema }) {
       if (io === "output") {
-        if (zodSchema === createCategoryInput.shape.name) {
-          jsonSchema.pattern = `^${categoryNameCharacter}+$`;
+        if (
+          zodSchema === createCategoryInput.shape.name ||
+          zodSchema === createProductInput.shape.subtitle.unwrap().unwrap()
+        ) {
+          jsonSchema.pattern = `^${catalogNameCharacter}+$`;
         }
         return;
       }
@@ -42,18 +50,24 @@ function schema(value: z.ZodType, io: "input" | "output" = "output") {
       if (
         value === createCategoryInput ||
         value === updateCategoryInput ||
-        value === categoriesQuery
+        value === categoriesQuery ||
+        value === productsQuery ||
+        value === createProductInput ||
+        value === updateProductInput
       ) {
         if (jsonSchema.type === "string" && jsonSchema.maxLength) {
           const limit = jsonSchema.maxLength;
           const chars = jsonSchema.pattern
-            ? categoryNameCharacter
+            ? catalogNameCharacter
             : String.raw`[\s\S]`;
           const required = jsonSchema.minLength ? String.raw`(?=\S)` : "";
           jsonSchema.pattern = String.raw`^\s*${required}${chars}{0,${limit}}\s*$`;
           jsonSchema.description = `Trim before measuring the ${limit} UTF-16 code unit limit.`;
           delete jsonSchema.maxLength;
         }
+      }
+      if (value === updateProductInput && jsonSchema.type === "object") {
+        jsonSchema.minProperties = 1;
       }
       if (zodSchema === email) {
         const limit = email.out.maxLength;
@@ -193,7 +207,7 @@ const origin = {
   schema: { type: "string" as const, format: "uri" },
 };
 const profile = success(z.strictObject({ data: userDTO }));
-const categoryId = {
+const resourceId = {
   name: "id",
   in: "path",
   required: true,
@@ -214,9 +228,17 @@ const key = {
 };
 const listFields = schema(categoriesQuery, "input").properties!;
 const versionField = schema(deleteQuery.shape.expectedVersion, "input");
-const categoryRead = [...protectedErrors, "VALIDATION_ERROR"] as const;
-const categoryWrite = [
-  ...categoryRead,
+const expectedVersion = {
+  name: "expectedVersion",
+  in: "query",
+  required: true,
+  description:
+    "Canonical decimal from 1 through 9007199254740991. The server checks the numeric range.",
+  schema: { ...versionField, pattern: "^[1-9][0-9]*$" },
+};
+const catalogRead = [...protectedErrors, "VALIDATION_ERROR"] as const;
+const catalogWrite = [
+  ...catalogRead,
   "FORBIDDEN",
   "FILE_TOO_LARGE",
   "IDEMPOTENCY_KEY_REQUIRED",
@@ -224,25 +246,43 @@ const categoryWrite = [
   "IDEMPOTENCY_CONFLICT",
   "CATALOG_CONFLICT",
 ] as const;
-const categoryJson = [
-  ...categoryWrite,
+const catalogJson = [
+  ...catalogWrite,
   "INVALID_JSON",
   "UNSUPPORTED_MEDIA_TYPE",
-  "CATEGORY_NAME_CONFLICT",
 ] as const;
+const categoryJson = [...catalogJson, "CATEGORY_NAME_CONFLICT"] as const;
 const categoryBody = (input: z.ZodType, minProperties: number) => ({
   required: true,
   description:
     "JSON up to 8192 bytes. No unknown or duplicate fields. Trim text before validation. The server checks UTF-16 lengths and normalized keys. Name must be single-line, at most 100 UTF-16 code units and nonempty after normalization. Description accepts null or up to 1000 UTF-16 code units. Blank descriptions become null.",
   content: json({ ...schema(input, "input"), minProperties }),
 });
+const productFields = schema(productsQuery, "input").properties!;
+function productBody(
+  input: typeof createProductInput | typeof updateProductInput,
+) {
+  const body = schema(input, "input");
+  const create = input === createProductInput;
+  body.minProperties = create ? 1 : 2;
+  body.properties!.imageKey = {
+    type: "null",
+    ...(create ? { default: null } : {}),
+  };
+  return {
+    required: true,
+    description:
+      "JSON up to 8192 bytes. Reject unknown and duplicate keys within each object. Trim text and convert blank subtitle or description to null. Name must normalize to a nonempty key. Name and subtitle are single-line. Category must be active or null. Image association is deferred. Omit imageKey to preserve an existing pair. Null is allowed only without an image. Prices are nullable integer minor units. Enabled menu requires salePrice, including when unavailable. Quantity and minimum are whole for unit and pair, otherwise at most three decimal places. The server validates the merged state.",
+    content: json(body),
+  };
+}
 export const openapi = {
   openapi: "3.1.0",
   info: {
     title: "Orient Manager API",
-    version: "1.2.0",
+    version: "1.3.0",
     description:
-      "Send credentials with requests. Only the exact Manager origin may use credentialed CORS and read X-Request-Id and Retry-After when present. OPTIONS preflight returns 204. Only category mutations allow Idempotency-Key alongside Content-Type. Category operations reject repeated and unknown query fields. Non-local HTTPS responses also include Strict-Transport-Security. The session expires seven days after login without refresh. Error envelopes include the response request ID except for native login denial.",
+      "Send credentials with requests. Only the exact Manager origin may use credentialed CORS and read X-Request-Id and Retry-After when present. OPTIONS preflight returns 204. Only category and product mutations allow Idempotency-Key alongside Content-Type. Category and product operations reject repeated and unknown query fields. VERSION_CONFLICT means the resource has changed. Refresh and try again. Non-local HTTPS responses also include Strict-Transport-Security. The session expires seven days after login without refresh. Error envelopes include the response request ID except for native login denial.",
   },
   components: {
     securitySchemes: {
@@ -280,7 +320,7 @@ export const openapi = {
           },
         ],
         responses: {
-          ...failures(categoryRead),
+          ...failures(catalogRead),
           200: success(categoriesResponse),
         },
       },
@@ -301,9 +341,9 @@ export const openapi = {
         operationId: "getCategory",
         description:
           "Owner, admin or user. One active category with its active product count. No query fields.",
-        parameters: [{ ...origin, required: false }, categoryId],
+        parameters: [{ ...origin, required: false }, resourceId],
         responses: {
-          ...failures([...categoryRead, "NOT_FOUND"]),
+          ...failures([...catalogRead, "NOT_FOUND"]),
           200: success(categoryResponse),
         },
       },
@@ -311,7 +351,7 @@ export const openapi = {
         operationId: "updateCategory",
         description:
           "Owner or admin only. Supply expectedVersion and at least one of name or description. Omission preserves fields. Unchanged values preserve the version. No query fields.",
-        parameters: [origin, categoryId, key],
+        parameters: [origin, resourceId, key],
         requestBody: categoryBody(updateCategoryInput, 2),
         responses: {
           ...failures([...categoryJson, "NOT_FOUND", "VERSION_CONFLICT"]),
@@ -322,21 +362,95 @@ export const openapi = {
         operationId: "deleteCategory",
         description:
           "Owner or admin only. No body. Soft-delete and unlink all active products. Append enabled menu members to the uncategorized group in prior order.",
+        parameters: [origin, resourceId, key, expectedVersion],
+        responses: {
+          ...failures([...catalogWrite, "NOT_FOUND", "VERSION_CONFLICT"]),
+          204: { description: "Deleted. Empty response.", headers },
+        },
+      },
+    },
+    "/api/v1/admin/products": {
+      get: {
+        operationId: "listProducts",
+        description:
+          "Owner, admin or user. Active products including purchase price, ordered by normalized name then ID. Combine filters with AND. Total counts all matches before pagination. Stock is not_tracked for missing or disabled inventory, out_of_stock at zero, low_stock at or below a non-null minimum, otherwise in_stock.",
         parameters: [
-          origin,
-          categoryId,
-          key,
+          { ...origin, required: false },
           {
-            name: "expectedVersion",
+            name: "q",
             in: "query",
-            required: true,
+            schema: productFields.q,
             description:
-              "Canonical decimal from 1 through 9007199254740991. The server checks the numeric range.",
-            schema: { ...versionField, pattern: "^[1-9][0-9]*$" },
+              "Literal name substring only. Trim, remove combining marks and lowercase. Requires a nonempty normalized key and at most 100 trimmed UTF-16 code units.",
+          },
+          {
+            name: "categoryId",
+            in: "query",
+            schema: productFields.categoryId,
+            description:
+              "Exact category UUID or uncategorized for null assignments.",
+          },
+          {
+            name: "status",
+            in: "query",
+            schema: productFields.status,
+            description:
+              "menu includes enabled members regardless of availability or stock. not_menu includes absent or disabled membership. Stock filters require enabled tracking. Zero takes precedence over low stock.",
+          },
+          {
+            name: "offset",
+            in: "query",
+            schema: productFields.offset,
+            description:
+              "Canonical decimal from 0 through 9007199254740991, default 0.",
+          },
+          {
+            name: "limit",
+            in: "query",
+            schema: productFields.limit,
+            description: "Page size, default 25.",
           },
         ],
+        responses: { ...failures(catalogRead), 200: success(productsResponse) },
+      },
+      post: {
+        operationId: "createProduct",
+        description:
+          "Owner or admin only. No query fields. Repeated names allowed. Omitted nullable fields and configurations default to null. First menu availability defaults to true and minimum stock to null.",
+        parameters: [origin, key],
+        requestBody: productBody(createProductInput),
+        responses: { ...failures(catalogJson), 201: success(productResponse) },
+      },
+    },
+    "/api/v1/admin/products/{id}": {
+      get: {
+        operationId: "getProduct",
+        description:
+          "Owner, admin or user. Full active product including purchase price and derived stock status. No query fields.",
+        parameters: [{ ...origin, required: false }, resourceId],
         responses: {
-          ...failures([...categoryWrite, "NOT_FOUND", "VERSION_CONFLICT"]),
+          ...failures([...catalogRead, "NOT_FOUND"]),
+          200: success(productResponse),
+        },
+      },
+      patch: {
+        operationId: "updateProduct",
+        description:
+          "Owner or admin only. No query fields. Require expectedVersion and at least one change. Nested changes must be nonempty. Omission preserves values. Disable to retain configuration, null cannot remove it. First configuration requires isEnabled and, for inventory, unit and stockQuantity. Availability defaults to true and minimum to null. Changing unit requires explicit stockQuantity and minimumStock, plus purchasePrice if previously set. Unchanged values preserve version and time.",
+        parameters: [origin, resourceId, key],
+        requestBody: productBody(updateProductInput),
+        responses: {
+          ...failures([...catalogJson, "NOT_FOUND", "VERSION_CONFLICT"]),
+          200: success(productResponse),
+        },
+      },
+      delete: {
+        operationId: "deleteProduct",
+        description:
+          "Owner or admin only. No body. Soft-delete the active product, retaining configurations, category and image history.",
+        parameters: [origin, resourceId, key, expectedVersion],
+        responses: {
+          ...failures([...catalogWrite, "NOT_FOUND", "VERSION_CONFLICT"]),
           204: { description: "Deleted. Empty response.", headers },
         },
       },

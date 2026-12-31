@@ -6,13 +6,13 @@ Status: active implementation specification. The Catalog schema, product contrac
 
 All paths below are relative to /api/v1. Use the existing protected Manager middleware, verified actor, no-store, request IDs, credentialed CORS, origin policy and error envelope. All active roles can read full administrative product DTOs, including purchase price. Only owner/admin may write. The pending platform-owner policy does not change these permissions.
 
-| Method | Path | Input | Success |
-| --- | --- | --- | --- |
-| GET | /admin/products | productsQuery | 200 productsResponse |
-| GET | /admin/products/:id | canonical catalog UUID, no query | 200 productResponse |
-| POST | /admin/products | createProductInput, no query | 201 productResponse |
-| PATCH | /admin/products/:id | updateProductInput, no query | 200 productResponse |
-| DELETE | /admin/products/:id | deleteQuery, no body | 204 empty |
+| Method | Path                | Input                            | Success              |
+| ------ | ------------------- | -------------------------------- | -------------------- |
+| GET    | /admin/products     | productsQuery                    | 200 productsResponse |
+| GET    | /admin/products/:id | canonical catalog UUID, no query | 200 productResponse  |
+| POST   | /admin/products     | createProductInput, no query     | 201 productResponse  |
+| PATCH  | /admin/products/:id | updateProductInput, no query     | 200 productResponse  |
+| DELETE | /admin/products/:id | deleteQuery, no body             | 204 empty            |
 
 Require Idempotency-Key on all three mutations and only opt those exact method/path pairs into keyed preflight, as for categories. Reuse canonical UUID parsing, duplicate query rejection and strict schema validation. Do not coerce JSON values. Keep the 8192-byte JSON body limit; verify that the actual supported inputs and transport contract fit, and return the existing size error when exceeded. Do not raise limits silently. Register exactly these five new operations in the existing OpenAPI document with the correct input/output schemas, status, role, refinements and error responses. Preserve all existing operations.
 
@@ -28,13 +28,13 @@ Reuse productsQuery and ProductDTO. q is optional name-only normalized literal s
 
 Category filter: omitted = all; UUID = exact active assignment; uncategorized = category_id IS NULL. Reject invalid filter values and duplicate/unknown query keys. A syntactically valid UUID without matching active products can return an empty page. All supplied filters combine with AND.
 
-| status | Predicate on non-deleted product |
-| --- | --- |
-| omitted | All |
-| menu | menu exists and isEnabled is true (including manually unavailable and out-of-stock) |
-| not_menu | menu missing or disabled |
-| low_stock | inventory enabled, quantity positive, minimum non-null, quantity <= minimum |
-| out_of_stock | inventory enabled, quantity zero |
+| status       | Predicate on non-deleted product                                                    |
+| ------------ | ----------------------------------------------------------------------------------- |
+| omitted      | All                                                                                 |
+| menu         | menu exists and isEnabled is true (including manually unavailable and out-of-stock) |
+| not_menu     | menu missing or disabled                                                            |
+| low_stock    | inventory enabled, quantity positive, minimum non-null, quantity <= minimum         |
+| out_of_stock | inventory enabled, quantity zero                                                    |
 
 Do filtering in SQL, using scaled stock columns and exact null/boolean semantics. Order by normalized name then ID. Offset default 0, nonnegative safe integer; limit 10/25/50, default 25. Return matching total before slicing, even for empty pages beyond the end; echo validated offset and limit. Fetch page and total consistently using the established read-batch pattern, with the same predicate. No in-memory pagination, N+1, unbounded product download or public/menu routes.
 

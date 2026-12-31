@@ -52,7 +52,7 @@ const workerRequest = (method: string, path: string, body?: unknown) =>
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 
-test("CAT-07 bundled Worker responses and wire schemas match the ten published operations", async () => {
+test("CAT-07 bundled Worker responses and wire schemas match the fifteen published operations", async () => {
   const errors: Record<string, readonly [number, string]> = registry;
   const paths = openapi.paths;
   expect(openapi.openapi).toBe("3.1.0");
@@ -73,7 +73,7 @@ test("CAT-07 bundled Worker responses and wire schemas match the ten published o
     "updateCategory",
     "deleteCategory",
   ]);
-  expect(Object.values(paths).flatMap((p) => Object.keys(p))).toHaveLength(10);
+  expect(Object.values(paths).flatMap((p) => Object.keys(p))).toHaveLength(15);
   expect(Object.keys(list).sort()).toEqual(["get", "post"]);
   expect(Object.keys(detail).sort()).toEqual(["delete", "get", "patch"]);
   for (const op of [

@@ -1,9 +1,6 @@
+import { CatalogRequestError, execute } from "./execute.ts";
 import { normalizedName } from "../../../../../../packages/catalog/values.ts";
-import {
-  PreconditionFailed,
-  type IdempotentWrite,
-  type WriteContext,
-} from "../../idempotency/index.ts";
+import type { IdempotentWrite, WriteContext } from "../../idempotency/index.ts";
 import type { CountedCategory, CategoryFields } from "../domain/category.ts";
 
 type Page = { q?: string; offset: number; limit: 10 | 25 | 50 };
@@ -28,41 +25,6 @@ interface CategoryWrites {
   remove: IdempotentWrite<Deletion>;
 }
 
-export class CategoryError extends Error {
-  readonly code:
-    | "NOT_FOUND"
-    | "VERSION_CONFLICT"
-    | "CATEGORY_NAME_CONFLICT"
-    | "CATALOG_CONFLICT";
-  constructor(code: CategoryError["code"]) {
-    super(code);
-    this.code = code;
-  }
-}
-
-// The write port reconciles a possible winner before exposing any assertion.
-async function execute<T extends Creation | Edit | Deletion>(
-  port: IdempotentWrite<T>,
-  context: WriteContext,
-  input: T,
-) {
-  try {
-    return await port.execute(context, input);
-  } catch (error) {
-    if (error instanceof PreconditionFailed) {
-      switch (error.reason) {
-        case "VERSION_MISMATCH":
-          throw new CategoryError("VERSION_CONFLICT");
-        case "UNIQUE_CONFLICT":
-          throw new CategoryError("CATEGORY_NAME_CONFLICT");
-        case "MEMBERSHIP_CHANGED":
-          throw new CategoryError("CATALOG_CONFLICT");
-      }
-    }
-    throw error;
-  }
-}
-
 export function categoryOperations(
   reads: CategoryReads,
   writes: CategoryWrites,
@@ -73,7 +35,7 @@ export function categoryOperations(
     },
     async detail(id: string) {
       const category = await reads.find(id);
-      if (!category) throw new CategoryError("NOT_FOUND");
+      if (!category) throw new CatalogRequestError("NOT_FOUND");
       return category;
     },
     create: (context: WriteContext, body: Creation["body"]) =>

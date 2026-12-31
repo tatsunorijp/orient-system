@@ -2,7 +2,7 @@
 
 ## Guarantee and scope
 
-For a verified staff profile, a stable versioned operation and one client UUID, at most one business effect commits during retention in this installation's D1 database. Delivery can fail after commit. A new verified session for the same profile can recover the success if still authorized. Other staff, operations and installations have independent scopes. The three [category mutations](API-Contract.md#categories) use this executor in production code. Access keeps its current contract.
+For a verified staff profile, a stable versioned operation and one client UUID, at most one business effect commits during retention in this installation's D1 database. Delivery can fail after commit. A new verified session for the same profile can recover the success if still authorized. Other staff, operations and installations have independent scopes. The six [category](API-Contract.md#categories) and [product](API-Contract.md#products) mutations use this executor in production code. Access keeps its current contract.
 
 Migration `0005_idempotency` adds `idempotency_records` with that composite primary key and an expiry index. The actor foreign key restricts hard deletion until cleanup. Normal deactivation retains protection. Rows have only a SHA-256 request digest, success status and minimal response body, creation time and expiry in addition to the scope. There are no durable reservations, error results, session identifiers or request bodies. Apply the additive migration before enabling this Worker and keep prior triggers intact. Treat exports and backups as sensitive. Restoring an earlier database can erase replay protection along with other writes. Reconcile uncertain activity before reopening writes after recovery.
 
@@ -65,7 +65,7 @@ The [category writes](../apps/api/src/modules/catalog/infrastructure/writes.ts) 
 
 Every effective change writes one `category.created`, `category.updated` or `category.deleted` audit. Postconditions run after audit triggers. Replays return the recorded snapshot without consulting the current category, membership or version. Omitted PATCH fields remain distinct from explicit null. No-op and effective edits both protect the count even if a concurrent assignment leaves the category version unchanged.
 
-The [application mapping](../apps/api/src/modules/catalog/application/categories.ts) translates `VERSION_MISMATCH` to `VERSION_CONFLICT`, `UNIQUE_CONFLICT` to `CATEGORY_NAME_CONFLICT` and `MEMBERSHIP_CHANGED` to `CATALOG_CONFLICT` after authoritative recovery. A fresh missing or deleted target yields `NOT_FOUND`. A stale supplied version or changed preflight cardinality yields its corresponding conflict. Unexpected row counts, postcondition failures, unrecognized SQL errors and unrepresentable plans remain `SERVICE_UNAVAILABLE`.
+The [application mapping](../apps/api/src/modules/catalog/application/execute.ts) translates `VERSION_MISMATCH` to `VERSION_CONFLICT`, `UNIQUE_CONFLICT` to `CATEGORY_NAME_CONFLICT` and `MEMBERSHIP_CHANGED` to `CATALOG_CONFLICT` after authoritative recovery. A fresh missing or deleted target yields `NOT_FOUND`. A stale supplied version or changed preflight cardinality yields its corresponding conflict. Unexpected row counts, postcondition failures, unrecognized SQL errors and unrepresentable plans remain `SERVICE_UNAVAILABLE`.
 
 ### Category membership proofs
 
@@ -77,6 +77,22 @@ The [production adapter](../apps/api/src/modules/catalog/infrastructure/members.
 - The two sequences together may use at most 496 KiB (507,904 bytes), reserving 16 KiB of the executor's 512 KiB string budget for other bindings. The compiler still checks all statement, binding, byte and direct-row limits. Numeric widths and nullable flags change the encoded size. The byte budget can bind well before 10,000 rows. An oversized plan returns 503 before dispatch without truncation or a new business limit.
 
 The earlier [BE-02 example](../tests/idempotency-category.test.ts) exercises the shared executor with a test-only operation and a single bound tuple array. It assigns positions to all members. The production adapter uses the chunked representation and menu-only ordering above. [Production acceptance tests](../tests/categories-delete.test.ts) exercise the actual DELETE path.
+
+## Production product adapter
+
+The [product planner](../apps/api/src/modules/catalog/infrastructure/product-writes.ts) uses three owner/admin operations. Each effective change records one audit with action, actor, resource, request ID and database time. Sessions, credentials and payloads stay out of audit metadata.
+
+| Operation                   | Fingerprinted request                                                                        | Completion                                             |
+| --------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `catalog.product.create.v1` | POST with normalized input and creation defaults                                             | `product.created`, 201 with the full product           |
+| `catalog.product.update.v1` | PATCH with ID, expected version and supplied changes, preserving nested omission versus null | `product.updated` on change, 200 with the full product |
+| `catalog.product.delete.v1` | DELETE with ID, parsed version query and null body                                           | `product.deleted`, 204 with SQL NULL                   |
+
+Planning uses advisory reads only after an authorized miss. The batch checks the active version before the [complete prior state](../apps/api/src/modules/catalog/infrastructure/product-statements.ts), including nullable fields, configuration absence or exact values, normalized name and active category display name. A new assignment needs a separate active reference check. Initial invalid assignments or invalid merges give `VALIDATION_ERROR`. After reconciliation, version drift gives `VERSION_CONFLICT` and proven reference, configuration or order drift gives `CATALOG_CONFLICT`. A matching no-op uses both prior-state checks and stores only the snapshot.
+
+An append checks the exact tail by ID and position or proves the sequence empty. The incoming ID is absent from that destination sequence before an append, so excluding it permits the same proof after the write. This catches non-menu tail changes even when the singleton is untouched. Only structural changes read, guard and advance the singleton. A transaction changes at most four business rows, one each for the product, menu, inventory and order. Each step requires exactly one direct change. Unchanged configurations get no write.
+
+After audit triggers, verify the full resulting state, including the source values for derived fields, predecessor and any new revision and timestamp. Only then can the executor store the validated response under its final permission check. A postcondition failure rolls back as a service failure. A replay returns the original response bytes, including historical category name and prices, without re-reading the current product. D1 atomicity ends at the database boundary. Images remain read-only pending BE-05.
 
 ## Release compatibility
 
@@ -101,6 +117,6 @@ Each replay cleanup statement selects at most 500 expired rowids ordered by inde
 
 ## Adoption gates
 
-- **BE-04 and BE-06** must guard merged configuration, prices, references and all derived DTO inputs, including complete membership for reorder. Follow [Catalog persistence](004-catalog-persistence.md). Prove set predicates and the one-audit policy for each operation. Never split a logical operation into separate batches. If resource permissions become finer than role, extend both read and write checks first.
+- **BE-06** must guard the order revision, complete membership for reorder and all derived DTO inputs. Follow [Catalog persistence](004-catalog-persistence.md). Prove set predicates and the one-audit policy for each operation. Never split a logical operation into separate batches. If resource permissions become finer than role, extend both read and write checks first.
 - **BE-05** needs validated metadata and an actual byte digest in the fingerprint, plus durable cross-resource recovery, stable object keys, conditional operations, reference checks and compensation. Multipart boundaries and file lengths cannot establish identity. D1 atomicity covers no object storage operations.
 - Orders and financial workflows may require durable business uniqueness and different retention. The 24-hour window alone cannot protect them indefinitely.

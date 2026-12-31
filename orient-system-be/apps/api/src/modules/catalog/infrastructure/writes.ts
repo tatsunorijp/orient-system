@@ -1,3 +1,4 @@
+import { CatalogRequestError } from "../application/execute.ts";
 import { sql } from "drizzle-orm";
 import { normalizedName } from "../../../../../../packages/catalog/values.ts";
 import { administrators } from "../../access/index.ts";
@@ -7,7 +8,6 @@ import {
   type WritePlan,
 } from "../../idempotency/index.ts";
 import {
-  CategoryError,
   type CategoryReads,
   type Creation,
   type Edit,
@@ -53,8 +53,8 @@ function unchanged(row: CountedCategory): [Assertion, Assertion] {
   ];
 }
 
-function rejected(code: CategoryError["code"]): WritePlan {
-  return { kind: "rejected", error: new CategoryError(code) };
+function rejected(code: CatalogRequestError["code"]): WritePlan {
+  return { kind: "rejected", error: new CatalogRequestError(code) };
 }
 
 export function categoryWrites(

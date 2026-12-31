@@ -36,12 +36,17 @@ type Configuration = Pick<
   Product,
   "menu" | "inventory" | "purchasePrice" | "salePrice"
 >;
-type Changes = Partial<Pick<Configuration, "purchasePrice" | "salePrice">> & {
+export type ConfigurationChanges = Partial<
+  Pick<Configuration, "purchasePrice" | "salePrice">
+> & {
   menu?: Partial<MenuConfiguration> | null;
   inventory?: Partial<InventoryConfiguration> | null;
 };
 
-function mergeMenu(current: Configuration["menu"], change: Changes["menu"]) {
+function mergeMenu(
+  current: Configuration["menu"],
+  change: ConfigurationChanges["menu"],
+) {
   if (change === undefined) return current;
   if (change === null) {
     if (current) throw new CatalogError("MENU_REMOVAL_FORBIDDEN");
@@ -55,7 +60,7 @@ function mergeMenu(current: Configuration["menu"], change: Changes["menu"]) {
   };
 }
 
-function mergeInventory(current: Configuration, change: Changes) {
+function mergeInventory(current: Configuration, change: ConfigurationChanges) {
   const previous = current.inventory;
   const patch = change.inventory;
   if (patch === undefined) return previous;
@@ -89,7 +94,7 @@ function mergeInventory(current: Configuration, change: Changes) {
 // metadata belong to the guarded write, outside this policy.
 export function mergeConfiguration(
   current: Configuration,
-  change: Changes,
+  change: ConfigurationChanges,
 ): Configuration {
   const next = {
     menu: mergeMenu(current.menu, change.menu),
