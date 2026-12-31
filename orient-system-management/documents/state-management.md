@@ -151,3 +151,7 @@ The [app subscription](../src/features/auth/sessionSync.ts) uses one origin-scop
 A receiver immediately discards private work and replaces identity with an unverified result. The active session query checks the Backend after any local writer finishes. An inactive query verifies on next entry. Notices queued together share a read. A newer change cancels an obsolete read. A check started without verified identity cannot echo a notification. The listener, timer and channel are disposed on unmount, including Strict Mode replay.
 
 If BroadcastChannel is unavailable, the visible signed-out page checks again on visibility restoration. Verified pages keep their ordinary focus, reconnect and expiry checks. Back-forward cache restoration triggers reconciliation. There is no storage fallback. Synchronization is best effort across separate tabs and late cookie delivery remains possible. The Backend checks each protected request. See [session delivery](../../orient-system-be/documents/003-session-delivery.md).
+
+## Pending Catalog UX refinements
+
+The [post-staging UX specification](../specifications/catalog/Catalog-UX-Refinements.md) records the planned 500 ms remote search debounce, derived form validity/dirty state and proposed fresh-detail editor transition after confirmed create/update. The current 300 ms debounce and existing editor lifecycle above remain authoritative until the refinements are implemented. Preserve captured session scope, authoritative detail reads, resource invalidation and safe write admission.

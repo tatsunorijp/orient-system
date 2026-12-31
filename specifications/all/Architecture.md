@@ -193,3 +193,7 @@ Detailed permissions, financial discrepancies, default payment deadlines and pai
 - [Resend — pricing](https://resend.com/pricing) (reviewed December 22, 2026 as a future option, limits subject to change).
 
 These documents are references. Confirm final versions, compatibility, and costs before implementation.
+
+## Post-staging planning note
+
+The [post-staging roadmap](../Post-Staging-Roadmap.md) records planned Catalog phases, [release identification](../Release-Identification.md) and [platform owner provisioning](../../orient-system-be/specifications/access/Platform-Owner-Provisioning.md). These are future work; preserve existing independent builds, current role policies, manual deployment safeguards and private per-installation resources until an approved implementation changes them.
