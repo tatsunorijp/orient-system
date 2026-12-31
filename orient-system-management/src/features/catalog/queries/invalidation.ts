@@ -12,19 +12,23 @@ export function categoryImpact(
 ) {
   const scope = capturePrivateScope(client);
   const queryKey = privateKey(client, prefix);
+  const cancel = () =>
+    scope.isCurrent() ? client.cancelQueries({ queryKey }) : Promise.resolve();
   return {
     scope,
-    refresh() {
-      if (!scope.isCurrent()) return;
-      const cancelled = client.cancelQueries({ queryKey });
-      // Observers own read failures, including paused or resumed requests.
+    cancel,
+    refresh(cancelled = cancel(), onStarted?: () => void) {
       void cancelled
         .then(() => {
-          if (scope.isCurrent())
-            return client.invalidateQueries(
-              { queryKey, refetchType: "active" },
-              { throwOnError: true },
-            );
+          if (!scope.isCurrent()) return;
+          // Observers own GET failures. An editor may mount once invalidation
+          // starts, independently of a slow, paused or failed list read.
+          const refresh = client.invalidateQueries(
+            { queryKey, refetchType: "active" },
+            { throwOnError: true },
+          );
+          onStarted?.();
+          return refresh;
         })
         .catch(() => {
           // Query exposes errors on the affected observers. Never resend a write.

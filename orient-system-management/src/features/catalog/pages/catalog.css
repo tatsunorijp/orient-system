@@ -20,7 +20,6 @@
 }
 
 .category-panel [data-ui="table"] {
-  max-height: max(280px, 100dvh - 320px);
   border: none;
   border-radius: 0;
   scroll-padding-top: 48px;
@@ -78,8 +77,10 @@
 .category-panel tbody td:nth-child(4) {
   padding-top: 19px;
 }
-[data-ui="modal"]:has(> .category-review .category-panel) {
-  width: min(780px, 100% - var(--space-32));
+@media (width >= 48rem) {
+  .category-panel [data-ui="table"] {
+    max-height: max(280px, 100dvh - 320px);
+  }
 }
 
 @media (width < 480px) {

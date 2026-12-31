@@ -16,19 +16,23 @@ import { useCategoryList } from "../queries/categories";
 
 type List = ReturnType<typeof useCategoryList>;
 
-export function ListResults({
+function ListResults({
   list,
-  edit,
+  workflow,
+  verified,
 }: {
   list: List;
-  edit?: { disabled: boolean; open: CategoryWorkflow["open"] };
+  workflow: CategoryWorkflow;
+  verified: boolean;
 }) {
   const { query, q, rows, pagination } = list;
   const { isError, isPaused, isFetching } = query;
+  const actionLabel = workflow.viewOnly ? copy.view : copy.edit;
   const columns = [
     { label: copy.category },
     { label: copy.description },
     { label: copy.products, align: "center" as const },
+    { label: actionLabel, align: "center" as const },
   ];
   const status = isPaused
     ? copy.offline
@@ -57,29 +61,22 @@ export function ListResults({
         </div>
       )}
       {rows && rows.length > 0 && (
-        <Table
-          label={copy.categories}
-          columns={
-            edit ? [...columns, { label: copy.edit, align: "center" }] : columns
-          }
-        >
+        <Table label={copy.categories} columns={columns}>
           {rows.map((category) => (
             <CategoryRow
               key={category.id}
               category={category}
               action={
-                edit && (
-                  <IconButton
-                    size="small"
-                    aria-label={copy.edit + " " + category.name}
-                    disabled={edit.disabled}
-                    onClick={(event) =>
-                      edit.open(event.currentTarget, category.id)
-                    }
-                  >
-                    <Icon name="Pencil" size={16} />
-                  </IconButton>
-                )
+                <IconButton
+                  size="small"
+                  aria-label={actionLabel + " " + category.name}
+                  disabled={!verified || workflow.busy}
+                  onClick={(event) =>
+                    workflow.open(event.currentTarget, category.id)
+                  }
+                >
+                  <Icon name={workflow.viewOnly ? "Eye" : "Pencil"} size={16} />
+                </IconButton>
               }
             />
           ))}
@@ -100,7 +97,7 @@ function CategoryRow({
   action,
 }: {
   category: CategoryDTO;
-  action?: ReactNode;
+  action: ReactNode;
 }) {
   return (
     <tr>
@@ -116,7 +113,7 @@ function CategoryRow({
         {category.description ?? "—"}
       </td>
       <td className="text-center">{category.productCount}</td>
-      {action && <td className="text-center">{action}</td>}
+      <td className="text-center">{action}</td>
     </tr>
   );
 }
@@ -130,14 +127,14 @@ export function CategoriesPanel({
 }) {
   const [input, setInput] = useState("");
   const invalid = !validSearch(input);
-  const list = useCategoryList("", !invalid);
+  const list = useCategoryList(!invalid);
   const [verified, setVerified] = useState(false);
   if (!verified && list.current) setVerified(true);
   const search = input.trim();
   const { search: applySearch, q } = list;
   useEffect(() => {
     if (!search || invalid || search === q) return;
-    const timer = window.setTimeout(() => applySearch(search), 300);
+    const timer = window.setTimeout(() => applySearch(search), 500);
     return () => window.clearTimeout(timer);
   }, [search, invalid, q, applySearch]);
 
@@ -174,17 +171,7 @@ export function CategoriesPanel({
       </div>
       {!invalid &&
         (search === q ? (
-          <ListResults
-            list={list}
-            edit={
-              canWrite
-                ? {
-                    disabled,
-                    open: (trigger, id) => workflow.open(trigger, id),
-                  }
-                : undefined
-            }
-          />
+          <ListResults list={list} workflow={workflow} verified={verified} />
         ) : (
           <p
             className="px-5 py-3 text-body-small text-text-muted"

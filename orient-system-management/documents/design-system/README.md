@@ -92,7 +92,7 @@ All four Dark Off Switch masters bind to `switchTrack`. The white thumb measures
 
 ## Text and image fields
 
-[Fields](../../src/design-system/Controls.stories.tsx) groups input variants. For numeric text, use `TextField` with `inputMode="numeric"` or `"decimal"` and a string value. The keyboard hint preserves empty strings, leading zeros and partial separators. Callers own parsing, validation, units and display formatting. Use `TextArea` for native multiline editing, vertical resizing and an HTMLTextAreaElement ref. Both support controlled or default values, native read-only and disabled props, a visible label, and external descriptions alongside the error or hint.
+[Fields](../../src/design-system/Controls.stories.tsx) groups input variants. For numeric text, use `TextField` with `inputMode="numeric"` or `"decimal"` and a string value. The keyboard hint preserves empty strings, leading zeros and partial separators. Callers own parsing, validation, units and display formatting. Use `TextArea` for native multiline editing, vertical resizing and an HTMLTextAreaElement ref. Both support controlled or default values, native read-only and disabled props, a visible label, and external descriptions alongside the error or hint. The caller decides when to show errors. Catalog reveals them after input, blur or attempted submission and uses read-only fields without a form for inspection.
 
 The December 28 local export uses Text field 21:889. Single line remains 44 px. Multiline masters 62:52918–62:52969 and 62:52978–62:53029 cover placeholder, focus, filled, error, disabled and read-only. Instances 61:50095 / 61:50788 stretch the 320 px example to 536 px. The control starts at 76 px with Radius/10, 10 px vertical and 12 px horizontal padding. Use Label, Body small and Caption with a 6 px gap. Light and dark use `control` (White / Slate900), `controlBorder` (Slate500 / Slate400), `focus` (Teal600 / Teal300) and `surfaceMuted` (Gray50 / Gray900).
 
@@ -115,7 +115,7 @@ Use [Inline alerts and Empty states](../../src/design-system/Feedback.stories.ts
 
 [Table](../../src/design-system/Table.stories.tsx) takes a localized `label`, `columns` with unique labels and optional header `align` (start, center or end), native row children and optional `emptyContent`. Supply `tr` elements with `td` or `th scope="row"`. Match body alignment with text-start, text-center or text-end. Cells accept ordinary content, including named actions. With no rows the empty slot spans the columns. A keyboard-focusable region contains horizontal overflow and preserves one table at all widths.
 
-The disclosure and table use paired screens and V14 layout evidence. The export has no independent masters for these containers. List surfaces 61:49714 / 61:50407 use Radius/16, `surface` and `border` (Gray200 / Gray800). Headers 61:49738 / 61:50431 use muted Caption strong on `surfaceMuted` at 44 px. Rows 61:49744 / 61:50437 start at 72 px. V14 supplies 12 × 16 px cell padding and 20 px outer insets. At narrow widths the same table scrolls inside the region.
+The disclosure and table use paired screens and V14 layout evidence. The export has no independent masters for these containers. List surfaces 61:49714 / 61:50407 use Radius/16, `surface` and `border` (Gray200 / Gray800). Headers 61:49738 / 61:50431 use muted Caption strong on `surfaceMuted` at 44 px. Rows 61:49744 / 61:50437 start at 72 px. V14 supplies 12 × 16 px cell padding and 20 px outer insets. At narrow widths the table retains horizontal scrolling inside the region. Catalog applies its vertical height limit only at 48 rem and above so the page scrolls vertically on phones.
 
 ## Pagination
 
@@ -125,13 +125,15 @@ Page numbers passed to `onPageChange` are also one-based. A request leaves the d
 
 Enter and Space keep focus on an enabled Previous or Next button for repeated navigation. After a controlled update, focus moves to the displayed current page only if the focused navigation button became disabled or disappeared. Choosing a size keeps focus on Select. If the user moves focus elsewhere, a later page, total or size update leaves it there.
 
-Masters 61:44441 / 61:44471 and instances 61:49841 / 61:50534 establish a 76 × 44 px Select, Caption label, 32 px arrows and 36 px primary current page. These take precedence over V14's shorter selector and tinted current page. V14 supplies the bounded window, ellipses, wrapping and navigation-only layout.
+Masters 61:44441 / 61:44471 and instances 61:49841 / 61:50534 establish a 76 × 44 px Select, Caption label, 32 px arrows and 36 px primary current page. Keep the trigger at 76 px. Pagination adds Space/20 to its popup width for a 96 px listbox before viewport clamping. Numeric options stay on one line with an unshrunk 18 px check. Other Select popups keep the trigger width. These take precedence over V14's shorter selector and tinted current page. V14 supplies the bounded window, ellipses, wrapping and navigation-only layout.
 
 ## Loading modal
 
 [LoadingModal](../../src/design-system/Modal.tsx) accepts only `open`, `title` and optional `description`. The native modal focuses its heading, exposes one status, blocks the background and ignores Escape and backdrop clicks. The spinner is decorative and stops moving with reduced motion. **The caller must guarantee closure**, including timeout and recovery. The component has no operation state, timer or retry policy. In [Feedback → Loading](../../src/design-system/Feedback.stories.tsx), use the external Storybook `open` control to finish.
 
 ### Focus and dismissal
+
+Render a success Toast inside the active native Modal when the dialog stays open. A page overlay is behind the native top layer. Use a single status, a named dismiss control and a caller-owned timeout. Catalog keeps the same dialog while replacing the saved form. It uses a sibling Alert for confirmation so Escape closes only the top dialog.
 
 Modal and Alert still focus Close and call `onClose` on Escape or Close. The shared dialog hook uses native focus restoration first. When loading closes or unmounts over an editor or alert, it restores the connected, enabled opener if focus was lost or stayed in the closing portal. If the action disappeared or became disabled, the previous open dialog receives focus. A newer dialog with focus keeps it.
 
@@ -144,7 +146,3 @@ The loading card uses `width: 360px` and `max-width: calc(100% - var(--space-32)
 Masters 69:83564 / 69:83575 and screen instances 69:84245 / 69:86923 show a centered 360 px card, 32 px padding, Radius/24, a 1 px border and high elevation. A 40 px ring uses a 3 px `border` track and a round-ended quarter arc in `focus`. Space/16 separates the ring from the copy, with Space/8 between text frames. The 162 px reference height uses 18 and 14 px frames. Preserve the bound Heading 3 (18/26) and Body small (14/20) line heights when wrapping, trimming only the final line's excess space.
 
 The exported backdrop binds to opaque Light text (Teal900) with an 8 px Figma background blur in both themes. The approved loading pattern and V14 specify Teal900 at alpha 0x50 and 4 px CSS blur. Loading uses that translucent treatment in both modes. The ordinary modal keeps its existing overlay.
-
-## Pending Catalog UX refinements
-
-See the [post-staging UX specification](../../specifications/catalog/Catalog-UX-Refinements.md) for planned touched-field errors, read-only detail presentation, toast placement in the active native dialog layer, single vertical mobile scroll and the page-size Select width/no-wrap correction. Existing component contracts remain in effect until the changes are implemented and verified in both themes.

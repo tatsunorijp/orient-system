@@ -1,9 +1,11 @@
+import { ApiError } from "../../../shared/api/client";
 import { categoriesPath } from "../../../shared/api/catalog";
 import type { WriteAction } from "../../operations";
 import {
   categoryId,
   decodeCategory,
   validName,
+  validText,
   type CategoryDTO,
 } from "./categories";
 
@@ -17,22 +19,28 @@ export type CategoryIntent =
 
 export function validateDraft(name: string, description: string) {
   const fields = { name: name.trim(), description: description.trim() || null };
-  if (!validName(fields.name)) return { error: "name" } as const;
-  if (fields.description && fields.description.length > 1000)
-    return { error: "description" } as const;
+  const invalidName = !validName(fields.name);
+  const invalidDescription = !validText(fields.description ?? "", 1000);
+  if (invalidName || invalidDescription)
+    return { invalidName, invalidDescription };
   return { fields };
 }
 
 export function categoryWrite(
   intent: CategoryIntent,
-  commit: () => undefined,
+  commit: (category?: CategoryDTO) => undefined,
 ): WriteAction<CategoryDTO> {
-  const { method, name } = intent;
+  const { method } = intent;
+  const fields =
+    method === "DELETE"
+      ? undefined
+      : validateDraft(intent.name, intent.description ?? "").fields;
+  if (method !== "DELETE" && !fields) throw new ApiError("request");
   if (method === "POST")
     return {
       method,
       path: categoriesPath,
-      json: { name, description: intent.description },
+      json: { ...fields },
       decode: decodeCategory,
       commit,
     };
@@ -46,12 +54,12 @@ export function categoryWrite(
       path,
       query: { expectedVersion },
       decode: "empty",
-      commit,
+      commit: () => commit(),
     };
   return {
     method,
     path,
-    json: { expectedVersion, name, description: intent.description },
+    json: { expectedVersion, ...fields },
     decode(body) {
       const category = decodeCategory(body);
       if (category?.id === id) return category;

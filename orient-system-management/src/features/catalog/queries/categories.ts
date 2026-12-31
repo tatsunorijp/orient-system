@@ -82,12 +82,12 @@ export function pageOffset(page: number, limit: Limit) {
   return offset;
 }
 
-export function useCategoryList(initialSearch = "", enabled = true) {
+export function useCategoryList(enabled = true) {
   const [filters, setFilters] = useState<{
     q: string;
     page: number;
     limit: Limit;
-  }>({ q: initialSearch, page: 1, limit: 25 });
+  }>({ q: "", page: 1, limit: 25 });
   const { q, page, limit } = filters;
   const offset = pageOffset(page, limit);
   const client = useQueryClient();
@@ -119,16 +119,6 @@ export function useCategoryList(initialSearch = "", enabled = true) {
     current,
     rows: query.isPlaceholderData ? undefined : query.data?.data,
     search,
-    stillCurrent() {
-      const state = client.getQueryState(options.queryKey);
-      return (
-        current &&
-        state?.fetchStatus === "idle" &&
-        !state.isInvalidated &&
-        state.status === "success" &&
-        state.data === query.data
-      );
-    },
     pagination:
       total === undefined
         ? undefined

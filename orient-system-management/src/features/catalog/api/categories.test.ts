@@ -85,6 +85,8 @@ test("requires closed envelopes and complete canonical category rows", () => {
       null,
       "",
       " ",
+      "a\ud800",
+      "a\udfff",
       " Food",
       "Food ",
       "a\nb",
@@ -94,9 +96,16 @@ test("requires closed envelopes and complete canonical category rows", () => {
       "\u0301 \u0300",
       "🍲".repeat(50) + "x",
     ].map((name) => ({ name })),
-    ...[0, "", " ", " text", "text ", "🍲".repeat(500) + "x"].map(
-      (description) => ({ description }),
-    ),
+    ...[
+      "a\ud800",
+      "a\udfff",
+      0,
+      "",
+      " ",
+      " text",
+      "text ",
+      "🍲".repeat(500) + "x",
+    ].map((description) => ({ description })),
     { version: 0 },
     ...["version", "sortOrder", "productCount"].flatMap((field) =>
       [-1, 1.5, max + 1, "1", null].map((value) => ({ [field]: value })),
@@ -312,6 +321,8 @@ test("refuses invalid IDs, filters and pagination before dispatch", async () => 
   for (const query of [
     { q: "\u0301" },
     { q: "🍲".repeat(501) },
+    { q: "a\ud800" },
+    { q: "a\udfff" },
     { offset: 0, status: "all" },
     ...[-1, 0.5, Infinity, max + 1].map((offset) => ({ offset })),
   ])

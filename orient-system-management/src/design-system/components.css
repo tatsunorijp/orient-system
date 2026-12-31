@@ -587,6 +587,15 @@
     @apply text-caption;
     color: var(--text-muted);
   }
+  [data-ui="pagination"] [role="listbox"] {
+    --select-popup-extra-width: var(--space-20);
+  }
+  [data-ui="pagination"] [role="option"] {
+    white-space: nowrap;
+  }
+  [data-ui="pagination"] [role="option"] svg {
+    flex-shrink: 0;
+  }
   [data-ui="pagination"] [role="listbox"],
   [data-ui="pagination"] [role="option"] {
     padding: var(--space-4);

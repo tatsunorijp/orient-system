@@ -39,7 +39,9 @@ function positionPopup(trigger: HTMLElement, popup: HTMLElement) {
   const height = viewport?.height ?? window.innerHeight;
   const style = getComputedStyle(popup);
   const gap = parseFloat(style.getPropertyValue("--space-6"));
-  const popupWidth = Math.min(width, rect.width);
+  const extra =
+    parseFloat(style.getPropertyValue("--select-popup-extra-width")) || 0;
+  const popupWidth = Math.min(width, rect.width + extra);
   popup.style.width = popupWidth + "px";
   popup.style.left =
     Math.max(left, Math.min(rect.left, left + width - popupWidth)) + "px";
