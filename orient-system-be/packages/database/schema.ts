@@ -417,6 +417,8 @@ export const mediaIntents = sqliteTable(
     state: text("state", { enum: ["pending", "ready", "retired"] }).notNull(),
     reservedAt: date("reserved_at").notNull(),
     dueAt: date("due_at"),
+    // NULL marks outstanding cleanup. Zero starts verification without assuming absence.
+    absenceChecks: integer("absence_checks").default(0),
   },
   (t) => [
     uniqueIndex("media_pending_scope")
@@ -426,6 +428,14 @@ export const mediaIntents = sqliteTable(
       .on(t.dueAt, t.objectKey)
       .where(sql`${t.dueAt} IS NOT NULL`),
     index("media_by_actor").on(t.actorId),
+    index("media_cleanup_due")
+      .on(t.dueAt, t.objectKey)
+      .where(
+        sql`(${t.state}='pending' OR ${t.absenceChecks} IS NULL) AND ${t.dueAt} IS NOT NULL`,
+      ),
+    index("media_verification_due")
+      .on(t.dueAt, t.objectKey)
+      .where(sql`${t.state}='retired' AND ${t.absenceChecks} IS NOT NULL`),
     constraint(
       "media_lifecycle",
       sql`(${t.state}='ready' AND ${t.dueAt} IS NULL) OR (${t.state} IN ('pending','retired') AND ${t.dueAt} IS NOT NULL)`,

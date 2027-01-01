@@ -19,6 +19,9 @@ import {
   png,
   published,
   upload,
+  intent,
+  unavailable,
+  withPut,
 } from "./media-fixture.ts";
 import { create } from "./products-fixture.ts";
 
@@ -51,7 +54,16 @@ test("MEDIA-13 ready, reservation, publication, reference and ordered claim quer
     /media_pending_scope/,
   );
   expect(await plan("DELETE FROM media_assets")).toMatch(/products_by_image/);
-  const due = await plan("ORDER BY due_at,object_key");
+  const claims = await plan("WITH urgent AS MATERIALIZED");
+  expect(claims).toMatch(/SEARCH .*media_cleanup_due/);
+  expect(claims).toMatch(/SEARCH .*media_verification_due/);
+  expect(claims).not.toMatch(/SCAN media_intents/);
+  const result = await plan("SET due_at=");
+  expect(result).toMatch(
+    /SEARCH media_intents USING INDEX (media_cleanup_due|sqlite_autoindex_media_intents).*object_key=/,
+  );
+  expect(result).not.toMatch(/SCAN media_intents/);
+  const due = await plan("min(due_at)");
   expect(due).toMatch(/SEARCH .*media_due/);
   expect(due).not.toMatch(/TEMP B-TREE|SCAN media_intents/);
 });
@@ -62,22 +74,15 @@ test("MEDIA-13 bounded disjoint claims advance beyond failures, concurrent clean
   const loose = await asset(await upload());
   const unknown = uuid();
   await env.MEDIA.put(unknown, "untouched");
-  // Synthetic due records have no objects. Only the last row has real private bytes.
+  // Historical tombstones compete with one new retirement with real private bytes.
   await query(
     `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<34)
  INSERT INTO media_intents SELECT printf('due-%03d',i),generation,actor_id,operation,
- client_key,request_hash,sha256,content_type,size_bytes,'retired',0,i FROM n,media_intents WHERE object_key=?`,
+ client_key,request_hash,sha256,content_type,size_bytes,'retired',0,i,2 FROM n,media_intents WHERE object_key=?`,
     key,
   ).run();
   const { key: last } = await asset(await upload());
-  const failing = intercept(env.MEDIA, {
-    async delete() {
-      throw new Error("private failure");
-    },
-  });
-  expect(
-    (await call("DELETE", item(last), undefined, { bucket: failing })).status,
-  ).toBe(204);
+  expect((await call("DELETE", item(last))).status).toBe(204);
   expect(await bytes(last)).toEqual(png);
   const observed: string[] = [];
   const MEDIA = intercept(env.MEDIA, {
@@ -94,8 +99,13 @@ test("MEDIA-13 bounded disjoint claims advance beyond failures, concurrent clean
   expect(results.map((r) => r.claimed)).toEqual([16, 16]);
   expect(results.reduce((n, r) => n + r.storageFailures, 0)).toBe(1);
   expect(new Set(observed).size).toBe(32);
-  expect(observed).not.toContain(last);
-  expect(await cleanupMedia(env)).toMatchObject({ claimed: 3, removed: 1 });
+  expect(observed).toContain(last);
+  expect(results.reduce((n, r) => n + r.removed, 0)).toBe(1);
+  expect(await cleanupMedia(env)).toMatchObject({
+    claimed: 3,
+    removed: 0,
+    absent: 3,
+  });
   expect(await env.MEDIA.head(last)).toBeNull();
   expect((await cleanupMedia(env)).claimed).toBe(0);
   const dates = await query(
@@ -127,7 +137,7 @@ test("MEDIA-13 cleanup checks durable absence and ownership, reports failures wi
       throw new Error("private failure");
     },
   });
-  await call("DELETE", item(image.key), undefined, { bucket });
+  await call("DELETE", item(image.key));
   await query("INSERT INTO login_limits VALUES (?,0,1)", key).run();
   await query(
     "UPDATE idempotency_records SET created_at=1,expires_at=86400001 WHERE actor_id=?",
@@ -151,7 +161,14 @@ test("MEDIA-13 cleanup checks durable absence and ownership, reports failures wi
     expect.objectContaining({
       action: "media.cleanup",
       status: "incomplete",
+      pending: 2,
+      pendingCapped: false,
+      oldestDueAgeMs: expect.any(Number),
       claimed: 2,
+      processed: 2,
+      removed: 0,
+      absent: 0,
+      deferred: 0,
       databaseFailures: 1,
       storageFailures: 1,
     }),
@@ -176,4 +193,255 @@ test("MEDIA-13 cleanup checks durable absence and ownership, reports failures wi
     expect(logs).not.toContain(privateText);
   await due(image.key);
   expect((await cleanupMedia(env)).removed).toBe(1);
+});
+
+const hour = 3_600_000;
+const schedule = (key: string) =>
+  query(
+    "SELECT state,absence_checks,due_at FROM media_intents WHERE object_key=?",
+    key,
+  ).first<{ state: string; absence_checks: number | null; due_at: number }>();
+
+async function scheduledAfter(
+  key: string,
+  start: number,
+  hours: number,
+  streak: number | null,
+) {
+  const row = await schedule(key);
+  expect(row).toMatchObject({ state: "retired", absence_checks: streak });
+  expect(row!.due_at).toBeGreaterThanOrEqual(start + hours * hour);
+  expect(row!.due_at).toBeLessThanOrEqual(Date.now() + hours * hour);
+}
+
+test("MEDIA-13 five capped intervals require successive negative HEADs, with short retries after loss", async () => {
+  const { key } = await asset(await upload());
+  expect((await call("DELETE", item(key))).status).toBe(204);
+  const lost = intercept(env.MEDIA, {
+    async delete(k) {
+      await env.MEDIA.delete(k);
+      throw new Error("lost acknowledgement");
+    },
+  });
+  let start = Date.now();
+  expect(await cleanupMedia({ ...env, MEDIA: lost })).toMatchObject({
+    storageFailures: 1,
+    removed: 0,
+    absent: 0,
+  });
+  expect(await env.MEDIA.head(key)).toBeNull();
+  await scheduledAfter(key, start, 1, null);
+  const days = [1, 3, 7, 30, 90, 90];
+  for (const [i, delay] of days.entries()) {
+    await due(key);
+    start = Date.now();
+    expect(await cleanupMedia(env)).toMatchObject({
+      pending: 1,
+      processed: 1,
+      absent: 1,
+      removed: 0,
+    });
+    await scheduledAfter(key, start, delay * 24, Math.min(i + 1, 5));
+  }
+  await due(key);
+  start = Date.now();
+  const offline = intercept(env.MEDIA, {
+    async head() {
+      throw new Error("offline");
+    },
+  });
+  expect(await cleanupMedia({ ...env, MEDIA: offline })).toMatchObject({
+    storageFailures: 1,
+    absent: 0,
+  });
+  await scheduledAfter(key, start, 1, null);
+  await due(key);
+  start = Date.now();
+  expect((await cleanupMedia(env)).absent).toBe(1);
+  await scheduledAfter(key, start, 24, 1);
+});
+
+test("MEDIA-13 priority and old checks share full pages beyond daily capacity with bounded work", async () => {
+  const { key } = await asset(await upload());
+  await query(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<420)
+    INSERT INTO media_intents SELECT printf('old-%03d',i),generation,actor_id,operation,
+    client_key,request_hash,sha256,content_type,size_bytes,'retired',0,i,5 FROM n,media_intents WHERE object_key=?`,
+    key,
+  ).run();
+
+  const uploadKey = uuid();
+  const lost = withPut(async (...args) => {
+    await env.MEDIA.put(...args);
+    throw new Error("unknown");
+  });
+  await unavailable(
+    await upload(uploadKey, {
+      bucket: intercept(lost, {
+        async head() {
+          throw new Error("offline");
+        },
+      }),
+    }),
+  );
+  const expired = (await intent(uploadKey))!.object_key;
+  await due(expired);
+  expect((await call("DELETE", item(key))).status).toBe(204);
+  const seen: string[] = [];
+  const removed: string[] = [];
+  const MEDIA = intercept(env.MEDIA, {
+    async head(k) {
+      seen.push(k);
+      return env.MEDIA.head(k);
+    },
+    async delete(k) {
+      removed.push(String(k));
+      return env.MEDIA.delete(k);
+    },
+  });
+  for (let cycle = 0; cycle < 3; cycle++) {
+    // Sustained arrivals, with a deterministic tie-break within each hour.
+    await query(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<12)
+      INSERT INTO media_intents SELECT printf('retry-%d-%02d',?,i),generation,actor_id,operation,
+      client_key,request_hash,sha256,content_type,size_bytes,'retired',0,?,NULL FROM n,media_intents WHERE object_key=?`,
+      cycle,
+      Date.now(),
+      key,
+    ).run();
+    const { database, queries } = traceDatabase();
+    const start = Date.now();
+    const result = await cleanupMedia({ ...env, MEDIA, DB: database });
+    expect(result).toMatchObject({
+      claimed: 16,
+      processed: 16,
+      storageFailures: 0,
+      databaseFailures: 0,
+      deferred: 0,
+      pending: 384,
+      pendingCapped: true,
+      removed: cycle === 0 ? 2 : 0,
+      absent: cycle === 0 ? 14 : 16,
+    });
+    expect(result.oldestDueAgeMs).toBeGreaterThanOrEqual(
+      start - (cycle * 4 + 1),
+    );
+    expect(queries).toHaveLength(19);
+    const inspected = seen.slice(cycle * 16);
+    expect(inspected).toHaveLength(16);
+    expect(inspected.filter((k) => k.startsWith("old-")).sort()).toEqual(
+      Array.from(
+        { length: 4 },
+        (_, i) => "old-" + String(cycle * 4 + i + 1).padStart(3, "0"),
+      ),
+    );
+    if (!cycle)
+      expect(inspected).toEqual(expect.arrayContaining([expired, key]));
+  }
+  expect(new Set(seen).size).toBe(48);
+  expect(removed.sort()).toEqual([expired, key].sort());
+  for (const k of removed) {
+    expect(await env.MEDIA.head(k)).toBeNull();
+    expect(await schedule(k)).toMatchObject({
+      state: "retired",
+      absence_checks: 0,
+    });
+  }
+  expect(
+    await query(
+      "SELECT count(*) FROM media_intents WHERE object_key GLOB 'old-*' AND due_at<=420",
+    ).raw(),
+  ).toEqual([[408]]);
+});
+
+test("MEDIA-13 committed claim interruption and failed scheduling recover without stale acknowledgement", async () => {
+  const { key } = await asset(await upload());
+  await call("DELETE", item(key));
+  const interrupted = intercept(db, {
+    async batch(statements) {
+      await db.batch(statements);
+      throw new Error("lost claim");
+    },
+  });
+  let start = Date.now();
+  await expect(cleanupMedia({ ...env, DB: interrupted })).rejects.toThrow();
+  await scheduledAfter(key, start, 1, null);
+  expect(await bytes(key)).toEqual(png);
+  expect((await cleanupMedia(env)).claimed).toBe(0);
+  await due(key);
+  const unsaved = intercept(db, {
+    prepare(statement) {
+      if (statement.includes("FROM json_each"))
+        throw new Error("lost reschedule");
+      return db.prepare(statement);
+    },
+  });
+  start = Date.now();
+  expect(await cleanupMedia({ ...env, DB: unsaved })).toMatchObject({
+    databaseFailures: 1,
+    removed: 1,
+  });
+  await scheduledAfter(key, start, 1, null);
+  expect(await env.MEDIA.head(key)).toBeNull();
+  await due(key);
+  const held = intercept(env.MEDIA, {
+    async head(k) {
+      const old = await env.MEDIA.head(k);
+      await due(k);
+      expect((await cleanupMedia(env)).absent).toBe(1);
+      await due(k);
+      expect((await cleanupMedia(env)).absent).toBe(1);
+      return old;
+    },
+  });
+  start = Date.now();
+  expect((await cleanupMedia({ ...env, MEDIA: held })).databaseFailures).toBe(
+    1,
+  );
+  await scheduledAfter(key, start, 72, 2);
+});
+
+test("MEDIA-13 time budget defers unstarted work to the next urgent page", async () => {
+  const { key } = await asset(await upload());
+  await query(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<16)
+    INSERT INTO media_intents SELECT printf('work-%02d',i),generation,actor_id,operation,
+    client_key,request_hash,sha256,content_type,size_bytes,'retired',0,i,CASE WHEN i<=12 THEN NULL ELSE 4 END
+    FROM n,media_intents WHERE object_key=?`,
+    key,
+  ).run();
+  const seen: string[] = [];
+  const clock = vi.spyOn(Date, "now");
+  const MEDIA = intercept(env.MEDIA, {
+    async head(k) {
+      seen.push(k);
+      clock.mockReturnValue(Date.now() + 16000);
+      return env.MEDIA.head(k);
+    },
+  });
+  try {
+    expect(await cleanupMedia({ ...env, MEDIA })).toMatchObject({
+      claimed: 16,
+      processed: 4,
+      absent: 4,
+      deferred: 12,
+    });
+  } finally {
+    clock.mockRestore();
+  }
+  expect(seen.filter((k) => Number(k.slice(-2)) > 12)).toHaveLength(1);
+  expect((await cleanupMedia(env)).pending).toBe(0);
+  expect(
+    (
+      await query(
+        "UPDATE media_intents SET due_at=1 WHERE absence_checks IS NULL AND state='retired'",
+      ).run()
+    ).meta.changes,
+  ).toBe(12);
+  expect(await cleanupMedia(env)).toMatchObject({
+    processed: 12,
+    absent: 12,
+    deferred: 0,
+  });
+  expect(await bytes(key)).toEqual(png);
 });

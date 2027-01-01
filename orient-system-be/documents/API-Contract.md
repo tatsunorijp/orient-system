@@ -401,7 +401,7 @@ No media route accepts query fields. Only POST accepts a body. Supply one [idemp
 
 ### Upload and preview
 
-`POST /api/v1/admin/media` · `uploadMedia` · Send browser `FormData` with exactly one nonempty file named `file`. Let the browser set the multipart boundary. A conventional part contains Content-Disposition with the field name and a quoted filename followed by a matching Content-Type. Filenames have no business meaning. Only JPEG, PNG and WebP are accepted. File bytes are limited to 2,097,152 inclusive. The complete envelope is limited to 2,162,688 bytes even without a reliable length header. Boundaries are limited to 70 characters and part headers to 8192 bytes. Malformed framing or image validation errors return 422.
+`POST /api/v1/admin/media` · `uploadMedia` · Send browser `FormData` with exactly one nonempty file named `file`. Let the browser set the multipart boundary. A conventional part contains Content-Disposition with the field name and a quoted filename followed by a matching Content-Type. Filenames have no business meaning. Only static JPEG, PNG and WebP are accepted. Both dimensions must be positive. The inclusive limits are **2,097,152 bytes (2 MiB), 4096 pixels per side and 12,000,000 total pixels**. A 4000 × 3000 image meets the pixel limit. A 4096 × 4096 image exceeds it. The complete envelope is limited to 2,162,688 bytes even without a reliable length header. Boundaries are limited to 70 characters and part headers to 8192 bytes. A file or envelope over the limit returns 413. An unsupported request media type returns 415. Malformed framing, MIME mismatch, unsupported image formats, invalid dimensions or animation return 422 before any reservation, R2 write, metadata, business audit or completion.
 
 **201** returns a stable public route even for an unpublished upload.
 
@@ -416,7 +416,9 @@ No media route accepts query fields. Only POST accepts a body. Supply one [idemp
 }
 ```
 
-The Worker checks signatures and container structure, including JPEG frame, scan and end markers, PNG header, data and end chunks, or WebP RIFF length and frame headers. It does not fully decode pixels, verify all embedded data, scan for malware, remove metadata or resize images. Original bytes, potentially including location metadata, can become public. Select images accordingly.
+The Worker reads JPEG frame dimensions and follows scans through the end marker, including progressive scans. It checks PNG IHDR, data and end chunks and rejects APNG controls or frame data. It checks WebP RIFF framing, VP8 or VP8L dimensions and any VP8X canvas, rejecting animation flags and chunks. Static transparency is supported. GIF, SVG, HEIC, HEIF and AVIF uploads are unsupported.
+
+The backend stores the exact validated bytes without resizing, compression, format conversion or metadata removal. Structural validation cannot guarantee successful pixel decoding or detect every malicious payload. Embedded location data can become public. Select images accordingly.
 
 After a 503 or lost response, deliberately retry the same file bytes and type with the same key. A new filename or boundary is safe. Different bytes conflict even at the same size. Pending admission lasts 24 hours from reservation. Completion starts its own 24-hour replay window. Reconcile uncertain actions across either expiry before retrying. A historical 201 may refer to an image later deleted. The [recovery decision](006-media-recovery.md) explains why an old generation cannot be revived.
 
@@ -428,7 +430,15 @@ After a 503 or lost response, deliberately retry the same file bytes and type wi
 
 Both GETs stream the full image with trusted MIME, length, ETag, nosniff, request ID and no-store. Recheck every request to avoid cache invalidation races. No HEAD, range or conditional GET contract. Missing and retired assets and unavailable public images return the same 404. Missing or contradictory bytes for active metadata give 503 to administrators and 404 to public readers. Provider outages give sanitized 503 responses.
 
-`DELETE /api/v1/admin/media/{key}` · `deleteMedia` · Any product reference, including historical rows, returns 409 `MEDIA_IN_USE`. Clear active references before deletion. **204 acknowledges logical retirement.** Reads and new associations stop immediately. Physical removal may be delayed and retried. A matching replay returns 204, while a new delete of a retired key returns 404. Unattached ready images are never automatically discarded.
+`DELETE /api/v1/admin/media/{key}` · `deleteMedia` · Any product reference, including historical rows, returns 409 `MEDIA_IN_USE`. Clear active references before deletion. **204 acknowledges logical retirement.** Reads and new associations stop immediately. The original 204 and authorized matching replay require no R2 access. A new delete of a retired key returns 404. Only [scheduled maintenance](006-media-recovery.md#ownership-and-maintenance) removes private bytes. There is no physical-erasure deadline. Unattached ready images are never automatically discarded.
+
+### FE-05 handoff
+
+These are future Manager requirements. The browser optimization targets do not change upload acceptance.
+
+1. **Prepare the photo locally.** Allow reasonable originals over 2 MiB within safe browser decoding, memory and resource bounds. Give actionable feedback when a format or decoder is unavailable, including HEIC on unsupported browsers. Preserve intended orientation, aspect ratio and appropriate transparency. Avoid upscaling. Aim for a 1200–1600 pixel longest side and approximately 100–300 KB at acceptable visual quality. Prefer WebP with a supported fallback. Preview the optimized result and validate its actual encoded format, size, dimensions and pixel count against the upload contract.
+2. **Upload and save separately.** Keep one continuous blocking FE-04.1 `LoadingModal` across the two operations. Use independent idempotency keys. Preserve the exact optimized bytes and MIME for upload retries. Retain a confirmed `imageKey` and reuse it if product saving fails. Track uncertain upload and product outcomes separately. Preserve session checks, stale-data handling and unknown-outcome safeguards.
+3. **Clean up explicitly.** Use the keyed DELETE contract for replaced or abandoned images only after resolving the relevant operations and establishing reference safety. A timed-out or uncertain product save can still have committed. Never delete based on that uncertainty. Respect active and historical references, backend guards and durable recovery. Do not sweep arbitrary unattached uploads.
 
 ## Errors
 

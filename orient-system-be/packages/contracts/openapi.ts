@@ -1,5 +1,7 @@
 import {
   maxMediaBytes,
+  maxImageSide,
+  maxImagePixels,
   maxMultipartBytes,
   mediaTypes,
 } from "../catalog/values.ts";
@@ -338,7 +340,7 @@ export const openapi = {
         parameters: [origin, key],
         requestBody: {
           required: true,
-          description: `One nonempty file part with a filename and matching image type. At most ${maxMediaBytes} file bytes, ${maxMultipartBytes} total bytes and 8192 part header bytes. Structural checks only. Malformed framing returns 422.`,
+          description: `One nonempty file part with a filename and matching MIME. Static JPEG, PNG or WebP only. Inclusive limits of ${maxMediaBytes} file bytes, ${maxImageSide} pixels per side and ${maxImagePixels} total pixels. At most ${maxMultipartBytes} multipart bytes and 8192 part header bytes. Stores exact bytes without conversion, compression or resizing. Structural checks cannot guarantee decoding or detect every malicious payload. File or envelope overflow returns 413, unsupported request type 415 and invalid framing, dimensions, animation or content 422.`,
           content: {
             "multipart/form-data": {
               schema: {
@@ -384,7 +386,7 @@ export const openapi = {
           ...failures([...mediaWrite, "NOT_FOUND", "MEDIA_IN_USE"]),
           204: {
             description:
-              "Logically retired. Empty response. Physical removal can be delayed.",
+              "Empty response after durable logical retirement. Reads and associations stop immediately. Neither DELETE nor authorized replay accesses R2. Scheduled maintenance handles physical cleanup.",
             headers,
           },
         },

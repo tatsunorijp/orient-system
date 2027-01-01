@@ -45,6 +45,10 @@ test("Drizzle history is linked and the catalog leaves the access snapshot intac
   const { media_intents, ...unchanged } = snapshots[7].tables;
   expect(unchanged).toEqual(snapshots[6].tables);
   expect(media_intents.indexes.media_pending_scope.isUnique).toBe(true);
+  const { media_intents: updated, ...priorTables } = snapshots[8].tables;
+  expect(priorTables).toEqual(unchanged);
+  expect(updated).toMatchObject(media_intents);
+  expect(updated.columns.absence_checks.default).toBe(0);
 });
 
 test("Drizzle checks, foreign keys and indexes match the latest migration snapshot", () => {
@@ -274,8 +278,41 @@ test("an access-only installation keeps its data and triggers on upgrade", async
     .prepare("UPDATE products SET deleted_at=last_updated_at WHERE id='item'")
     .run();
   const historical = await catalogState();
-  await migrate(other, 7);
+  await migrate(other, 7, 8);
   expect(await other.prepare("SELECT * FROM media_intents").raw()).toEqual([]);
+  for (const state of ["ready", "pending", "retired"]) {
+    await other
+      .prepare(
+        "INSERT INTO media_intents VALUES (?,?,?,'catalog.media.upload.v1',?,?,?,'image/png',100,?,100,?)",
+      )
+      .bind(
+        state === "ready" ? "tea" : state,
+        crypto.randomUUID(),
+        profile,
+        crypto.randomUUID(),
+        "a".repeat(64),
+        "b".repeat(64),
+        state,
+        state === "ready" ? null : 200,
+      )
+      .run();
+  }
+  const intents = await other
+    .prepare("SELECT * FROM media_intents ORDER BY object_key")
+    .raw();
+  await migrate(other, 8);
+  expect(
+    await other
+      .prepare("SELECT * FROM media_intents ORDER BY object_key")
+      .raw(),
+  ).toEqual(intents.map((row) => [...row, 0]));
+  expect(
+    await other
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type='index' AND name IN ('media_cleanup_due','media_verification_due') ORDER BY name",
+      )
+      .raw(),
+  ).toEqual([["media_cleanup_due"], ["media_verification_due"]]);
   await expect(
     other.prepare("DELETE FROM media_assets WHERE key='tea'").run(),
   ).rejects.toThrow(/foreign key/i);

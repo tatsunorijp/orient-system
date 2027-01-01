@@ -20,7 +20,7 @@ Read the root and backend AGENTS.md first. Consult the backend README and perman
 
 ## Roadmap
 
-BE-01 and BE-02 are complete. The five [BE-03 operations](../../documents/API-Contract.md#categories) are complete and integrated with the Manager. The five [BE-04 operations](../../documents/API-Contract.md#products) are complete. The FE-04.1 interaction refinements are merged. BE-05 is active; the media operations remain planned until implemented. The following roadmap describes planned scope, not a claim that later endpoints exist.
+BE-01 and BE-02 are complete. The five [BE-03 operations](../../documents/API-Contract.md#categories) are complete and integrated with the Manager. The five [BE-04 operations](../../documents/API-Contract.md#products) are complete. The FE-04.1 interaction refinements are merged. BE-05 media operations and product image association are implemented and remain under independent review.
 
 | Phase | Status   | Scope                                                                                     |
 | ----- | -------- | ----------------------------------------------------------------------------------------- |
@@ -41,7 +41,7 @@ Frontend phases proceed separately. Orders, inventory movements, purchasing, fin
 - Independent nullable configurations; disabling preserves data. Inventory uses unit, pair, kg, g, l, ml; weights/volumes allow up to three decimals. Low stock is warning only.
 - Full administrative menu includes unavailable items and empty categories; public menu excludes invisible items and empty categories. General products/categories lists use offset pagination; full product DTOs for administrative editing.
 - All Catalog database mutation requests must use durable idempotency. Authenticate and authorize before replay; use the same key and semantic input for an uncertain retry within retention. Never persist credentials or session secrets. Decision 005 records the Access assessment and accepted cross-release compatibility limitation.
-- Images: JPEG, PNG and WebP, maximum 2 MiB, bytes in R2, metadata in D1, stable server-managed URL on product. Upload and storage integration belong to BE-05.
+- Images support static JPEG, PNG and WebP up to 2 MiB, 4096 pixels per side and 12,000,000 total pixels. Store exact bytes in private R2, metadata in D1 and a stable server-managed URL on the product. Logical deletion precedes scheduled physical cleanup.
 
 ## Context precedence
 

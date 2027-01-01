@@ -22,7 +22,6 @@ import {
   findImage,
   projection,
   readyImage,
-  retiredImage,
   unreferenced,
 } from "./media-reads.ts";
 
@@ -63,7 +62,7 @@ export function mediaStore(
     try {
       await db.batch(
         prepareWriteBatch(db, [
-          sql`UPDATE media_intents SET state='retired'
+          sql`UPDATE media_intents SET state='retired',absence_checks=NULL
           WHERE ${pending} AND due_at<=${now} AND ${allowed} AND ${fresh}`,
           sql`INSERT INTO media_intents
           (object_key,generation,actor_id,operation,client_key,request_hash,sha256,content_type,size_bytes,state,reserved_at,due_at)
@@ -159,7 +158,7 @@ export function mediaStore(
         ],
         writes: [
           {
-            statement: sql`UPDATE media_intents SET state='retired',due_at=${now} WHERE ${active}`,
+            statement: sql`UPDATE media_intents SET state='retired',absence_checks=NULL,due_at=${now} WHERE ${active}`,
             expectedChanges: 1,
           },
           {
@@ -183,6 +182,5 @@ export function mediaStore(
     find: (key, published) => findImage(db, key, published),
     retire: (context, key) =>
       retire.execute(context, { path: { key }, query: {}, body: null }),
-    retired: (key) => retiredImage(db, key),
   };
 }

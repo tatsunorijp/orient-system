@@ -52,7 +52,7 @@ The [Categories](documents/API-Contract.md#categories) and [Products](documents/
 
 A handled sign-in failure never forwards a cookie. After confirmed issuance, a failed lookup or response preparation triggers best-effort removal of that single session. The login timestamp can already have committed. See [session delivery, diagnostics and security risks](documents/003-session-delivery.md).
 
-[Media](documents/API-Contract.md#media) uses a single private `MEDIA` R2 binding alongside `DB`. Local Wrangler emulates `orient-demo-local-media` and stores development data separately from the ephemeral test bindings. No R2 token or remote bucket is needed locally. Apply migrations through `0007_media_intents` before running this revision. Use only synthetic images locally and keep the development server on loopback. See [recovery](documents/006-media-recovery.md) before changing either resource.
+[Media](documents/API-Contract.md#media) uses a single private `MEDIA` R2 binding alongside `DB`. Local Wrangler emulates `orient-demo-local-media` and stores development data separately from the ephemeral test bindings. No R2 token or remote bucket is needed locally. Apply migrations through `0008_media_verification` before running this revision. Use only synthetic images locally and keep the development server on loopback. See [recovery](documents/006-media-recovery.md) before changing either resource.
 
 Use the session returned by sign-in immediately. GET `/api/v1/admin/session` restores or revalidates an existing session. Both operations return the same `data` shape. The host-only cookie is Secure, HttpOnly and SameSite=Lax.
 

@@ -1,4 +1,5 @@
-import { expect, test } from "vitest";
+import { cleanupMedia } from "../apps/api/src/modules/catalog/index.ts";
+import { expect, test, vi } from "vitest";
 import { publiclyVisible } from "../apps/api/src/modules/catalog/domain/product.ts";
 import { env } from "./harness.ts";
 import {
@@ -162,6 +163,7 @@ test.each(["POST", "PATCH"])(
       409,
       "MEDIA_IN_USE",
     );
+    expect((await cleanupMedia(env)).claimed).toBe(0);
     expect(
       (await send("DELETE", deletion(id, method === "POST" ? 1 : 2))).status,
     ).toBe(204);
@@ -178,6 +180,7 @@ test.each(["POST", "PATCH"])(
     ).toEqual([[image.key, image.url]]);
     await failure(await call("GET", published(image.key)), 404, "NOT_FOUND");
     expect(await effects()).toEqual(once);
+    expect((await cleanupMedia(env)).claimed).toBe(0);
     expect(await bytes(image.key)).toEqual(png);
   },
 );
@@ -192,11 +195,11 @@ test.each(["lost", "offline", "reject"] as const)(
       key,
       database: faultBatch("business", mode),
     });
-    if (mode === "lost") {
-      expect(res.status).toBe(204);
-      expect(await env.MEDIA.head(image.key)).toBeNull();
-    } else {
-      await unavailable(res);
+    if (mode === "lost") expect(res.status).toBe(204);
+    else await unavailable(res);
+    expect(await bytes(image.key)).toEqual(png);
+    if (mode === "reject") {
+      expect((await cleanupMedia(env)).claimed).toBe(0);
       expect(await bytes(image.key)).toEqual(png);
     }
     expect(await effects()).toEqual(mode === "reject" ? once : retired);
@@ -204,6 +207,8 @@ test.each(["lost", "offline", "reject"] as const)(
     expect(receipt.status).toBe(204);
     expect(await receipt.text()).toBe("");
     expect(await effects()).toEqual(retired);
+    expect(await bytes(image.key)).toEqual(png);
+    expect((await cleanupMedia(env)).removed).toBe(1);
     expect(await env.MEDIA.head(image.key)).toBeNull();
     await failure(await call("DELETE", item(image.key)), 404, "NOT_FOUND");
     await failure(
@@ -223,36 +228,67 @@ test.each(["lost", "offline", "reject"] as const)(
   },
 );
 
-test("MEDIA-11 failed audit rolls back retirement, failed R2 erasure never rolls back 204", async () => {
-  const image = await asset(await upload());
-  const key = uuid();
-  await withFault(
-    "BEFORE INSERT ON audit_logs WHEN NEW.action='media.deleted' BEGIN SELECT RAISE(IGNORE); END",
-    async () => {
-      await unavailable(
-        await call("DELETE", item(image.key), undefined, { key }),
+test.each(["held", "unavailable"])(
+  "MEDIA-11 audit rollback, logical DELETE and replay with %s storage",
+  async (mode) => {
+    const image = await asset(await upload());
+    const key = uuid();
+    await withFault(
+      "BEFORE INSERT ON audit_logs WHEN NEW.action='media.deleted' BEGIN SELECT RAISE(IGNORE); END",
+      async () => {
+        await unavailable(
+          await call("DELETE", item(image.key), undefined, { key }),
+        );
+      },
+    );
+    expect(await effects()).toEqual(once);
+    expect(await bytes(image.key)).toEqual(png);
+    const blocked = vi.fn(async (): Promise<never> => {
+      if (mode === "held") return new Promise<never>(() => {});
+      throw new Error("private storage");
+    });
+    const bucket = intercept(env.MEDIA, {
+      head: blocked,
+      delete: blocked,
+      get: blocked,
+    });
+    const remove = () =>
+      call("DELETE", item(image.key), undefined, { bucket, key });
+    expect((await remove()).status).toBe(204);
+    expect(await bytes(image.key)).toEqual(png);
+    for (const path of [item(image.key), published(image.key)])
+      await failure(
+        await call("GET", path, undefined, { bucket }),
+        404,
+        "NOT_FOUND",
       );
-    },
-  );
-  expect(await effects()).toEqual(once);
-  expect(await bytes(image.key)).toEqual(png);
-  const bucket = intercept(env.MEDIA, {
-    async delete() {
-      throw new Error("private delete");
-    },
-  });
-  expect(
-    (await call("DELETE", item(image.key), undefined, { bucket, key })).status,
-  ).toBe(204);
-  expect(await bytes(image.key)).toEqual(png);
-  await failure(await call("GET", item(image.key)), 404, "NOT_FOUND");
-  expect(await effects()).toEqual(retired);
-  expect(
-    (await call("DELETE", item(image.key), undefined, { key })).status,
-  ).toBe(204);
-  expect(await env.MEDIA.head(image.key)).toBeNull();
-  expect(await effects()).toEqual(retired);
-});
+    await failure(
+      await send("POST", collection, { name: "Retired", imageKey: image.key }),
+      422,
+      "VALIDATION_ERROR",
+    );
+    expect((await remove()).status).toBe(204);
+    expect(blocked).not.toHaveBeenCalled();
+    expect(await effects()).toEqual(retired);
+    expect(
+      await query(
+        "SELECT state,absence_checks,due_at IS NOT NULL FROM media_intents WHERE object_key=?",
+        image.key,
+      ).raw(),
+    ).toEqual([["retired", null, 1]]);
+    expect(await bytes(image.key)).toEqual(png);
+    expect((await cleanupMedia(env)).removed).toBe(1);
+    expect(await env.MEDIA.head(image.key)).toBeNull();
+    expect((await remove()).status).toBe(204);
+    expect(blocked).not.toHaveBeenCalled();
+    expect(await effects()).toEqual(retired);
+    await query(
+      "UPDATE staff_users SET role='user' WHERE id=?",
+      admin.id,
+    ).run();
+    await failure(await remove(), 403, "FORBIDDEN");
+  },
+);
 
 test("MEDIA-12 effective publication follows domain visibility across shared references, edits, stock and historical deletion", async () => {
   const image = await asset(await upload());

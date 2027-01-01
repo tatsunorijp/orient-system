@@ -32,7 +32,6 @@ export interface MediaStore {
   ): Promise<Snapshot>;
   find(key: string, published: boolean): Promise<StoredImage | null>;
   retire(context: WriteContext, key: string): Promise<Snapshot>;
-  retired(key: string): Promise<StoredImage | null>;
 }
 
 export function hex(buffer: ArrayBuffer) {
@@ -85,9 +84,8 @@ export function mediaOperations(store: MediaStore, storage: ImageStorage) {
       };
     },
     async remove(context: WriteContext, key: string) {
-      let result: Snapshot;
       try {
-        result = await store.retire(context, key);
+        return await store.retire(context, key);
       } catch (error) {
         if (error instanceof PreconditionFailed) {
           if (error.reason === "MEMBERSHIP_CHANGED")
@@ -97,15 +95,6 @@ export function mediaOperations(store: MediaStore, storage: ImageStorage) {
         }
         throw error;
       }
-      // Even after a recovered acknowledgement, require a durable tombstone
-      // before touching R2. Scheduled work survives a crash at either await.
-      try {
-        const retired = await store.retired(key);
-        if (retired) await storage.remove(retired);
-      } catch {
-        // The logical 204 has already committed. Leave the due marker intact.
-      }
-      return result;
     },
   };
 }

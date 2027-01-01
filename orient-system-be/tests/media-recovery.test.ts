@@ -73,6 +73,8 @@ test("MEDIA-05 receipt precedes availability, binds raw bytes and remains histor
   expect(await asset(await retry())).toEqual(first);
   expect(await record()).toEqual(saved);
   expect(put).not.toHaveBeenCalled();
+  expect(await bytes(first.key)).toEqual(png);
+  expect((await cleanupMedia(env)).removed).toBe(1);
   expect(await env.MEDIA.head(first.key)).toBeNull();
 });
 
@@ -276,6 +278,16 @@ test.each([true, false])(
         old,
       ).raw(),
     ).toEqual([["retired"]]);
+    for (let streak = scheduled ? 2 : 1; streak <= 4; streak++) {
+      await due(old);
+      expect((await cleanupMedia(env)).absent).toBe(1);
+      expect(
+        await query(
+          "SELECT absence_checks FROM media_intents WHERE object_key=?",
+          old,
+        ).raw(),
+      ).toEqual([[streak]]);
+    }
     await late();
     expect(await bytes(old)).toEqual(png);
     for (const path of [published(old), item(old)])
@@ -286,8 +298,16 @@ test.each([true, false])(
       "VALIDATION_ERROR",
     );
     await due(old);
-    await cleanupMedia(env);
+    const before = Date.now();
+    expect((await cleanupMedia(env)).removed).toBe(1);
     expect(await env.MEDIA.head(old)).toBeNull();
+    const row = await query(
+      "SELECT absence_checks,due_at FROM media_intents WHERE object_key=?",
+      old,
+    ).first<{ absence_checks: number; due_at: number }>();
+    expect(row!.absence_checks).toBe(0);
+    expect(row!.due_at).toBeGreaterThanOrEqual(before + 86400000);
+    expect(row!.due_at).toBeLessThanOrEqual(Date.now() + 86400000);
     expect(await bytes(fresh.key)).toEqual(blue);
     expect(await effects()).toEqual(once);
   },
@@ -327,6 +347,8 @@ test("MEDIA-08 a held same-intent create after successful delete cannot resurrec
     const winner = await asset(await upload(key));
     expect(winner.key).toBe(k);
     expect((await call("DELETE", item(k))).status).toBe(204);
+    expect(await bytes(k)).toEqual(png);
+    expect((await cleanupMedia(env)).removed).toBe(1);
     expect(await env.MEDIA.head(k)).toBeNull();
     return env.MEDIA.put(k, ...rest);
   });
@@ -334,6 +356,7 @@ test("MEDIA-08 a held same-intent create after successful delete cannot resurrec
   expect(await bytes(snapshot.key)).toEqual(png);
   expect(await effects()).toEqual(retired);
   await failure(await call("GET", item(snapshot.key)), 404, "NOT_FOUND");
+  await due(snapshot.key);
   await cleanupMedia(env);
   expect(await env.MEDIA.head(snapshot.key)).toBeNull();
   expect((await intent(key))?.state).toBe("retired");

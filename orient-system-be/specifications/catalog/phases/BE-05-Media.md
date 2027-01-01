@@ -9,19 +9,19 @@ Deliver the next backend Catalog slice: secure bounded JPEG/PNG/WebP upload, pri
 1. Root and Backend AGENTS.md; [Media API](../Media-API.md), [Media Recovery](../Media-Recovery.md), [BE-05 tests](../Testing-BE-05.md) and relevant [Models](../Models.md), [Contracts](../Contracts.md).
 2. Permanent backend decisions 001, 004, 005, API-Contract.md, testing.md and staging.md. Read actual contracts/schema/migrations, products application/domain/infrastructure, Catalog route allowlist, shared HTTP and idempotency public port, Env and scheduled entry point.
 3. Inspect local Wrangler and staging example, target/inventory validation, operator scripts and isolated test harness before modifying bindings. Keep existing credential-free CI and exact resource checks. Read official R2 conditional operation and consistency references linked in Media-Recovery.md.
-4. No Figma or Manager implementation context is necessary. FE-05 will implement UI, multipart client, loading/Toast and image preview separately.
+4. No Figma or Manager implementation context is necessary. FE-05 will implement the [approved browser optimization and editor workflow](../../../documents/API-Contract.md#fe-05-handoff) separately.
 
 ## Implementation sequence
 
 ### A. Prove the cross-resource design first
 
-Before building routes, inspect the existing replay lookup and guarded executor. Specify a small durable intent/reservation and retirement state machine, exact actor/key/fingerprint/generation scope, completion and cleanup guards, authorization checks, expiration policy and the behavior at every D1/R2 failure boundary. Address a delayed put after negative HEAD or deletion explicitly. Preserve one logical mutation, durable recovery, immutable never-reassigned storage keys and atomic final D1 snapshot/audit. Use the Media-Recovery requirements; proposed state names, 24-hour pending intent window and logical DELETE semantics are engineering defaults to validate and report, not permission to weaken the guarantees. No new framework or speculative shared recovery architecture.
+Before building routes, inspect the existing replay lookup and guarded executor. Specify a small durable intent/reservation and retirement state machine, exact actor/key/fingerprint/generation scope, completion and cleanup guards, authorization checks, expiration policy and the behavior at every D1/R2 failure boundary. Address a delayed put after negative HEAD or deletion explicitly. Preserve one logical mutation, durable recovery, immutable never-reassigned storage keys and atomic final D1 snapshot/audit. Keep the 24-hour pending window, storage-independent logical DELETE and progressive verification in [Media Recovery](../Media-Recovery.md). No new framework or speculative shared recovery architecture.
 
-Add an additive migration only if necessary for durable recovery, with actual Drizzle snapshot and journal, fresh and populated upgrade tests. Never rewrite 0000–0006 or reset an existing database.
+Add an additive migration only if necessary for durable recovery, with actual Drizzle snapshot and journal, fresh and populated upgrade tests. Never rewrite 0000–0007 or reset an existing database.
 
 ### B. Bindings, validation and upload
 
-Extend local/test/staging configuration safely for a dedicated private bucket. Implement small bounded multipart parsing, exact content validation/digest, typed media DTO and canonical server URL, narrowly scoped public module ports, conditional create-only R2 adapter and durable finalization using the existing guarded write infrastructure. Keep body cap, auth and preflight exact. Test real local R2 writes/readbacks and deterministic uncertain acknowledgements.
+Extend local/test/staging configuration safely for a dedicated private bucket. Implement small bounded multipart parsing, exact content validation/digest, typed media DTO and canonical server URL, narrowly scoped public module ports, conditional create-only R2 adapter and durable finalization using the existing guarded write infrastructure. Enforce static JPEG, PNG and WebP with inclusive limits of 2 MiB, 4096 pixels per side and 12,000,000 pixels. Keep the multipart and JSON caps, authorization and preflight scope intact. Test real local R2 writes/readbacks and deterministic uncertain acknowledgements.
 
 ### C. Reads, reference safety and removal
 

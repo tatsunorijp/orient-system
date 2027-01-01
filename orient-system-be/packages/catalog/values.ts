@@ -7,6 +7,8 @@ export const textLimits = {
 } as const;
 export const mediaTypes = ["image/jpeg", "image/png", "image/webp"] as const;
 export const maxMediaBytes = 2 * 1024 * 1024;
+export const maxImageSide = 4096;
+export const maxImagePixels = 12_000_000;
 export const maxMultipartBytes = maxMediaBytes + 64 * 1024;
 export const inventoryUnits = ["unit", "pair", "kg", "g", "l", "ml"] as const;
 export type InventoryUnit = (typeof inventoryUnits)[number];

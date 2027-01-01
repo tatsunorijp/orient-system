@@ -9,6 +9,7 @@ import {
   maxMediaBytes,
   maxMultipartBytes,
 } from "../packages/catalog/values.ts";
+import { cleanupMedia } from "../apps/api/src/modules/catalog/index.ts";
 import { createApp } from "../apps/api/src/app.ts";
 import type { Bindings } from "../apps/api/src/env.ts";
 import { expect, test } from "vitest";
@@ -23,6 +24,10 @@ import {
 } from "./categories-fixture.ts";
 import {
   png,
+  progressive,
+  transparentPng,
+  transparentWebp,
+  losslessAlpha,
   jpeg,
   webp,
   media,
@@ -51,15 +56,10 @@ test.each([
       Buffer.from("UklGRhwAAABXRUJQVlA4TA8AAAAvAUAAAAcQ0f/+ByKi/wEA", "base64"),
     ),
   ],
-  [
-    "image/webp",
-    Uint8Array.from(
-      Buffer.from(
-        "UklGRsQAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAAAAAAAAABBTk1GRgAAAAAAAAAAAAEAAAEAAGQAAAJWUDggLgAAADABAJ0BKgIAAgABQCYloAADcAD++1Xj//9Lg//6XB//0uD/0uD/+tXlV6yroABBTk1GSgAAAAAAAAAAAAEAAAEAAGQAAABWUDggMgAAADQBAJ0BKgIAAgAAACYloAADcAD+8ut///mwP/bz/wR6Af//0uD//pcH//S4P/SkAAAA",
-        "base64",
-      ),
-    ),
-  ],
+  ["image/jpeg", progressive],
+  ["image/png", transparentPng],
+  ["image/webp", transparentWebp],
+  ["image/webp", losslessAlpha],
 ] as const)(
   "MEDIA-04 #%# %s real checksum, exact bytes and private stream",
   async (type, file) => {
@@ -154,6 +154,15 @@ test("MEDIA-01 bundled Worker uploads, attaches, publishes and streams without c
   expect(productResponse.parse(await cleared.json()).data.imageUrl).toBeNull();
   const deleted = await write("DELETE", item(data.key));
   expect(deleted.status).toBe(204);
+  expect(await env.MEDIA.head(data.key)).not.toBeNull();
+  expect(
+    (
+      await worker.fetch(api + item(data.key), {
+        headers: { cookie: admin.cookie, origin },
+      })
+    ).status,
+  ).toBe(404);
+  expect((await cleanupMedia(env)).removed).toBe(1);
   expect(await env.MEDIA.head(data.key)).toBeNull();
 });
 
@@ -440,10 +449,18 @@ test("MEDIA-03 inclusive file limit, total envelope, false and absent lengths, c
     "FILE_TOO_LARGE",
   );
   expect(await effects()).toEqual(none);
+  expect(
+    await query(
+      "SELECT count(*) FROM media_intents WHERE actor_id=?",
+      admin.id,
+    ).raw(),
+  ).toEqual([[0]]);
   const file = paddedPng(maxMediaBytes);
   const result = await asset(await call("POST", media, form(file)));
   expect(result.sizeBytes).toBe(maxMediaBytes);
-  expect((await env.MEDIA.head(result.key))?.size).toBe(maxMediaBytes);
+  const stored = await env.MEDIA.get(result.key);
+  expect(stored?.size).toBe(maxMediaBytes);
+  expect(Buffer.from(await stored!.arrayBuffer()).equals(file)).toBe(true);
 });
 
 test("MEDIA-15 separate Worker, database, credentials and bucket", async () => {
@@ -503,6 +520,17 @@ test("MEDIA-16 four operations, binary formats, strict DTO, key and access contr
     expect(op.parameters.map((p) => p.name)).toContain("Idempotency-Key");
     expect(op.description).toMatch(/owner or admin/i);
   }
+  for (const term of [
+    "4096",
+    "12000000",
+    "Static JPEG, PNG or WebP",
+    "animation",
+    "exact bytes",
+  ])
+    expect(post.requestBody.description).toContain(term);
+  expect(adminPath.delete.responses[204].description).toContain(
+    "Neither DELETE nor authorized replay accesses R2",
+  );
   expect(adminPath.delete.responses[204]).not.toHaveProperty("content");
   expect(JSON.stringify(adminPath.delete.responses)).toContain("MEDIA_IN_USE");
   expect(Object.keys(post.responses).sort()).toEqual([
