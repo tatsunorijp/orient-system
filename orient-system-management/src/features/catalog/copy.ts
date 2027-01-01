@@ -32,8 +32,6 @@ export const catalogCopy = {
     DELETE: "Categoría eliminada.",
   },
   dismiss: "Cerrar notificación",
-  loading: "Cargando categorías…",
-  updating: "Actualizando categorías…",
   offline: "Sin conexión. La consulta continuará al reconectarte.",
   listError: "No se pudieron cargar las categorías.",
   stale:
@@ -41,7 +39,6 @@ export const catalogCopy = {
   retry: "Reintentar",
   empty: "Todavía no hay categorías.",
   noMatches: "No se encontraron categorías.",
-  loadingDetail: "Consultando categoría…",
   detailError: "No se pudo verificar la categoría.",
   missing: "Esta categoría ya no está disponible.",
   validation: "Revisá los datos de la categoría antes de continuar.",

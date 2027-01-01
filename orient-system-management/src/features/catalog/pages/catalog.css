@@ -89,3 +89,21 @@
     width: 100%;
   }
 }
+
+.category-toast {
+  --gutter: var(--space-16);
+  position: fixed;
+  inset: auto var(--gutter) var(--gutter) auto;
+  width: min(360px, 100% - 2 * var(--gutter));
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: visible;
+}
+@media (width >= 40rem) {
+  .category-toast {
+    --gutter: var(--space-24);
+  }
+}

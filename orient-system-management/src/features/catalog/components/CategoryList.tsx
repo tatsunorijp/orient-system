@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Button,
   EmptyState,
@@ -9,24 +9,20 @@ import {
   Table,
   TextField,
 } from "../../../design-system";
-import { validSearch, type CategoryDTO } from "../api/categories";
+import type { CategoryDTO } from "../api/categories";
 import { catalogCopy as copy } from "../copy";
 import type { CategoryWorkflow } from "../hooks/useCategoryWorkflow";
-import { useCategoryList } from "../queries/categories";
-
-type List = ReturnType<typeof useCategoryList>;
 
 function ListResults({
-  list,
   workflow,
   verified,
 }: {
-  list: List;
   workflow: CategoryWorkflow;
   verified: boolean;
 }) {
+  const { list } = workflow;
   const { query, q, rows, pagination } = list;
-  const { isError, isPaused, isFetching } = query;
+  const failed = query.fetchStatus === "idle" && !list.current;
   const actionLabel = workflow.viewOnly ? copy.view : copy.edit;
   const columns = [
     { label: copy.category },
@@ -34,21 +30,14 @@ function ListResults({
     { label: copy.products, align: "center" as const },
     { label: actionLabel, align: "center" as const },
   ];
-  const status = isPaused
-    ? copy.offline
-    : isFetching
-      ? rows
-        ? copy.updating
-        : copy.loading
-      : undefined;
   return (
     <>
-      {status && (
+      {query.isPaused && (
         <p role="status" className="px-5 py-3 text-body-small text-text-muted">
-          {status}
+          {copy.offline}
         </p>
       )}
-      {isError && (
+      {failed && (
         <div className="flex flex-wrap items-center gap-3 px-5 py-3">
           <InlineAlert
             role="alert"
@@ -125,19 +114,9 @@ export function CategoriesPanel({
   workflow: CategoryWorkflow;
   canWrite: boolean;
 }) {
-  const [input, setInput] = useState("");
-  const invalid = !validSearch(input);
-  const list = useCategoryList(!invalid);
+  const { list } = workflow;
   const [verified, setVerified] = useState(false);
   if (!verified && list.current) setVerified(true);
-  const search = input.trim();
-  const { search: applySearch, q } = list;
-  useEffect(() => {
-    if (!search || invalid || search === q) return;
-    const timer = window.setTimeout(() => applySearch(search), 500);
-    return () => window.clearTimeout(timer);
-  }, [search, invalid, q, applySearch]);
-
   const disabled = workflow.blocked || !verified;
   return (
     <section className="category-panel mt-5 min-w-0 rounded-(--radius-16) border border-border bg-surface">
@@ -149,13 +128,9 @@ export function CategoriesPanel({
             placeholder={copy.search + "…"}
             type="search"
             icon="Search"
-            value={input}
-            error={invalid ? copy.invalidSearch : undefined}
-            onChange={(event) => {
-              const value = event.target.value;
-              setInput(value);
-              if (!value.trim()) applySearch("");
-            }}
+            value={list.input}
+            error={list.invalid ? copy.invalidSearch : undefined}
+            onChange={(event) => list.changeSearch(event.target.value)}
           />
         </div>
         {canWrite && (
@@ -169,17 +144,7 @@ export function CategoriesPanel({
           </Button>
         )}
       </div>
-      {!invalid &&
-        (search === q ? (
-          <ListResults list={list} workflow={workflow} verified={verified} />
-        ) : (
-          <p
-            className="px-5 py-3 text-body-small text-text-muted"
-            role="status"
-          >
-            {copy.loading}
-          </p>
-        ))}
+      {list.visible && <ListResults workflow={workflow} verified={verified} />}
     </section>
   );
 }

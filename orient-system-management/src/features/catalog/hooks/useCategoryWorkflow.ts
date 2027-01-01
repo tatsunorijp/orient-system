@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import {
   capturePrivateScope,
   privateKey,
@@ -14,20 +14,25 @@ import {
 } from "../../auth";
 import { useBlockingOperation, type OperationState } from "../../operations";
 import { useApiClient } from "../../../shared/api/context";
-import { categoryDetail, categoryList } from "../queries/categories";
+import {
+  categoryDetail,
+  categoryList,
+  useCategoryList,
+  useDetail,
+} from "../queries/categories";
 import type { CategoryDTO } from "../api/categories";
 import { categoryWrite, type CategoryIntent } from "../api/categoryWrites";
 import { catalogKeys } from "../queries/keys";
-import { categoryImpact } from "../queries/invalidation";
+import {
+  cancelReads,
+  categoryImpact,
+  useMissingRefresh,
+} from "../queries/invalidation";
 import { catalogCopy as copy } from "../copy";
 
 type Editor = {
   id?: string;
   view: boolean;
-  transition?: {
-    impact: ReturnType<typeof categoryImpact>;
-    cancelled: Promise<void>;
-  };
 };
 type Action = {
   intent: CategoryIntent;
@@ -53,7 +58,10 @@ function rejectionMessage(
   }
 }
 
-export function useCategoryWorkflow(canWrite: boolean) {
+export function useCategoryWorkflow(
+  canWrite: boolean,
+  categoriesActive: boolean,
+) {
   const client = useQueryClient();
   const api = useApiClient();
   const [scope] = useState(() => capturePrivateScope(client));
@@ -61,6 +69,13 @@ export function useCategoryWorkflow(canWrite: boolean) {
   const { state } = operation;
   const [editor, setEditor] = useState<Editor>();
   const [action, setAction] = useState<Action>();
+  const [transition, setTransition] = useState<{
+    action: Action;
+    id: string;
+    cancelled: Promise<void>;
+  }>();
+  const list = useCategoryList(categoriesActive);
+  const detail = useDetail(transition ? undefined : editor?.id);
   const [stale, setStale] = useState(false);
   const [repairing, setRepairing] = useState(false);
   const [repairError, setRepairError] = useState(false);
@@ -77,7 +92,9 @@ export function useCategoryWorkflow(canWrite: boolean) {
   const opener = useRef<HTMLElement | null>(null);
   const pending = useRef<Action | undefined>(undefined);
   const uncertain = state.phase === "needsReconciliation";
-  const repair = state.phase === "succeeded" && state.commitFailed;
+  const repair =
+    !!action &&
+    (repairError || (state.phase === "succeeded" && state.commitFailed));
   const conflict =
     state.phase === "rejected" &&
     ["VERSION_CONFLICT", "CATALOG_CONFLICT", "NOT_FOUND"].includes(state.code);
@@ -95,24 +112,38 @@ export function useCategoryWorkflow(canWrite: boolean) {
     state.phase === "pending" ||
     state.phase === "recovery" ||
     state.phase === "localFailure";
+  const refreshingMissing = useMissingRefresh(
+    !!detail?.missing,
+    !warning && !busy,
+  );
+  // Operations publishes synchronously. Keep ownership through the React
+  // commit that retires the old detail, then hand off to the live observers.
+  const loading =
+    state.phase === "pending" ||
+    (!!action && state.phase === "succeeded" && !repair) ||
+    !!transition ||
+    repairing ||
+    (list.visible && (refreshingMissing || list.query.isFetching)) ||
+    !!detail?.query.isFetching;
   const checking = !!action && forbidden && !checked;
   const viewOnly = !canWrite || !!warning || checking;
   const blocked = viewOnly || busy;
-  const canRepair = !!action && repair && !repairing;
+  const canRepair = repair && !loading;
 
   // Hold the current dialog identity across native events and stale callbacks.
   const active = useRef<
-    { editor?: Editor; action?: Action; blocked: boolean } | undefined
+    | { editor?: Editor; action?: Action; blocked: boolean; loading: boolean }
+    | undefined
   >(undefined);
   useLayoutEffect(() => {
-    active.current = { editor, action, blocked };
+    active.current = { editor, action, blocked, loading };
     return () => {
       active.current = undefined;
     };
-  }, [editor, action, blocked]);
+  }, [editor, action, blocked, loading]);
 
   useLayoutEffect(() => {
-    if (editor || !opener.current) return;
+    if (loading || editor || !opener.current) return;
     if (document.activeElement === document.body || toast) {
       const trigger = opener.current;
       if (toast || !trigger.isConnected || trigger.matches(":disabled"))
@@ -120,24 +151,38 @@ export function useCategoryWorkflow(canWrite: boolean) {
       else trigger.focus();
     }
     opener.current = null;
-  }, [editor, toast]);
+  }, [editor, loading, toast]);
 
+  // useDetail has unsubscribed before invalidation, including same-ID saves.
+  // Never await a paused GET. The observers take over in this same render.
   useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(undefined), 4500);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
-
-  // Retire the old observer before invalidating. A same-ID PATCH then has
-  // exactly one new detail observer and never seeds it from the response.
-  useEffect(() => {
-    if (!editor?.transition) return;
-    const { impact, cancelled } = editor.transition;
-    impact.refresh(cancelled, () => {
-      if (active.current?.editor === editor && impact.scope.isCurrent())
-        setEditor({ id: editor.id, view: false });
-    });
-  }, [editor]);
+    if (!transition) return;
+    const { action, cancelled } = transition;
+    const { impact, intent } = action;
+    let disposed = false;
+    const current = () =>
+      !disposed &&
+      active.current?.action === action &&
+      impact.scope.isCurrent();
+    void cancelled
+      .then(() => {
+        if (!current()) return;
+        impact.invalidate();
+        setTransition(undefined);
+        setAction(undefined);
+        setToast({ title: copy.success[intent.method] });
+      })
+      .catch(() => {
+        if (!current()) return;
+        setTransition(undefined);
+        confirmed.current = { action, id: transition.id };
+        setEditor(undefined);
+        setRepairError(true);
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [transition]);
 
   useEffect(() => {
     if (state.phase === "pending" || state.phase === "recovery") return;
@@ -151,7 +196,7 @@ export function useCategoryWorkflow(canWrite: boolean) {
       repair ||
       (state.phase === "rejected" && state.code === "CATEGORY_NAME_CONFLICT")
     )
-      admitted.impact.refresh();
+      void admitted.impact.refresh();
     if (forbidden) {
       void client
         .refetchQueries(
@@ -171,17 +216,15 @@ export function useCategoryWorkflow(canWrite: boolean) {
     }
   }, [action, client, forbidden, conflict, uncertain, repair, state]);
 
-  function finish({ intent, impact }: Action, id: string) {
-    if (intent.method === "DELETE") {
-      impact.refresh();
-      setEditor(undefined);
-    } else {
-      const cancelled = impact.cancel();
-      setEditor({ id, view: false, transition: { impact, cancelled } });
-    }
+  function finish(action: Action, id: string) {
+    const cancelled = action.impact.cancel();
     confirmed.current = undefined;
-    setToast({ title: copy.success[intent.method] });
-    setAction(undefined);
+    setTransition({ action, id, cancelled });
+    if (action.intent.method === "DELETE") opener.current = search.current;
+    setEditor(
+      action.intent.method === "DELETE" ? undefined : { id, view: false },
+    );
+    setRepairError(false);
     pending.current = undefined;
   }
 
@@ -190,28 +233,31 @@ export function useCategoryWorkflow(canWrite: boolean) {
       blocked ||
       !editor ||
       editor.view ||
-      editor.transition ||
+      loading ||
       active.current?.editor !== editor ||
       active.current.blocked ||
+      active.current.loading ||
       active.current.action !== action ||
       !scope.isCurrent() ||
       (intent.method === "POST" ? !!editor.id : editor.id !== intent.id)
     )
-      return;
+      return false;
     if (intent.method !== "POST") {
-      const detail = client.getQueryState<CategoryDTO>(
+      const live = client.getQueryState<CategoryDTO>(
         privateKey(client, catalogKeys.categoryDetail(intent.id)),
       );
       if (
-        detail?.status !== "success" ||
-        detail.fetchStatus !== "idle" ||
-        detail.isInvalidated ||
-        detail.data?.version !== intent.expectedVersion
+        detail?.current?.version !== intent.expectedVersion ||
+        live?.status !== "success" ||
+        live.fetchStatus !== "idle" ||
+        live.isInvalidated ||
+        live.data?.version !== intent.expectedVersion
       )
-        return;
+        return false;
     }
     const impact = categoryImpact(client);
-    if (impact.scope.role !== "owner" && impact.scope.role !== "admin") return;
+    if (impact.scope.role !== "owner" && impact.scope.role !== "admin")
+      return false;
     const next = { intent, impact };
     const admitted = operation.submit(
       categoryWrite(intent, (result) => {
@@ -230,6 +276,7 @@ export function useCategoryWorkflow(canWrite: boolean) {
       setChecked(false);
       setAction(next);
     }
+    return admitted;
   }
 
   // Only a decoded success with a failed local commit can enter this path.
@@ -239,6 +286,7 @@ export function useCategoryWorkflow(canWrite: boolean) {
       !canRepair ||
       !action ||
       active.current?.action !== action ||
+      active.current.loading ||
       !action.impact.scope.isCurrent() ||
       verifying.current ||
       confirmed.current?.action !== action ||
@@ -253,8 +301,9 @@ export function useCategoryWorkflow(canWrite: boolean) {
       action.impact.scope.isCurrent();
     async function verify<T>(target: ReturnType<typeof privateQuery<T>>) {
       const { queryKey } = target;
-      await client.cancelQueries({ queryKey, exact: true });
-      if (!current()) return false;
+      await cancelReads(client, { queryKey, exact: true }, scope.signal);
+      // Imperative fetchQuery can stay paused forever when started offline.
+      if (!current() || !onlineManager.isOnline()) return false;
       const before = client.getQueryState(queryKey)?.dataUpdateCount ?? 0;
       await client.fetchQuery({ ...target, staleTime: 0 });
       if (!current()) return false;
@@ -279,7 +328,6 @@ export function useCategoryWorkflow(canWrite: boolean) {
         return;
       }
       finish(action, id);
-      active.current.action = undefined;
       operation.resolveReconciliation();
     } catch {
       if (current()) setRepairError(true);
@@ -291,6 +339,9 @@ export function useCategoryWorkflow(canWrite: boolean) {
 
   return {
     operation,
+    list,
+    detail,
+    loading,
     editor,
     searchRef,
     warning,
@@ -309,18 +360,40 @@ export function useCategoryWorkflow(canWrite: boolean) {
         ? rejectionMessage(state.code)
         : undefined,
     clearError() {
-      if (!blocked) setAction(undefined);
+      if (
+        !blocked &&
+        !loading &&
+        active.current?.action === action &&
+        state.phase === "rejected"
+      )
+        setAction(undefined);
     },
-    dismiss: () => setToast(undefined),
+    dismiss: useCallback(() => setToast(undefined), []),
     open(trigger: HTMLElement, id?: string) {
-      if (busy || editor || (!id && blocked) || !scope.isCurrent()) return;
+      if (
+        busy ||
+        loading ||
+        !active.current ||
+        active.current.loading ||
+        active.current.editor ||
+        editor ||
+        (!id && blocked) ||
+        !scope.isCurrent()
+      )
+        return;
       opener.current = trigger;
       setToast(undefined);
       if (!blocked) setAction(undefined);
       setEditor({ id, view: viewOnly });
     },
     close() {
-      if (busy) return;
+      if (
+        busy ||
+        loading ||
+        active.current?.loading ||
+        active.current?.editor !== editor
+      )
+        return;
       setToast(undefined);
       setEditor(undefined);
       if (!blocked) setAction(undefined);

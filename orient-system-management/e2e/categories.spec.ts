@@ -352,7 +352,7 @@ test("sticks on conflict until a deliberate reload and retries failed reads with
   expect(writes).toHaveLength(2);
 });
 
-test("successive edits use fresh versions and one expiring toast inside the same modal", async ({
+test("successive edits use fresh versions and one expiring floating toast", async ({
   page,
 }) => {
   await page.clock.install();
@@ -562,3 +562,248 @@ for (const theme of ["light", "dark"] as const) {
     },
   );
 }
+
+async function holdReads(page: Page) {
+  const reads: Route[] = [];
+  await page.route(url + "**", async (route) => {
+    if (route.request().method() === "GET") reads.push(route);
+    else await route.fallback();
+  });
+  async function take(detail: boolean) {
+    const matches = (route: Route) =>
+      route
+        .request()
+        .url()
+        .endsWith("/" + id) === detail;
+    await expect.poll(() => reads.some(matches)).toBe(true);
+    const [route] = reads.splice(reads.findIndex(matches), 1);
+    if (!route) throw Error("Expected a category GET");
+    return route;
+  }
+  return {
+    list: async (total = 1) => {
+      const route = await take(false);
+      const { searchParams } = new URL(route.request().url());
+      const offset = Number(searchParams.get("offset"));
+      const limit = Number(searchParams.get("limit"));
+      await reply(route, 200, {
+        data: [tea],
+        pagination: { offset, limit, total },
+      });
+      return searchParams;
+    },
+    detail: async () =>
+      reply(await take(true), 200, { data: { ...tea, version: 4 } }),
+  };
+}
+
+for (const theme of ["light", "dark"] as const) {
+  for (const width of [1440, 390, 320]) {
+    test(`floating toast and uninterrupted native blocking at ${width}px in ${theme}`, async ({
+      page,
+    }, info) => {
+      await page.clock.install();
+      await page.emulateMedia({
+        colorScheme: theme,
+        reducedMotion: "reduce",
+      });
+      const height = width === 320 ? 640 : 900;
+      const margin = width < 640 ? 16 : 24;
+      await page.setViewportSize({ width, height });
+      const { write, writes, reads } = await start(page);
+      const editor = page.locator("dialog:has(.category-editor)");
+      const loading = page.locator('dialog[data-ui="loading-modal"]:modal');
+      const toast = page.locator('[data-ui="toast"]');
+      const popovers = page.locator("[popover]:popover-open");
+      const close = button(page, "Cerrar");
+      const dismiss = button(page, "Cerrar notificación");
+      const layout = () =>
+        editor.evaluate((el) =>
+          [
+            el,
+            ...el.querySelectorAll("form, input, textarea, .category-actions"),
+          ].map((node) => node.getBoundingClientRect().toJSON()),
+        );
+      const snapshot = (step: string) =>
+        page.screenshot({
+          path: info.outputPath(`${theme}-${width}-${step}.png`),
+        });
+      const hit = () =>
+        toast.locator("button").evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          return el.contains(
+            document.elementFromPoint(
+              rect.x + rect.width / 2,
+              rect.y + rect.height / 2,
+            ),
+          );
+        });
+      await button(page, "Editar Tea").click();
+      await expect(close).toBeFocused();
+      const before = await layout();
+      await page.getByLabel("Nombre", { exact: true }).fill("Draft");
+      await button(page, "Guardar cambios").click();
+      const patch = await write(0);
+      await expect(loading).toHaveCount(1);
+      const continuous = await loading.evaluateHandle((el) => {
+        let changes = 0;
+        new MutationObserver(() => changes++).observe(el, {
+          attributes: true,
+          attributeFilter: ["open"],
+        });
+        return () =>
+          changes === 0 &&
+          el.matches(":modal") &&
+          el.contains(document.activeElement);
+      });
+      const held = await holdReads(page);
+      await reply(patch, 200, { data: tea });
+      await held.detail();
+      await expect(editor.locator("input")).toHaveValue(tea.name);
+      await page.clock.fastForward(6000);
+      await expect(toast).toHaveCount(0);
+      await expect(loading.getByRole("status")).toHaveCount(1);
+      await expect(loading.locator("svg")).toHaveCSS("animation-name", "none");
+      expect(await continuous.evaluate((check) => check())).toBe(true);
+      await snapshot("saving");
+      await held.list();
+      await expect(loading).toHaveCount(0);
+      await expect(popovers).toHaveCount(1);
+      await expect(
+        editor.locator('[popover="manual"]:popover-open [role="status"]'),
+      ).toHaveText("Categoría actualizada.");
+      await expect(page.getByRole("status")).toHaveCount(1);
+      await expect(close).toBeFocused();
+      expect(await layout()).toEqual(before);
+      const box = await toast.boundingBox();
+      expect(box).toEqual({
+        x: width - margin - Math.min(360, width - 2 * margin),
+        y: height - margin - 56,
+        width: Math.min(360, width - 2 * margin),
+        height: 56,
+      });
+      expect(await hit()).toBe(true);
+      await snapshot("floating");
+      if (width === 320) {
+        await page.setViewportSize({ width, height: 360 });
+        await editor.evaluate((el) => (el.scrollTop = el.scrollHeight));
+        expect(await editor.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+        expect(await toast.boundingBox()).toEqual({
+          ...box,
+          y: 360 - margin - 56,
+        });
+        expect(await hit()).toBe(true);
+        await page.setViewportSize({ width, height });
+      }
+      await button(page, "Eliminar").click();
+      const confirm = page.getByRole("dialog", {
+        name: "¿Eliminar categoría?",
+      });
+      await expect(confirm).toBeVisible();
+      expect(reads).toHaveLength(2);
+      expect(await hit()).toBe(false);
+      await confirm.getByRole("button", { name: "Eliminar" }).focus();
+      // The real Query focus listener refreshes both visible resources.
+      await page.evaluate(() =>
+        window.dispatchEvent(new Event("visibilitychange")),
+      );
+      await expect(loading).toHaveCount(1);
+      await expect(page.locator("dialog:modal")).toHaveCount(3);
+      await expect(loading.getByRole("heading")).toBeFocused();
+      await snapshot("stack");
+      await page.keyboard.press("Escape");
+      await page.mouse.click(4, 4);
+      await page.clock.fastForward(5000);
+      await held.list();
+      await expect(loading).toHaveCount(1);
+      await expect(popovers).toHaveCount(1);
+      expect(await hit()).toBe(false);
+      await held.detail();
+      await expect(loading).toHaveCount(0);
+      await expect(
+        confirm.getByRole("button", { name: "Eliminar" }),
+      ).toBeEnabled();
+      expect(
+        await confirm.evaluate((el) => el.contains(document.activeElement)),
+      ).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(confirm).toHaveCount(0);
+      await expect(button(page, "Eliminar")).toBeFocused();
+      expect(await hit()).toBe(true);
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await expect(dismiss).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(toast).toHaveCount(0);
+      await expect(popovers).toHaveCount(0);
+      await expect(button(page, "Cancelar")).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(page.locator("dialog:modal")).toHaveCount(0);
+      expect(writes).toHaveLength(1);
+    });
+  }
+}
+
+test("the list blocks on dispatch and returns focus to search and page size", async ({
+  page,
+}) => {
+  await start(page);
+  const held = await holdReads(page);
+  const loading = page.locator('dialog[data-ui="loading-modal"]:modal');
+  const search = page.getByRole("searchbox");
+  const size = page.getByRole("combobox");
+  await page.reload();
+  await expect(loading.getByRole("heading")).toBeFocused();
+  await expect(page.getByRole("status")).toHaveCount(1);
+  await held.list(26);
+  await expect(loading).toHaveCount(0);
+  await search.fill("Green Tea");
+  await expect(search).toBeFocused();
+  await expect(loading.getByRole("heading")).toBeFocused();
+  expect((await held.list(26)).get("q")).toBe("Green Tea");
+  await expect(search).toBeFocused();
+  await size.click();
+  await page.getByRole("option", { name: "10", exact: true }).click();
+  await expect(loading.getByRole("heading")).toBeFocused();
+  await expect(page.locator(":popover-open")).toHaveCount(0);
+  expect((await held.list(26)).get("limit")).toBe("10");
+  await expect(size).toBeFocused();
+  await button(page, "Página siguiente").click();
+  await expect(loading.getByRole("heading")).toBeFocused();
+  expect((await held.list(26)).get("offset")).toBe("10");
+  await expect(loading).toHaveCount(0);
+  await expect(button(page, "Página siguiente")).toBeFocused();
+});
+
+test("session retirement removes the native toast, editor and active read blocker", async ({
+  page,
+}) => {
+  const { write, writes } = await start(page);
+  await button(page, "Nueva categoría").click();
+  await page.getByLabel("Nombre", { exact: true }).fill("Coffee");
+  await button(page, "Crear").click();
+  await reply(await write(0), 201, { data: tea });
+  await expect(page.locator("dialog:modal [popover]:popover-open")).toHaveCount(
+    1,
+  );
+  let deny!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    deny = resolve;
+  });
+  await page.route(sessionUrl, async (route) => {
+    await gate;
+    await reply(route, 401, error("SESSION_EXPIRED"));
+  });
+  await holdReads(page);
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("visibilitychange")),
+  );
+  await expect(
+    page.locator('dialog[data-ui="loading-modal"]:modal'),
+  ).toHaveCount(1);
+  deny();
+  await expect(page).toHaveURL("/login");
+  await expect(page.locator("dialog, [popover], :popover-open")).toHaveCount(0);
+  await expect(page.locator("html")).not.toHaveCSS("overflow", "hidden");
+  expect(writes).toHaveLength(1);
+});

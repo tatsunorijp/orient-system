@@ -61,6 +61,13 @@ export function Modal({
 }: ModalProps) {
   const id = useId();
   const ref = useModalDialog(open);
+  // An action can disappear in the same commit that mounts a blocker,
+  // before the blocker can remember its opener. Only the active native
+  // dialog can accept focus, and only repair a lost focus target.
+  useLayoutEffect(() => {
+    if (ref.current?.open && document.activeElement === document.body)
+      ref.current.querySelector("button")?.focus({ preventScroll: true });
+  });
   if (!open) return null;
   return createPortal(
     <dialog

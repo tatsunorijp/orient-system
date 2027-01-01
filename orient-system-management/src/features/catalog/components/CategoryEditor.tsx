@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Alert,
   Button,
@@ -14,13 +7,11 @@ import {
   TextArea,
   TextField,
 } from "../../../design-system";
-import { categoryImpact } from "../queries/invalidation";
 import type { CategoryDTO } from "../api/categories";
 import { validateDraft } from "../api/categoryWrites";
 import { catalogCopy as copy } from "../copy";
 import type { CategoryWorkflow } from "../hooks/useCategoryWorkflow";
-import { useDetail } from "../queries/categories";
-import { catalogKeys } from "../queries/keys";
+import { CategoryToast } from "./CategoryToast";
 
 type Props = { workflow: CategoryWorkflow };
 
@@ -171,40 +162,41 @@ function CategoryForm({
   );
 }
 
-function DetailStatus({ detail }: { detail: ReturnType<typeof useDetail> }) {
-  const { query, missing } = detail;
-  if (missing)
-    return <InlineAlert role="alert" kind="warning" message={copy.missing} />;
-  if (query.isPaused) return <p role="status">{copy.offline}</p>;
-  if (!query.isFetchedAfterMount || query.isFetching)
-    return <p role="status">{copy.loadingDetail}</p>;
-  if (query.isError)
-    return (
-      <div className="flex flex-wrap items-center gap-3">
-        <InlineAlert role="alert" kind="error" message={copy.detailError} />
-        <Button variant="secondary" onClick={() => void query.refetch()}>
-          {copy.retry}
-        </Button>
-      </div>
-    );
+type Detail = NonNullable<CategoryWorkflow["detail"]>;
+
+function detailMessage({ query, current, missing }: Detail) {
+  if (missing) return copy.missing;
+  if (query.isPaused) return copy.offline;
+  if (!query.isFetching && !current) return copy.detailError;
+}
+
+function DetailStatus({ detail }: { detail: Detail }) {
+  const message = detailMessage(detail);
+  if (!message) return null;
+  if (detail.missing)
+    return <InlineAlert role="alert" kind="warning" message={message} />;
+  if (detail.query.isPaused) return <p role="status">{message}</p>;
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <InlineAlert role="alert" kind="error" message={message} />
+      <Button variant="secondary" onClick={() => void detail.query.refetch()}>
+        {copy.retry}
+      </Button>
+    </div>
+  );
 }
 
 function CategoryDetail({
-  id,
+  detail,
   workflow,
   confirming,
   onDelete,
 }: Props & {
-  id: string;
+  detail: Detail;
   confirming: boolean;
   onDelete: (snapshot: CategoryDTO) => void;
 }) {
-  const client = useQueryClient();
-  const detail = useDetail(id);
   const { current, missing } = detail;
-  const [lists] = useState(() =>
-    categoryImpact(client, catalogKeys.categoryLists),
-  );
   const [snapshot, setSnapshot] = useState<CategoryDTO>();
 
   const view = workflow.editor?.view;
@@ -224,14 +216,10 @@ function CategoryDetail({
     markStale();
   }, [busy, changed, detail, markStale, missing, view, warning]);
 
-  const refreshMissing = missing && !warning && !busy;
-  useEffect(() => {
-    if (refreshMissing) lists.refresh();
-  }, [refreshMissing, lists]);
   const unavailable = !current || changed;
   return (
     <>
-      <DetailStatus detail={detail} />
+      {!confirming && <DetailStatus detail={detail} />}
       {view && current && (
         <div className="category-form">
           <TextField label={copy.name} readOnly value={current.name} />
@@ -282,23 +270,88 @@ export function CategoryNotice({ workflow }: Props) {
   );
 }
 
-export function CategoryEditor({
+function DeleteConfirmation({
   workflow,
-  toast,
-}: Props & { toast: ReactNode }) {
-  const editor = workflow.editor;
+  target,
+  close,
+}: Props & { target: CategoryDTO; close: () => void }) {
+  const { detail } = workflow;
+  const message = detail && detailMessage(detail);
+  const eligible =
+    !workflow.blocked &&
+    !workflow.loading &&
+    detail?.current?.id === target.id &&
+    detail.current.version === target.version;
+  // Retire callbacks on dismissal, temporary unavailability and replacement.
+  const admission = useRef<(() => void) | undefined>(undefined);
+  function dismiss() {
+    if (admission.current !== remove || workflow.loading) return;
+    admission.current = undefined;
+    close();
+  }
+  function retry() {
+    if (admission.current === remove && !workflow.loading)
+      void detail?.query.refetch();
+  }
+  function remove() {
+    if (admission.current !== remove || !eligible) return;
+    if (
+      workflow.submit({
+        method: "DELETE",
+        name: target.name,
+        id: target.id,
+        expectedVersion: target.version,
+      })
+    )
+      dismiss();
+  }
+  useLayoutEffect(() => {
+    admission.current = remove;
+    return () => {
+      admission.current = undefined;
+    };
+  });
+  return (
+    <Alert
+      open
+      title={copy.confirm}
+      closeLabel={copy.close}
+      onClose={dismiss}
+      description={[copy.confirmText(target.name), workflow.warning ?? message]
+        .filter(Boolean)
+        .join(" ")}
+      cancelLabel={copy.cancel}
+      action={
+        eligible
+          ? { label: copy.remove, onClick: remove }
+          : detail && message === copy.detailError
+            ? { label: copy.retry, onClick: retry }
+            : undefined
+      }
+    />
+  );
+}
+
+export function CategoryEditor({ workflow }: Props) {
+  const { editor, detail, toast, loading } = workflow;
   const [confirm, setConfirm] = useState<CategoryDTO>();
   const body = useRef<HTMLDivElement>(null);
+  // A repair can reopen an editor while loading is already on the top layer.
+  // Defer a new shell, but keep a mounted one through every refresh.
+  const [ready, setReady] = useState(!loading);
+  if (!ready && !loading) setReady(true);
   useLayoutEffect(() => {
+    const dialog = body.current?.closest("dialog");
     if (
-      editor?.transition ||
-      workflow.warning ||
-      document.activeElement === document.body
-    ) {
-      body.current?.closest("dialog")?.querySelector("button")?.focus();
-    }
-  }, [editor, workflow.warning, workflow.toast]);
-  if (!editor) return null;
+      !loading &&
+      !confirm &&
+      dialog &&
+      (document.activeElement === document.body ||
+        document.activeElement === dialog)
+    )
+      dialog.querySelector("button")?.focus({ preventScroll: true });
+  }, [loading, confirm, editor, workflow.warning, toast]);
+  if (!editor || !ready) return null;
   return (
     <>
       <Modal
@@ -314,47 +367,36 @@ export function CategoryEditor({
         onClose={workflow.close}
       >
         <div className="category-editor" ref={body}>
-          {toast}
           <CategoryNotice workflow={workflow} />
-          {editor.transition ? (
-            <p role="status">{copy.loadingDetail}</p>
-          ) : editor.id ? (
-            <CategoryDetail
-              id={editor.id}
-              workflow={workflow}
-              confirming={!!confirm}
-              onDelete={setConfirm}
-            />
+          {editor.id ? (
+            detail && (
+              <CategoryDetail
+                detail={detail}
+                workflow={workflow}
+                confirming={!!confirm}
+                onDelete={(target) => {
+                  if (!loading && detail.stillCurrent()) setConfirm(target);
+                }}
+              />
+            )
           ) : (
             <CategoryForm workflow={workflow} />
           )}
         </div>
+        {toast && (
+          <CategoryToast
+            title={toast.title}
+            covered={loading || !!confirm}
+            dismiss={workflow.dismiss}
+          />
+        )}
       </Modal>
       {/* Sibling portals keep Escape in the top dialog. */}
       {confirm && (
-        <Alert
-          open
-          title={copy.confirm}
-          closeLabel={copy.close}
-          onClose={() => setConfirm(undefined)}
-          description={copy.confirmText(confirm.name)}
-          cancelLabel={copy.cancel}
-          action={
-            workflow.blocked
-              ? undefined
-              : {
-                  label: copy.remove,
-                  onClick: () => {
-                    setConfirm(undefined);
-                    workflow.submit({
-                      method: "DELETE",
-                      name: confirm.name,
-                      id: confirm.id,
-                      expectedVersion: confirm.version,
-                    });
-                  },
-                }
-          }
+        <DeleteConfirmation
+          workflow={workflow}
+          target={confirm}
+          close={() => setConfirm(undefined)}
         />
       )}
     </>

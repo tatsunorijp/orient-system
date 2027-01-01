@@ -3,6 +3,7 @@ import {
   QueryClient,
   QueryClientProvider,
   onlineManager,
+  focusManager,
 } from "@tanstack/react-query";
 import {
   act,
@@ -13,10 +14,11 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { createApiClient } from "../../../shared/api/client";
 import { ApiClientContext } from "../../../shared/api/context";
 import { privateKey, sessionKey, signIn, signOut } from "../../auth";
+import * as design from "../../../design-system";
 import * as editor from "../components/CategoryEditor";
 import type { CategoryDTO } from "../api/categories";
 import { catalogCopy as copy } from "../copy";
@@ -74,27 +76,20 @@ const held = () => {
   return { promise, resolve };
 };
 
-beforeAll(() => {
-  HTMLDialogElement.prototype.showModal = function () {
-    this.open = true;
-    this.querySelector<HTMLElement>("button,[tabindex]")?.focus();
-  };
-  HTMLDialogElement.prototype.close = function () {
-    this.open = false;
-  };
-});
-afterAll(() => {
-  Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
-  Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
-});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   onlineManager.setOnline(true);
+  focusManager.setFocused(undefined);
 });
 
+const blocker = () =>
+  document.querySelector<HTMLDialogElement>(
+    'dialog[data-ui="loading-modal"][open]',
+  );
+const idle = () => waitFor(() => expect(blocker()).toBeNull());
 const button = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => fireEvent.click(button(name));
 const input = () => screen.getByRole("textbox", { name: copy.name });
@@ -242,12 +237,13 @@ test.each([0, 25])(
   async (total) => {
     const { fetch, urls, writes } = start({ first: page([tea], 26) });
     await screen.findByText(tea.name);
+    const corrected = held();
     fetch
       .mockResolvedValueOnce(page([tea], 26, 25))
       .mockResolvedValueOnce(detail())
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(page([], total, 25))
-      .mockResolvedValueOnce(page(total ? [latest] : [], total));
+      .mockReturnValueOnce(corrected.promise);
     click(copy.pagination.next);
     await screen.findByText(tea.name);
     await edit();
@@ -261,7 +257,15 @@ test.each([0, 25])(
     );
     expect(input()).toHaveValue("Unsaved");
     confirmDelete();
+    const loading = blocker();
+    expect(loading).toBeVisible();
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(6));
+    expect(blocker()).toBe(loading);
+    expect(screen.queryByText(copy.success.DELETE)).toBeNull();
+    expect(screen.queryByRole("dialog", { name: copy.editTitle })).toBeNull();
+    corrected.resolve(page(total ? [latest] : [], total));
     await screen.findByText(copy.success.DELETE);
+    expect(blocker()).toBeNull();
     await screen.findByText(total ? latest.name : copy.empty);
     expect(urls().map((url) => url.searchParams.get("offset"))).toEqual([
       "0",
@@ -301,6 +305,7 @@ test("validates before dispatch, preserves drafts and refreshes only name confli
   fill("  ");
   expect(input()).toHaveAccessibleDescription(copy.invalidName);
   expect(keys).not.toHaveBeenCalled();
+  expect(blocker()).toBeNull();
   fill("  Tea ");
   fill("  Hot\n drinks  ", screen.getByLabelText(copy.description));
   fetch.mockResolvedValueOnce(failure(409, "CATEGORY_NAME_CONFLICT"));
@@ -341,7 +346,7 @@ test("requires a fresh detail on every opening, retains the draft across backgro
   const read = held();
   fetch.mockReturnValueOnce(read.promise).mockResolvedValueOnce(detail());
   click("Editar Tea");
-  expect(screen.getByText(copy.loadingDetail)).toBeVisible();
+  expect(blocker()).toBeVisible();
   expect(screen.queryByLabelText(copy.name)).toBeNull();
   read.resolve(failure(503, "SERVICE_UNAVAILABLE"));
   await screen.findByText(copy.detailError);
@@ -421,26 +426,29 @@ test.each(["initial", "background"])(
     const otherClient = new QueryClient();
     otherClient.setQueryData(item, latest);
     const old = held();
+    const write = held();
     fetch
+      .mockReturnValueOnce(write.promise)
       .mockReturnValueOnce(old.promise)
-      .mockResolvedValueOnce(detail(tea, 201))
       .mockResolvedValueOnce(page([latest], 30, phase === "initial" ? 25 : 0))
       .mockResolvedValueOnce(detail(latest));
-    if (phase === "initial") click(copy.pagination.next);
-    else {
-      void client.refetchQueries({ type: "active" });
-      await screen.findByText(copy.updating);
-    }
-    await screen.findByText(phase === "initial" ? copy.loading : copy.updating);
     create();
+    const loading = blocker();
+    expect(loading).toBeVisible();
+    // A pending debounce or background refresh can dispatch during a write.
+    if (phase === "initial") click(copy.pagination.next);
+    else void client.refetchQueries({ type: "active" });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    expect(blocker()).toBe(loading);
+    write.resolve(detail(tea, 201));
     await screen.findByText(copy.success.POST);
     await screen.findByText(latest.name);
-    expect(fetch.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
+    expect(fetch.mock.calls[2]?.[1]?.signal?.aborted).toBe(true);
     await act(async () =>
       old.resolve(page([tea], 30, phase === "initial" ? 25 : 0)),
     );
     expect(screen.queryByText(tea.name)).toBeNull();
-    expect(urls()[1]?.href).toBe(urls()[3]?.href);
+    expect(urls()[2]?.href).toBe(urls()[3]?.href);
     await screen.findByDisplayValue(latest.name);
     expect(fetch).toHaveBeenCalledTimes(5);
     expect(writes()).toHaveLength(1);
@@ -461,13 +469,15 @@ test("a confirmed historical result stays successful when the active read fails 
     .mockResolvedValueOnce(detail(latest))
     .mockResolvedValueOnce(page([latest]));
   create();
-  await screen.findByText(copy.success.POST);
-  await screen.findByText(copy.updating);
+  const loading = blocker();
   await screen.findByDisplayValue(latest.name);
-  click(copy.close);
-  expect(screen.queryByText(latest.name)).toBeNull();
+  expect(blocker()).toBe(loading);
+  expect(screen.queryByText(copy.success.POST)).toBeNull();
   read.resolve(failure(503, "SERVICE_UNAVAILABLE"));
   await screen.findByText(copy.stale);
+  await screen.findByText(copy.success.POST);
+  expect(blocker()).toBeNull();
+  click(copy.close);
   expect(screen.getByText(tea.name)).toBeVisible();
   expect(screen.queryByText(copy.success.POST)).toBeNull();
   click(copy.retry);
@@ -499,14 +509,17 @@ test("reopens on authoritative detail, cancels old reads and uses the latest ver
     .fetchQuery(categoryDetail(client, api, id))
     .catch(() => undefined);
   create("Draft");
-  await screen.findByText(copy.success.POST);
+  const loading = blocker();
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(5));
   expect(fetch.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
   expect(urls()[4]?.pathname).toBe(base + "/" + id);
   expect(screen.queryByLabelText(copy.name)).toBeNull();
-  expect(dialog(copy.editTitle).getByText(copy.success.POST)).toBeVisible();
+  expect(blocker()).toBe(loading);
+  expect(screen.queryByText(copy.success.POST)).toBeNull();
   fresh.resolve(detail(current));
   await screen.findByDisplayValue(latest.name);
+  expect(dialog(copy.editTitle).getByText(copy.success.POST)).toBeVisible();
+  expect(blocker()).toBeNull();
   old.resolve(detail());
   await obsolete;
   expect(client.getQueryData(key)).toEqual(current);
@@ -557,15 +570,27 @@ test.each([404, 503])(
   async (status) => {
     const { fetch, writes } = start();
     await screen.findByText(tea.name);
+    const missingList = held();
     fetch
       .mockResolvedValueOnce(detail(tea, 201))
       .mockResolvedValueOnce(page())
       .mockResolvedValueOnce(
         failure(status, status === 404 ? "NOT_FOUND" : "SERVICE_UNAVAILABLE"),
       )
-      .mockResolvedValueOnce(status === 404 ? page([]) : detail(latest));
+      .mockReturnValueOnce(
+        status === 404 ? missingList.promise : Promise.resolve(detail(latest)),
+      );
     create();
+    const loading = blocker();
     await screen.findByText(status === 404 ? copy.missing : copy.detailError);
+    if (status === 404) {
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(5));
+      expect(blocker()).toBe(loading);
+      expect(screen.queryByText(copy.success.POST)).toBeNull();
+      missingList.resolve(page([]));
+    }
+    await screen.findByText(copy.success.POST);
+    expect(blocker()).toBeNull();
     expect(dialog(copy.editTitle).getByText(copy.success.POST)).toBeVisible();
     expect(screen.queryByLabelText(copy.name)).toBeNull();
     if (status === 503) {
@@ -695,6 +720,7 @@ test.each(["cancel", "key conflict", "malformed success"])(
     fill("Coffee", screen.getByRole("searchbox"));
     await screen.findByText(latest.name);
     click("Ver Coffee");
+    await screen.findByRole("dialog", { name: copy.viewTitle });
     await dialog(copy.viewTitle).findByDisplayValue(latest.name);
     expect(input()).toHaveAttribute("readonly");
     expect(document.querySelector("form")).toBeNull();
@@ -785,6 +811,7 @@ test.each(["VERSION_CONFLICT", "CATALOG_CONFLICT", "NOT_FOUND"])(
     click(copy.close);
     expect(screen.getByText(copy.conflict)).toBeVisible();
     click("Ver Coffee");
+    await screen.findByRole("dialog", { name: copy.viewTitle });
     await dialog(copy.viewTitle).findByDisplayValue(latest.name);
     expect(screen.queryByRole("button", { name: copy.save })).toBeNull();
     expect(button(copy.create)).toBeDisabled();
@@ -898,7 +925,9 @@ test.each(["pending", "recovery", "inspection", "refresh", "detail"])(
       );
       fetch.mockResolvedValueOnce(detail(latest, 201));
       create();
-      await screen.findByText(copy.success.POST);
+      await waitFor(() => expect(client.cancelQueries).toHaveBeenCalled());
+      expect(blocker()).toBeVisible();
+      expect(screen.queryByText(copy.success.POST)).toBeNull();
     } else if (phase === "pending") {
       fetch.mockReturnValueOnce(old.promise);
       create();
@@ -971,13 +1000,23 @@ test.each(["logout", "unmount", "installation"])(
 );
 
 test("a late result from another selection cannot populate a reopened editor", async () => {
-  const { fetch } = start({ first: page([tea, { ...latest, id: other }]) });
+  const { client, fetch } = start({
+    first: page([tea, { ...latest, id: other }]),
+  });
   await screen.findByText(tea.name);
   const old = held();
   fetch
     .mockReturnValueOnce(old.promise)
     .mockResolvedValueOnce(detail({ ...latest, id: other }));
   click("Editar Tea");
+  expect(blocker()).toBeVisible();
+  await act(() =>
+    client.cancelQueries({
+      queryKey: categoryDetail(client, api, id).queryKey,
+    }),
+  );
+  await screen.findByText(copy.detailError);
+  await idle();
   click(copy.close);
   click("Editar Coffee");
   await screen.findByDisplayValue(latest.name);
@@ -1014,7 +1053,8 @@ test("a cached previous visit cannot admit a new write until the returning list 
   await waitFor(() => expect(button(copy.create)).toBeEnabled());
 });
 
-test("closing during post-save cancellation cannot reopen over a different editor", async () => {
+test("blocks stale editor callbacks throughout delayed post-save cancellation", async () => {
+  const spy = vi.spyOn(editor, "CategoryEditor");
   const { client, fetch, urls, writes } = start();
   await screen.findByText(tea.name);
   const gate = held();
@@ -1025,19 +1065,22 @@ test("closing during post-save cancellation cannot reopen over a different edito
   });
   fetch
     .mockResolvedValueOnce(detail({ ...latest, id: other }, 201))
-    .mockResolvedValueOnce(detail())
     .mockResolvedValueOnce(page())
-    .mockResolvedValueOnce(detail());
-  create();
-  await screen.findByText(copy.success.POST);
-  click(copy.close);
-  await edit();
-  fill("Keep this");
+    .mockResolvedValueOnce(detail({ ...latest, id: other }));
+  click(copy.create);
+  fill("Draft");
+  const previous = spy.mock.lastCall?.[0].workflow;
+  click(copy.submit);
+  const loading = blocker();
+  await waitFor(() => expect(client.cancelQueries).toHaveBeenCalled());
+  act(() => previous?.close());
+  click("Editar Tea");
+  expect(blocker()).toBe(loading);
+  expect(screen.queryByText(copy.success.POST)).toBeNull();
   await act(async () => gate.resolve(page()));
-  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(5));
-  await waitFor(() => expect(button(copy.save)).toBeEnabled());
-  expect(input()).toHaveValue("Keep this");
-  expect(urls().some((url) => url.pathname.endsWith(other))).toBe(false);
+  await screen.findByDisplayValue(latest.name);
+  expect(urls().at(-1)?.pathname).toBe(base + "/" + other);
+  expect(blocker()).toBeNull();
   expect(writes()).toHaveLength(1);
 });
 
@@ -1129,4 +1172,317 @@ test("a confirmed PATCH cancels an in-flight detail and ignores its late respons
       .map((url) => url.pathname),
   ).toEqual([base, base + "/" + id]);
   expect(writes()).toHaveLength(1);
+});
+
+test("blocks only the dispatched visible query and releases on timeout, retry and cancellation", async () => {
+  vi.useFakeTimers();
+  const first = held();
+  const { fetch, client, writes } = start({ first: first.promise });
+  const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  expect(blocker()).toBeVisible();
+  expect(screen.getAllByRole("status")).toHaveLength(1);
+  await advance(15_010);
+  expect(blocker()).toBeNull();
+  expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  const retry = held();
+  fetch.mockReturnValueOnce(retry.promise);
+  click(copy.retry);
+  await advance(10);
+  expect(blocker()).toBeVisible();
+  retry.resolve(page());
+  await advance(10);
+  expect(blocker()).toBeNull();
+  const hidden = held();
+  const background = [
+    categoryList(client, api, { q: "hidden" }).queryKey,
+    categoryDetail(client, api, other).queryKey,
+    sessionKey,
+    privateKey(client, ["unrelated"]),
+  ].map((queryKey) =>
+    client
+      .fetchQuery({ queryKey, queryFn: () => hidden.promise })
+      .catch(() => undefined),
+  );
+  await advance(10);
+  expect(blocker()).toBeNull();
+  const search = screen.getByRole("searchbox");
+  fill("Tea", search);
+  fetch.mockReturnValueOnce(held().promise);
+  await advance(499);
+  expect(blocker()).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  await advance(1);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(blocker()).toBeVisible();
+  await act(() =>
+    client.cancelQueries({
+      queryKey: categoryList(client, api, { q: "Tea" }).queryKey,
+    }),
+  );
+  await advance(10);
+  expect(blocker()).toBeNull();
+  expect(button(copy.retry)).toBeVisible();
+  expect(fetch.mock.calls[2]?.[1]?.signal?.aborted).toBe(true);
+  await client.cancelQueries();
+  hidden.resolve(page());
+  first.resolve(page([latest]));
+  await Promise.all(background);
+  await advance(10);
+  expect(screen.queryByText(latest.name)).toBeNull();
+  expect(writes()).toHaveLength(0);
+});
+
+test("keeps confirmation open on refused admission and retires obsolete delete callbacks", async () => {
+  const alerts = vi.spyOn(design, "Alert");
+  const { client, fetch, writes, urls } = start();
+  await screen.findByText(tea.name);
+  fetch.mockResolvedValueOnce(detail());
+  await edit();
+  fill("Unsaved");
+  click(copy.remove);
+  const action = () => {
+    const target = alerts.mock.lastCall?.[0].action;
+    if (target?.label !== copy.remove) throw Error("Missing delete action");
+    return target.onClick;
+  };
+  const dismissed = action();
+  fireEvent.click(
+    dialog(copy.confirm).getByRole("button", { name: copy.cancel }),
+  );
+  click(copy.remove);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  const beforeRead = action();
+  act(dismissed);
+  expect(writes()).toHaveLength(0);
+  const queryKey = categoryDetail(client, api, id).queryKey;
+  // Query state changes synchronously, before the observer notifies React.
+  act(() => {
+    void client.invalidateQueries({ queryKey, refetchType: "none" });
+    beforeRead();
+  });
+  expect(
+    dialog(copy.confirm).getByText(copy.confirmText(tea.name), {
+      exact: false,
+    }),
+  ).toBeVisible();
+  const retry = await dialog(copy.confirm).findByRole("button", {
+    name: copy.retry,
+  });
+  expect(blocker()).toBeNull();
+  expect(
+    dialog(copy.confirm).queryByRole("button", { name: copy.remove }),
+  ).toBeNull();
+  const pending = held();
+  fetch
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(detail({ ...tea, productCount: 0 }));
+  fireEvent.click(retry);
+  await waitFor(() => expect(blocker()).toBeVisible());
+  act(beforeRead);
+  expect(writes()).toHaveLength(0);
+  pending.resolve(failure(503, "SERVICE_UNAVAILABLE"));
+  await idle();
+  expect(
+    dialog(copy.confirm).getByText(copy.detailError, { exact: false }),
+  ).toBeVisible();
+  fireEvent.click(
+    dialog(copy.confirm).getByRole("button", { name: copy.retry }),
+  );
+  await dialog(copy.confirm).findByRole("button", { name: copy.remove });
+  expect(input()).toHaveValue("Unsaved");
+  act(beforeRead);
+  expect(writes()).toHaveLength(0);
+  const admitted = action();
+  const response = held();
+  fetch.mockReturnValueOnce(response.promise).mockResolvedValueOnce(page([]));
+  act(() => {
+    admitted();
+    admitted();
+  });
+  expect(screen.queryByRole("dialog", { name: copy.confirm })).toBeNull();
+  expect(blocker()).toBeVisible();
+  expect(urls().at(-1)?.href).toBe(
+    "https://api.example.com" + base + "/" + id + "?expectedVersion=4",
+  );
+  response.resolve(new Response(null, { status: 204 }));
+  await screen.findByText(copy.success.DELETE);
+  act(admitted);
+  expect(writes()).toHaveLength(1);
+});
+
+test("blocks focus refetches above confirmation and restores the same target after reconnect", async () => {
+  const { client, fetch, writes } = start();
+  await screen.findByText(tea.name);
+  fetch.mockResolvedValueOnce(detail());
+  await edit();
+  click(copy.remove);
+  const list = held(),
+    item = held();
+  fetch.mockReturnValueOnce(list.promise).mockReturnValueOnce(item.promise);
+  act(() => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+  await waitFor(() => expect(blocker()).toBeVisible());
+  const loading = blocker();
+  expect(screen.getAllByRole("status")).toHaveLength(1);
+  expect(
+    dialog(copy.confirm).queryByRole("button", { name: copy.remove }),
+  ).toBeNull();
+  list.resolve(page([latest]));
+  await screen.findByText(latest.name);
+  expect(blocker()).toBe(loading);
+  item.resolve(detail());
+  await idle();
+  expect(
+    dialog(copy.confirm).getByRole("button", { name: copy.remove }),
+  ).toBeEnabled();
+  act(() => onlineManager.setOnline(false));
+  await act(() =>
+    client.invalidateQueries({
+      queryKey: categoryDetail(client, api, id).queryKey,
+    }),
+  );
+  await dialog(copy.confirm).findByText(copy.offline, { exact: false });
+  expect(blocker()).toBeNull();
+  expect(
+    dialog(copy.confirm).queryByRole("button", { name: copy.remove }),
+  ).toBeNull();
+  const resumed = held();
+  fetch.mockImplementation(async (url) =>
+    String(url).endsWith(id) ? resumed.promise : page(),
+  );
+  act(() => onlineManager.setOnline(true));
+  await waitFor(() => expect(blocker()).toBeVisible());
+  resumed.resolve(detail());
+  await idle();
+  expect(
+    dialog(copy.confirm).getByRole("button", { name: copy.remove }),
+  ).toBeEnabled();
+  expect(writes()).toHaveLength(0);
+});
+
+test("releases a confirmed save offline and blocks again until both resumed GETs settle", async () => {
+  const { fetch, writes } = start();
+  await screen.findByText(tea.name);
+  const post = held();
+  fetch.mockReturnValueOnce(post.promise);
+  create();
+  act(() => onlineManager.setOnline(false));
+  post.resolve(detail(tea, 201));
+  await screen.findByText(copy.success.POST);
+  expect(blocker()).toBeNull();
+  expect(screen.getAllByText(copy.offline)).toHaveLength(2);
+  expect(screen.queryByLabelText(copy.name)).toBeNull();
+  const list = held(),
+    fresh = held();
+  fetch.mockImplementation(async (url) =>
+    String(url).endsWith(id) ? fresh.promise : list.promise,
+  );
+  act(() => onlineManager.setOnline(true));
+  await waitFor(() => expect(blocker()).toBeVisible());
+  const loading = blocker();
+  list.resolve(page([latest]));
+  await screen.findByText(latest.name);
+  expect(blocker()).toBe(loading);
+  fresh.resolve(detail(latest));
+  await screen.findByDisplayValue(latest.name);
+  expect(blocker()).toBeNull();
+  expect(writes()).toHaveLength(1);
+});
+
+test("bounds stalled cancellation and allows only GET repair, including an offline attempt", async () => {
+  const { client, fetch, writes } = start();
+  await screen.findByText(tea.name);
+  vi.useFakeTimers();
+  const gate = held();
+  vi.spyOn(client, "cancelQueries").mockImplementationOnce(async () => {
+    await gate.promise;
+  });
+  fetch.mockResolvedValueOnce(detail(tea, 201));
+  create();
+  const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  await advance(10);
+  expect(blocker()).toBeVisible();
+  await advance(15000);
+  expect(blocker()).toBeNull();
+  expect(screen.getByText(copy.repair)).toBeVisible();
+  expect(button(copy.create)).toBeDisabled();
+  act(() => onlineManager.setOnline(false));
+  click(copy.finishRepair);
+  await advance(10);
+  expect(blocker()).toBeNull();
+  expect(screen.getByText(copy.repairError)).toBeVisible();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  gate.resolve(page());
+  act(() => onlineManager.setOnline(true));
+  await advance(10);
+  const verification = held(),
+    authoritative = held();
+  fetch
+    .mockReturnValueOnce(verification.promise)
+    .mockResolvedValueOnce(page([latest]))
+    .mockReturnValueOnce(authoritative.promise);
+  click(copy.finishRepair);
+  await advance(10);
+  const loading = blocker();
+  expect(loading).toBeVisible();
+  verification.resolve(detail(tea));
+  await advance(10);
+  expect(blocker()).toBe(loading);
+  expect(screen.queryByRole("dialog", { name: copy.editTitle })).toBeNull();
+  expect(screen.queryByText(copy.success.POST)).toBeNull();
+  authoritative.resolve(detail(latest));
+  await advance(10);
+  expect(blocker()).toBeNull();
+  expect(input()).toHaveValue(latest.name);
+  expect(screen.getAllByText(copy.success.POST)).toHaveLength(1);
+  expect(writes()).toHaveLength(1);
+});
+
+test("counts exactly 4500 visible milliseconds after the last read and cleans up on retirement", async () => {
+  const { fetch, client, view } = start();
+  await screen.findByText(tea.name);
+  vi.useFakeTimers();
+  const fresh = held();
+  fetch
+    .mockResolvedValueOnce(detail(tea, 201))
+    .mockResolvedValueOnce(page())
+    .mockReturnValueOnce(fresh.promise);
+  const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  create();
+  await advance(10);
+  await advance(5500);
+  expect(screen.queryByText(copy.success.POST)).toBeNull();
+  await act(async () => fresh.resolve(detail(tea)));
+  await advance(0);
+  expect(blocker()).toBeNull();
+  expect(screen.getAllByText(copy.success.POST)).toHaveLength(1);
+  await advance(2000);
+  click(copy.remove);
+  await advance(5000);
+  fireEvent.click(
+    dialog(copy.confirm).getByRole("button", { name: copy.cancel }),
+  );
+  await advance(2499);
+  expect(screen.getByText(copy.success.POST)).toBeVisible();
+  await advance(1);
+  expect(screen.queryByText(copy.success.POST)).toBeNull();
+  fetch
+    .mockResolvedValueOnce(detail(latest))
+    .mockResolvedValueOnce(page([latest]))
+    .mockResolvedValueOnce(detail(latest));
+  fill("Coffee");
+  click(copy.save);
+  await advance(10);
+  await advance(10);
+  expect(screen.getByText(copy.success.PATCH)).toBeVisible();
+  fetch.mockResolvedValueOnce(Response.json({ success: true }));
+  await act(() => signOut(client, api, new AbortController().signal));
+  expect(screen.queryByText(copy.success.PATCH)).toBeNull();
+  expect(document.querySelector(".category-toast")).toBeNull();
+  view.unmount();
+  await advance(5000);
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
