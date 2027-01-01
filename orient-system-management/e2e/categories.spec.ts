@@ -43,6 +43,16 @@ async function start(page: Page, role = "admin") {
   );
   await page.route(sessionUrl, (route) => reply(route, 200, session));
   await page.route(url + "**", async (route) => {
+    if (
+      route.request().url().endsWith("offset=0&limit=50") &&
+      (await page
+        .getByRole("tabpanel", { name: "Todos los productos" })
+        .isVisible())
+    )
+      return reply(route, 200, {
+        data: [tea],
+        pagination: { total: 1, offset: 0, limit: 50 },
+      });
     const request = route.request();
     const endpoint = new URL(request.url());
     calls.push(request.method());
@@ -71,7 +81,14 @@ async function start(page: Page, role = "admin") {
     );
     return route;
   }
+  await page.route(apiBaseUrl + "/api/v1/admin/products?**", (route) =>
+    reply(route, 200, {
+      data: [],
+      pagination: { offset: 0, limit: 25, total: 0 },
+    }),
+  );
   await page.goto("/products");
+  await page.getByRole("tab", { name: "Categorías" }).click();
   await page.getByRole("table").waitFor();
   await page.evaluate(() => document.fonts.ready);
   return { data, reads, calls, writes, write };
@@ -325,6 +342,7 @@ test("sticks on conflict until a deliberate reload and retries failed reads with
   await expect(name).toHaveValue("Changed");
   await expect(name).toHaveAttribute("readonly", "");
   await page.reload();
+  await page.getByRole("tab", { name: "Categorías" }).click();
   await button(page, "Editar Changed").click();
   await name.fill("Draft");
   await name.press("Enter");
@@ -445,6 +463,7 @@ test("FORBIDDEN blocks direct resubmission during Auth revalidation and drops th
   });
   release();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Categorías" }).click();
   await expect(page.getByRole("table")).toBeVisible();
   await expect(button(page, "Nueva categoría")).toHaveCount(0);
   await expect(button(page, "Editar Tea")).toHaveCount(0);
@@ -566,6 +585,13 @@ for (const theme of ["light", "dark"] as const) {
 async function holdReads(page: Page) {
   const reads: Route[] = [];
   await page.route(url + "**", async (route) => {
+    if (
+      route.request().url().endsWith("offset=0&limit=50") &&
+      (await page
+        .getByRole("tabpanel", { name: "Todos los productos" })
+        .isVisible())
+    )
+      return route.fallback();
     if (route.request().method() === "GET") reads.push(route);
     else await route.fallback();
   });
@@ -753,6 +779,7 @@ test("the list blocks on dispatch and returns focus to search and page size", as
   const search = page.getByRole("searchbox");
   const size = page.getByRole("combobox");
   await page.reload();
+  await page.getByRole("tab", { name: "Categorías" }).click();
   await expect(loading.getByRole("heading")).toBeFocused();
   await expect(page.getByRole("status")).toHaveCount(1);
   await held.list(26);

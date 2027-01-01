@@ -5,6 +5,7 @@ import { useApiClient } from "../../shared/api/context";
 import type {
   DeleteWrite,
   JsonWrite,
+  UploadWrite,
   PreparedWrite,
 } from "../../shared/api/keyed";
 import { capturePrivateScope } from "../auth";
@@ -12,7 +13,7 @@ import { failedAttempt, type OperationState } from "./outcome";
 import { readClock, retryTiming } from "./retryWindow";
 
 export type WriteAction<T> =
-  | (JsonWrite<T> & { commit: (value: T) => undefined })
+  | ((JsonWrite<T> | UploadWrite<T>) & { commit: (value: T) => undefined })
   | (DeleteWrite & { commit: () => undefined });
 
 type Scope = ReturnType<typeof capturePrivateScope>;
@@ -99,7 +100,12 @@ function createOperation(client: QueryClient, api: ApiClient) {
     } catch (error) {
       if (!live()) return;
       owner.attempt = undefined;
-      const outcome = failedAttempt(write.method, error, !!previous);
+      const outcome = failedAttempt(
+        write.method,
+        error,
+        !!previous,
+        write.resource,
+      );
       if (outcome.phase !== "recovery") {
         publish(outcome);
         return;

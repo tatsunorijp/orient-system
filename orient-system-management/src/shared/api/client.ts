@@ -1,8 +1,17 @@
+import {
+  isMediaKey,
+  isMediaPath,
+  isMediaType,
+  maxMediaBytes,
+  mediaPath,
+  isProductPath,
+} from "./catalog";
 import type { RuntimeConfig } from "../config/runtime";
 import {
   successStatus,
   type DeleteWrite,
   type JsonWrite,
+  type UploadWrite,
   type KeyedWrite,
   type PreparedWrite,
 } from "./keyed";
@@ -29,8 +38,16 @@ export type RequestOptions = {
   | { method: "PATCH" | "PUT"; json: Record<string, unknown> }
 );
 
-function destination(base: string, path: string, query?: QueryParameters) {
-  if (!/^\/api\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(path))
+function destination(
+  base: string,
+  path: string,
+  query?: QueryParameters,
+  media = false,
+) {
+  if (
+    !(media && isMediaPath(path)) &&
+    !/^\/api\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(path)
+  )
     throw new ApiError("request");
   const url = new URL(path, base);
   if (url.origin !== base || url.protocol !== "https:")
@@ -121,9 +138,11 @@ function prepare(
   base: string,
   path: string,
   { method, query, json }: Omit<RequestOptions, "signal">,
+  file?: Blob,
+  media = false,
 ) {
   try {
-    const url = destination(base, path, query);
+    const url = destination(base, path, query, media);
     if (
       !["GET", "POST", "PATCH", "PUT", "DELETE"].includes(method) ||
       (json !== undefined &&
@@ -134,14 +153,20 @@ function prepare(
     const body = JSON.stringify(json);
     if (json !== undefined && !body?.startsWith("{"))
       throw new ApiError("request");
-    return { href: url.href, method, body };
+    if (
+      isProductPath(path) &&
+      body &&
+      new TextEncoder().encode(body).length > 8192
+    )
+      throw new ApiError("request");
+    return { href: url.href, method, body, file };
   } catch {
     throw new ApiError("request");
   }
 }
 
 async function execute<T>(
-  { href, method, body }: ReturnType<typeof prepare>,
+  { href, method, body, file }: ReturnType<typeof prepare>,
   caller: AbortSignal,
   timeoutMs: number | undefined,
   decode: Decoder<T>,
@@ -151,6 +176,11 @@ async function execute<T>(
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (keyed) headers["Idempotency-Key"] = keyed.key;
 
+  let multipart: FormData | undefined;
+  if (file) {
+    multipart = new FormData();
+    multipart.append("file", file, "product." + file.type.slice(6));
+  }
   let received: Response | undefined;
   const { response, payload } = await withRequestTimeout(
     caller,
@@ -158,7 +188,7 @@ async function execute<T>(
       const response = await fetch(new URL(href), {
         method,
         signal,
-        body,
+        body: multipart ?? body,
         headers: body === undefined && !keyed ? undefined : headers,
         credentials: "include",
         cache: "no-store",
@@ -188,7 +218,13 @@ async function execute<T>(
   if (!response.ok) throw httpError(response, payload, !!keyed);
   const invalid = () =>
     new ApiError("response", response.status, undefined, requestId(response));
-  if (keyed && response.status !== keyed.status) throw invalid();
+  if (
+    (keyed && response.status !== keyed.status) ||
+    (method === "GET" &&
+      isProductPath(new URL(href).pathname) &&
+      response.status !== 200)
+  )
+    throw invalid();
   if (decode === "empty" && payload === "") return;
   if (decode === "empty" || payload === undefined) throw invalid();
   try {
@@ -224,7 +260,9 @@ export function createApiClient({ apiBaseUrl }: RuntimeConfig) {
     );
   }
 
-  function prepareWrite<T>(write: JsonWrite<T>): PreparedWrite<T>;
+  function prepareWrite<T>(
+    write: JsonWrite<T> | UploadWrite<T>,
+  ): PreparedWrite<T>;
   function prepareWrite(write: DeleteWrite): PreparedWrite<void>;
   function prepareWrite<T>(write: KeyedWrite<T>): PreparedWrite<T | void> {
     try {
@@ -232,7 +270,12 @@ export function createApiClient({ apiBaseUrl }: RuntimeConfig) {
       const status = successStatus(snapshot);
       const { method, path, timeoutMs, decode } = snapshot;
       validateTimeout(timeoutMs);
-      const prepared = prepare(apiBaseUrl, path, snapshot);
+      const prepared = prepare(apiBaseUrl, path, snapshot, snapshot.file, true);
+      const resource = path.startsWith(mediaPath)
+        ? "media"
+        : isProductPath(path)
+          ? "product"
+          : "category";
       const key = crypto.randomUUID();
       if (
         !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(
@@ -242,6 +285,7 @@ export function createApiClient({ apiBaseUrl }: RuntimeConfig) {
         throw new ApiError("request");
       return Object.freeze({
         method,
+        resource,
         send: (signal: AbortSignal) =>
           execute(prepared, signal, timeoutMs, decode, { key, status }),
       });
@@ -249,7 +293,71 @@ export function createApiClient({ apiBaseUrl }: RuntimeConfig) {
       throw new ApiError("request");
     }
   }
-  return Object.assign(request, { prepareWrite });
+  async function preview(key: string, caller: AbortSignal, timeoutMs?: number) {
+    if (!isMediaKey(key)) throw new ApiError("request");
+    const url = destination(apiBaseUrl, mediaPath + "/" + key, undefined, true);
+    return withRequestTimeout(
+      caller,
+      async (signal) => {
+        const response = await fetch(url, {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+          redirect: "error",
+          signal,
+        });
+        if (!response.ok)
+          throw httpError(response, await readPayload(response), true);
+        const type = response.headers.get("Content-Type") ?? "";
+        const length = response.headers.get("Content-Length");
+        const invalid = () =>
+          new ApiError(
+            "response",
+            response.status,
+            undefined,
+            requestId(response),
+          );
+        if (
+          response.status !== 200 ||
+          !isMediaType(type) ||
+          !response.body ||
+          (length !== null &&
+            (!/^\d+$/.test(length) || Number(length) > maxMediaBytes))
+        ) {
+          void response.body?.cancel().catch(() => undefined);
+          throw invalid();
+        }
+        const reader = response.body.getReader();
+        const cancel = () => {
+          void reader.cancel().catch(() => undefined);
+        };
+        signal.addEventListener("abort", cancel);
+        try {
+          const bytes = new Uint8Array(maxMediaBytes);
+          let size = 0;
+          while (true) {
+            signal.throwIfAborted();
+            const part = await reader.read();
+            if (part.done) break;
+            if (size + part.value.length > maxMediaBytes) {
+              cancel();
+              throw invalid();
+            }
+            bytes.set(part.value, size);
+            size += part.value.length;
+          }
+          if (!size || (length !== null && size !== Number(length)))
+            throw invalid();
+          return new Blob([bytes.subarray(0, size)], { type });
+        } finally {
+          signal.removeEventListener("abort", cancel);
+          reader.releaseLock();
+        }
+      },
+      timeoutMs,
+    );
+  }
+  return Object.assign(request, { prepareWrite, preview, apiBaseUrl });
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>;

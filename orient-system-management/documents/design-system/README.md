@@ -129,7 +129,7 @@ Masters 61:44441 / 61:44471 and instances 61:49841 / 61:50534 establish a 76 × 
 
 ## Floating success Toast
 
-Keep [Toast](../../src/design-system/Feedback.tsx) presentational. [CategoryToast](../../src/features/catalog/components/CategoryToast.tsx) owns the floating host, timer and dismiss behavior. Create, update and delete use the same bottom-right viewport position from 61:50338 and 61:51031.
+Keep [Toast](../../src/design-system/Feedback.tsx) presentational. [CatalogToast](../../src/features/catalog/components/CatalogToast.tsx) owns the floating host, timer and dismiss behavior. Create, update and delete use the same bottom-right viewport position from 61:50338 and 61:51031.
 
 - **Layer.** For create and edit, mount the host inside the active native dialog, outside the form. After `showModal()`, call `showPopover()` on a manual popover. This puts the Toast above the editor backdrop while keeping dismissal in the dialog's focus scope. A higher page `z-index` cannot cross the native top layer. After deletion the page hosts it. Without the Popover API the host remains a fixed element in its owner.
 - **Geometry.** The [fixed host](../../src/features/catalog/pages/catalog.css) uses equal right and bottom gutters of 16 px below 40 rem and 24 px from 40 rem. Width is the smaller of 360 px and the viewport minus two gutters (288 px at 320 px). Keep it out of layout and independent of the dialog's size, clipping and scroll position. The editor, fields and actions stay in place.

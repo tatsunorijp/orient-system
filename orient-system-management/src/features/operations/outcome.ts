@@ -1,9 +1,13 @@
 import { ApiError } from "../../shared/api/client";
-import type { KeyedWrite } from "../../shared/api/keyed";
+import type { KeyedWrite, PreparedWrite } from "../../shared/api/keyed";
 
 type Method = KeyedWrite<unknown>["method"];
 
-function rejection(method: Method, error: ApiError) {
+function rejection(
+  method: Method,
+  error: ApiError,
+  resource: PreparedWrite<unknown>["resource"],
+) {
   if (error.kind !== "http" || error.format !== "application") return;
   const { status, code } = error;
   switch (status) {
@@ -11,7 +15,7 @@ function rejection(method: Method, error: ApiError) {
       if (
         code === "IDEMPOTENCY_KEY_REQUIRED" ||
         code === "INVALID_IDEMPOTENCY_KEY" ||
-        (method !== "DELETE" && code === "INVALID_JSON")
+        (resource !== "media" && method !== "DELETE" && code === "INVALID_JSON")
       )
         return code;
       break;
@@ -23,10 +27,20 @@ function rejection(method: Method, error: ApiError) {
       break;
     case 409:
       if (
+        resource === "media" &&
+        method === "DELETE" &&
+        code === "MEDIA_IN_USE"
+      )
+        return code;
+      if (
         code === "IDEMPOTENCY_CONFLICT" ||
-        code === "CATALOG_CONFLICT" ||
-        (method !== "DELETE" && code === "CATEGORY_NAME_CONFLICT") ||
-        (method !== "POST" && code === "VERSION_CONFLICT")
+        (resource !== "media" && code === "CATALOG_CONFLICT") ||
+        (resource === "category" &&
+          method !== "DELETE" &&
+          code === "CATEGORY_NAME_CONFLICT") ||
+        (resource !== "media" &&
+          method !== "POST" &&
+          code === "VERSION_CONFLICT")
       )
         return code;
       break;
@@ -68,10 +82,11 @@ export function failedAttempt(
   method: Method,
   failure: unknown,
   retry: boolean,
+  resource: PreparedWrite<unknown>["resource"] = "category",
 ) {
   const error = failure instanceof ApiError ? failure : new ApiError("network");
   const { requestId, status } = error;
-  const code = rejection(method, error);
+  const code = rejection(method, error, resource);
   if (code) {
     // A rejection describes this attempt only. It cannot disprove a prior commit.
     if (retry || code === "IDEMPOTENCY_CONFLICT")

@@ -109,3 +109,24 @@ test("Retry-After can postpone admission but never extends retention", () => {
   }
   expect(retryTiming(start, last, last, last, "86400")).toBeUndefined();
 });
+
+test("limits media conflicts to that resource and never settles earlier uncertainty", () => {
+  const error = (code: string) =>
+    new ApiError("http", 409, code, undefined, undefined, "application");
+  const used = error("MEDIA_IN_USE");
+  expect(failedAttempt("DELETE", used, false, "media").phase).toBe("rejected");
+  expect(failedAttempt("DELETE", used, true, "media").phase).toBe(
+    "needsReconciliation",
+  );
+  expect(failedAttempt("POST", used, false, "media").phase).toBe("recovery");
+  expect(failedAttempt("DELETE", used, false, "product").phase).toBe(
+    "recovery",
+  );
+  expect(
+    failedAttempt("POST", error("CATEGORY_NAME_CONFLICT"), false, "product")
+      .phase,
+  ).toBe("recovery");
+  expect(
+    failedAttempt("DELETE", error("VERSION_CONFLICT"), false, "media").phase,
+  ).toBe("recovery");
+});

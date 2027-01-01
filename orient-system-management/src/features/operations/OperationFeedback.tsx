@@ -9,6 +9,7 @@ interface FeedbackProps {
   blocking?: boolean;
   title?: string;
   description?: string;
+  recoveryContext?: string;
 }
 
 export function OperationFeedback({
@@ -18,7 +19,10 @@ export function OperationFeedback({
   blocking = false,
   title = copy.loading,
   description = copy.description,
+  recoveryContext,
 }: FeedbackProps) {
+  const contextual = (message: string) =>
+    recoveryContext ? recoveryContext + " " + message : message;
   const back = {
     open: true,
     closeLabel: copy.close,
@@ -41,7 +45,9 @@ export function OperationFeedback({
         <Alert
           {...back}
           title={state.reason === "timeout" ? copy.timeout : copy.unknown}
-          description={state.canRetry ? copy.recovery : copy.waiting}
+          description={contextual(
+            state.canRetry ? copy.recovery : copy.waiting,
+          )}
           cancelLabel={copy.cancel}
           action={
             state.canRetry ? { label: copy.retry, onClick: retry } : undefined
@@ -54,7 +60,7 @@ export function OperationFeedback({
           key="reconcile"
           {...back}
           title={copy.unknown}
-          description={copy.reconcile}
+          description={contextual(copy.reconcile)}
         />
       ) : null;
     default:

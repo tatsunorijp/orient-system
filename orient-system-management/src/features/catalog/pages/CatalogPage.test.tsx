@@ -22,7 +22,7 @@ import * as design from "../../../design-system";
 import * as editor from "../components/CategoryEditor";
 import type { CategoryDTO } from "../api/categories";
 import { catalogCopy as copy } from "../copy";
-import { categoryList, categoryDetail } from "../queries/categories";
+import { categoryList, categoryDetail } from "../queries/catalog";
 import { catalogKeys } from "../queries/keys";
 import { CatalogPage } from "./CatalogPage";
 
@@ -144,7 +144,19 @@ function start({
     .fn<typeof globalThis.fetch>()
     .mockImplementationOnce(async () => first)
     .mockImplementation(async () => page());
-  vi.stubGlobal("fetch", fetch);
+  // Keep category call counts independent of the initial product tab.
+  vi.stubGlobal("fetch", (url: URL, init: RequestInit) => {
+    const target = new URL(url);
+    if (
+      target.pathname.endsWith("/products") ||
+      (target.searchParams.get("limit") === "50" &&
+        !screen.queryByRole("tabpanel", { name: copy.categories }))
+    )
+      return Promise.resolve(
+        page([], 0, 0, Number(target.searchParams.get("limit"))),
+      );
+    return fetch(url, init);
+  });
   const tree = (request = api, cache = client) => (
     <QueryClientProvider client={cache}>
       <ApiClientContext value={request}>
@@ -153,6 +165,7 @@ function start({
     </QueryClientProvider>
   );
   const view = render(strict ? <StrictMode>{tree()}</StrictMode> : tree());
+  fireEvent.click(screen.getByRole("tab", { name: copy.categories }));
   const writes = () =>
     fetch.mock.calls.filter(([, init]) => init?.method !== "GET");
   const urls = () => fetch.mock.calls.map(([url]) => new URL(String(url)));
@@ -627,7 +640,7 @@ test("failed local commit retains the decoded target, retries GET only and consu
   );
   await screen.findAllByText(copy.repairError);
   expect(button(copy.create)).toBeDisabled();
-  expect(invalidate).toHaveBeenCalledTimes(1);
+  expect(invalidate).toHaveBeenCalledTimes(3);
   fireEvent.click(
     dialog(copy.create).getByRole("button", { name: copy.finishRepair }),
   );
@@ -635,7 +648,7 @@ test("failed local commit retains the decoded target, retries GET only and consu
   expect(urls()[3]?.pathname).toBe(base + "/" + id);
   expect(button(copy.create)).toBeEnabled();
   await act(async () => repair());
-  expect(invalidate).toHaveBeenCalledTimes(2);
+  expect(invalidate).toHaveBeenCalledTimes(6);
   expect(writes()).toHaveLength(1);
   expect(fetch).toHaveBeenCalledTimes(7);
 });
@@ -707,7 +720,7 @@ test.each(["cancel", "key conflict", "malformed success"])(
       await screen.findAllByText(copy.uncertain);
       click("Volver");
     } else await cancelRecovery();
-    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(3));
     expect(invalidate.mock.calls[0]?.[0]).toMatchObject({
       queryKey: privateKey(client, catalogKeys.categories),
     });
@@ -727,7 +740,7 @@ test.each(["cancel", "key conflict", "malformed success"])(
     click(copy.close);
     expect(screen.getByText(copy.uncertain)).toBeVisible();
     expect(button(copy.create)).toBeDisabled();
-    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(invalidate).toHaveBeenCalledTimes(3);
     expect(client.getQueryState(otherKey)?.isInvalidated).toBe(false);
     expect(screen.queryByText(copy.success.POST)).toBeNull();
     expect(writes()).toHaveLength(1);
@@ -778,7 +791,7 @@ test.each(["PATCH", "DELETE"] as const)(
     expect(screen.queryByText(copy.conflict)).toBeNull();
     expect(button(copy.create)).toBeDisabled();
     expect(screen.queryByText(copy.success[method])).toBeNull();
-    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(invalidate).toHaveBeenCalledTimes(3);
     const requests = writes();
     expect(requests).toHaveLength(2);
     expect(requests[0]?.[0]).toEqual(requests[1]?.[0]);
@@ -1045,6 +1058,7 @@ test("a cached previous visit cannot admit a new write until the returning list 
   const fresh = held();
   fetch.mockReturnValueOnce(fresh.promise);
   render(tree(api, client));
+  fireEvent.click(screen.getByRole("tab", { name: copy.categories }));
   expect(button(copy.create)).toBeDisabled();
   fresh.resolve(failure(503, "SERVICE_UNAVAILABLE"));
   await screen.findByText(copy.stale);
@@ -1131,7 +1145,7 @@ test("a confirmed delete with a local exception verifies the list without repeat
   click(copy.close);
   click(copy.finishRepair);
   await screen.findByText(copy.success.DELETE);
-  await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(6));
   expect(
     urls()
       .slice(5)

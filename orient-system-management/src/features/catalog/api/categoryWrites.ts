@@ -1,13 +1,8 @@
 import { ApiError } from "../../../shared/api/client";
 import { categoriesPath } from "../../../shared/api/catalog";
 import type { WriteAction } from "../../operations";
-import {
-  categoryId,
-  decodeCategory,
-  validName,
-  validText,
-  type CategoryDTO,
-} from "./categories";
+import { decodeCategory, type CategoryDTO } from "./categories";
+import { itemId, validName, validText } from "./fields";
 
 type Fields = Pick<CategoryDTO, "name" | "description">;
 type Target = { id: string; expectedVersion: number };
@@ -45,7 +40,7 @@ export function categoryWrite(
       commit,
     };
 
-  const id = categoryId(intent.id);
+  const id = itemId(intent.id);
   const path = `${categoriesPath}/${id}` as const;
   const { expectedVersion } = intent;
   if (method === "DELETE")

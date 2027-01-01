@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
-import { normalizedName, validSearch } from "./categories";
+import { normalizedName, validCategorySearch } from "./fields";
 import { categoryWrite, validateDraft } from "./categoryWrites";
-import { pageOffset } from "../queries/categories";
+import { pageOffset } from "../queries/catalog";
 
 test("validates trimmed UTF-16 units without flattening description lines", () => {
   const name = "🍱".repeat(50);
@@ -30,9 +30,9 @@ test("validates trimmed UTF-16 units without flattening description lines", () =
   ])
     expect(validateDraft(value, "")).toMatchObject({ invalidName: true });
   expect(normalizedName("  CAFe\u0301  %_ ")).toBe("cafe  %_");
-  expect(validSearch(" \u0301 ")).toBe(false);
-  expect(validSearch("  " + description)).toBe(true);
-  expect(validSearch(description + "a")).toBe(false);
+  expect(validCategorySearch(" \u0301 ")).toBe(false);
+  expect(validCategorySearch("  " + description)).toBe(true);
+  expect(validCategorySearch(description + "a")).toBe(false);
 });
 
 test("rejects unsafe offsets and snapshots the PATCH identity and fields", () => {
@@ -61,7 +61,7 @@ test("rejects unsafe offsets and snapshots the PATCH identity and fields", () =>
 
 test("rejects lone surrogates before building a write or a search, preserving supplementary pairs", () => {
   for (const invalid of ["a\ud800", "\udfffA"]) {
-    expect(validSearch(invalid)).toBe(false);
+    expect(validCategorySearch(invalid)).toBe(false);
     expect(validateDraft(invalid, invalid)).toEqual({
       invalidName: true,
       invalidDescription: true,
@@ -87,7 +87,7 @@ test("rejects lone surrogates before building a write or a search, preserving su
     }
   }
   const text = "日本🍱 Café Cafe\u0301";
-  expect(validSearch(text)).toBe(true);
+  expect(validCategorySearch(text)).toBe(true);
   expect(validateDraft(text, text + "\n🍵").fields).toEqual({
     name: text,
     description: text + "\n🍵",
