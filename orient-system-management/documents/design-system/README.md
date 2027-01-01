@@ -34,7 +34,7 @@ The IDs below refer to the [Components page](https://www.figma.com/design/iEUU5U
 | Checkbox, Switch         | 21:958, 21:1386           | Native inputs accept checked props. Set mixed on a checkbox for partial selection.                                                                                                                                                                                                     |
 | [Select](select.md)      | 50:3627                   | A controlled, single-value combobox with a floating listbox.                                                                                                                                                                                                                           |
 | MultiSelect              | 21:971, 21:1044, 21:1209  | Pass unique option values, selected values, onChange and removeLabel. Chips and options are internal. Tab reaches checkboxes, Space toggles and Escape returns to the trigger.                                                                                                         |
-| Separator, Card, Toast   | 21:1395, 21:1492, 21:1543 | Cards compose optional icons, menu actions and content. Pass heading="h2" or "h3" for a section title. The default remains strong. Success uses status and error uses alert. The caller owns placement and dismissal.                                                                  |
+| Separator, Card, Toast   | 21:1395, 21:1492, 21:1543 | Cards compose optional icons, menu actions and content. Pass heading="h2" or "h3" for a section title. The default remains strong. Success uses status and error uses alert. The caller owns [placement and dismissal](#floating-success-toast).                                       |
 | Modal, Alert             | 39:3424, 39:3401          | Native dialog in a body portal. Focuses Close and restores an available opener. Escape and Close call onClose. Backdrop clicks leave it open. Alert adds optional details and actions. Only the explicit action calls its callback. Callers control completion and closing.            |
 | TextArea                 | 21:889                    | Native multiline field with a textarea ref. TextField also accepts numeric keyboard hints. See [fields](#text-and-image-fields).                                                                                                                                                       |
 | ImageUploadField         | 76:15443 / 76:15501       | Native file selection with a caller-owned preview. See [fields](#text-and-image-fields).                                                                                                                                                                                               |
@@ -92,7 +92,7 @@ All four Dark Off Switch masters bind to `switchTrack`. The white thumb measures
 
 ## Text and image fields
 
-[Fields](../../src/design-system/Controls.stories.tsx) groups input variants. For numeric text, use `TextField` with `inputMode="numeric"` or `"decimal"` and a string value. The keyboard hint preserves empty strings, leading zeros and partial separators. Callers own parsing, validation, units and display formatting. Use `TextArea` for native multiline editing, vertical resizing and an HTMLTextAreaElement ref. Both support controlled or default values, native read-only and disabled props, a visible label, and external descriptions alongside the error or hint.
+[Fields](../../src/design-system/Controls.stories.tsx) groups input variants. For numeric text, use `TextField` with `inputMode="numeric"` or `"decimal"` and a string value. The keyboard hint preserves empty strings, leading zeros and partial separators. Callers own parsing, validation, units and display formatting. Use `TextArea` for native multiline editing, vertical resizing and an HTMLTextAreaElement ref. Both support controlled or default values, native read-only and disabled props, a visible label, and external descriptions alongside the error or hint. The caller decides when to show errors. Catalog reveals them after input, blur or attempted submission and uses read-only fields without a form for inspection.
 
 The December 28 local export uses Text field 21:889. Single line remains 44 px. Multiline masters 62:52918–62:52969 and 62:52978–62:53029 cover placeholder, focus, filled, error, disabled and read-only. Instances 61:50095 / 61:50788 stretch the 320 px example to 536 px. The control starts at 76 px with Radius/10, 10 px vertical and 12 px horizontal padding. Use Label, Body small and Caption with a 6 px gap. Light and dark use `control` (White / Slate900), `controlBorder` (Slate500 / Slate400), `focus` (Teal600 / Teal300) and `surfaceMuted` (Gray50 / Gray900).
 
@@ -115,7 +115,7 @@ Use [Inline alerts and Empty states](../../src/design-system/Feedback.stories.ts
 
 [Table](../../src/design-system/Table.stories.tsx) takes a localized `label`, `columns` with unique labels and optional header `align` (start, center or end), native row children and optional `emptyContent`. Supply `tr` elements with `td` or `th scope="row"`. Match body alignment with text-start, text-center or text-end. Cells accept ordinary content, including named actions. With no rows the empty slot spans the columns. A keyboard-focusable region contains horizontal overflow and preserves one table at all widths.
 
-The disclosure and table use paired screens and V14 layout evidence. The export has no independent masters for these containers. List surfaces 61:49714 / 61:50407 use Radius/16, `surface` and `border` (Gray200 / Gray800). Headers 61:49738 / 61:50431 use muted Caption strong on `surfaceMuted` at 44 px. Rows 61:49744 / 61:50437 start at 72 px. V14 supplies 12 × 16 px cell padding and 20 px outer insets. At narrow widths the same table scrolls inside the region.
+The disclosure and table use paired screens and V14 layout evidence. The export has no independent masters for these containers. List surfaces 61:49714 / 61:50407 use Radius/16, `surface` and `border` (Gray200 / Gray800). Headers 61:49738 / 61:50431 use muted Caption strong on `surfaceMuted` at 44 px. Rows 61:49744 / 61:50437 start at 72 px. V14 supplies 12 × 16 px cell padding and 20 px outer insets. At narrow widths the table retains horizontal scrolling inside the region. Catalog applies its vertical height limit only at 48 rem and above so the page scrolls vertically on phones.
 
 ## Pagination
 
@@ -125,7 +125,16 @@ Page numbers passed to `onPageChange` are also one-based. A request leaves the d
 
 Enter and Space keep focus on an enabled Previous or Next button for repeated navigation. After a controlled update, focus moves to the displayed current page only if the focused navigation button became disabled or disappeared. Choosing a size keeps focus on Select. If the user moves focus elsewhere, a later page, total or size update leaves it there.
 
-Masters 61:44441 / 61:44471 and instances 61:49841 / 61:50534 establish a 76 × 44 px Select, Caption label, 32 px arrows and 36 px primary current page. These take precedence over V14's shorter selector and tinted current page. V14 supplies the bounded window, ellipses, wrapping and navigation-only layout.
+Masters 61:44441 / 61:44471 and instances 61:49841 / 61:50534 establish a 76 × 44 px Select, Caption label, 32 px arrows and 36 px primary current page. Keep the trigger at 76 px. Pagination adds Space/20 to its popup width for a 96 px listbox before viewport clamping. Numeric options stay on one line with an unshrunk 18 px check. Other Select popups keep the trigger width. These take precedence over V14's shorter selector and tinted current page. V14 supplies the bounded window, ellipses, wrapping and navigation-only layout.
+
+## Floating success Toast
+
+Keep [Toast](../../src/design-system/Feedback.tsx) presentational. [CategoryToast](../../src/features/catalog/components/CategoryToast.tsx) owns the floating host, timer and dismiss behavior. Create, update and delete use the same bottom-right viewport position from 61:50338 and 61:51031.
+
+- **Layer.** For create and edit, mount the host inside the active native dialog, outside the form. After `showModal()`, call `showPopover()` on a manual popover. This puts the Toast above the editor backdrop while keeping dismissal in the dialog's focus scope. A higher page `z-index` cannot cross the native top layer. After deletion the page hosts it. Without the Popover API the host remains a fixed element in its owner.
+- **Geometry.** The [fixed host](../../src/features/catalog/pages/catalog.css) uses equal right and bottom gutters of 16 px below 40 rem and 24 px from 40 rem. Width is the smaller of 360 px and the viewport minus two gutters (288 px at 320 px). Keep it out of layout and independent of the dialog's size, clipping and scroll position. The editor, fields and actions stay in place.
+- **Lifetime.** Wait until [blocking work](../blocking-operations.md#feature-owned-blocking) and confirmation are clear before first display. Count 4,500 ms of uncovered time. A later confirmation or loading dialog covers the existing Toast and pauses the timer. Resume the remainder without promoting, remounting or announcing it again. Dismissal, editor closure, another opening or admitted write, and owner retirement clear the old notification and timer.
+- **Accessibility.** Use one atomic `role="status"` for success and a keyboard-reachable `Cerrar notificación` button. Keep focus where the workflow restored it. If the Toast owns focus when removed, return focus to the prior control when available. A newer modal owns input and Escape. Do not add a second live region or make the Toast another dialog.
 
 ## Loading modal
 
@@ -133,9 +142,11 @@ Masters 61:44441 / 61:44471 and instances 61:49841 / 61:50534 establish a 76 × 
 
 ### Focus and dismissal
 
-Modal and Alert still focus Close and call `onClose` on Escape or Close. The shared dialog hook uses native focus restoration first. When loading closes or unmounts over an editor or alert, it restores the connected, enabled opener if focus was lost or stayed in the closing portal. If the action disappeared or became disabled, the previous open dialog receives focus. A newer dialog with focus keeps it.
+Use a sibling Alert for confirmation. Modal and Alert initially focus Close. Escape or Close requests dismissal of the top dialog only. A [loading dialog](#loading-modal) above them keeps focus and ignores these dismissal attempts. The feature supplies [one continuous loading state](../blocking-operations.md#feature-owned-blocking) even when the underlying request changes.
 
-When both dialogs close in one render, React can detach the editor before loading cleanup. The caller owns the original trigger or another logical destination outside both portals. After the commit, focus that connected, enabled destination if focus fell back to the document body. Use the same approach when the original page action disappears. See the [Strict Mode fixture](../../e2e/fixtures.tsx) for a caller layout effect. LoadingModal has no knowledge of the caller's navigation.
+Respect native restoration and any newer focus owner. If focus fell back to the body or stayed in a closing portal, the shared hook tries its connected, enabled opener, then the previous open dialog. A surviving Modal can focus its first button when the focused action disappeared as loading began. Catalog also repairs lost editor focus after replacing a form. Never move focus behind an active dialog.
+
+When multiple dialogs close or an opener disappears, the caller owns a logical destination outside the portals. Restore the page trigger when usable, or a replacement such as search after deletion. See the [Strict Mode fixture](../../e2e/fixtures.tsx) for caller-managed focus after the commit.
 
 ### Native sizing
 
@@ -144,7 +155,3 @@ The loading card uses `width: 360px` and `max-width: calc(100% - var(--space-32)
 Masters 69:83564 / 69:83575 and screen instances 69:84245 / 69:86923 show a centered 360 px card, 32 px padding, Radius/24, a 1 px border and high elevation. A 40 px ring uses a 3 px `border` track and a round-ended quarter arc in `focus`. Space/16 separates the ring from the copy, with Space/8 between text frames. The 162 px reference height uses 18 and 14 px frames. Preserve the bound Heading 3 (18/26) and Body small (14/20) line heights when wrapping, trimming only the final line's excess space.
 
 The exported backdrop binds to opaque Light text (Teal900) with an 8 px Figma background blur in both themes. The approved loading pattern and V14 specify Teal900 at alpha 0x50 and 4 px CSS blur. Loading uses that translucent treatment in both modes. The ordinary modal keeps its existing overlay.
-
-## Pending Catalog UX refinements
-
-See the [post-staging UX specification](../../specifications/catalog/Catalog-UX-Refinements.md) for planned touched-field errors, read-only detail presentation, toast placement in the active native dialog layer, single vertical mobile scroll and the page-size Select width/no-wrap correction. Existing component contracts remain in effect until the changes are implemented and verified in both themes.

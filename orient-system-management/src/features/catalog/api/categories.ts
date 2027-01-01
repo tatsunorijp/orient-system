@@ -48,14 +48,19 @@ export function normalizedName(text: string) {
     .normalize("NFC");
 }
 
+// In Unicode mode a valid surrogate pair is a single scalar, never Cs.
+export function validText(text: string, limit: number) {
+  return text.length <= limit && !/\p{Cs}/u.test(text);
+}
+
 export function validSearch(text: string) {
   const trimmed = text.trim();
-  return !trimmed || (trimmed.length <= 1000 && !!normalizedName(trimmed));
+  return !trimmed || (validText(trimmed, 1000) && !!normalizedName(trimmed));
 }
 
 export function validName(text: string) {
   return (
-    text.length <= 100 &&
+    validText(text, 100) &&
     !/[\p{Cc}\u2028\u2029]/u.test(text) &&
     !!normalizedName(text)
   );
@@ -65,7 +70,7 @@ function isTrimmedText(value: unknown, limit: number): value is string {
   return (
     typeof value === "string" &&
     value.length > 0 &&
-    value.length <= limit &&
+    validText(value, limit) &&
     value === value.trim()
   );
 }

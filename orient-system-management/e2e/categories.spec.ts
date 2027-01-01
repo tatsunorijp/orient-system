@@ -53,7 +53,7 @@ async function start(page: Page, role = "admin") {
     expect(await request.headerValue("Idempotency-Key")).toBeNull();
     reads.push(endpoint);
     if (data.fail) return reply(route, 503, error("SERVICE_UNAVAILABLE"));
-    if (endpoint.pathname.endsWith("/" + id))
+    if (endpoint.pathname.endsWith("/" + data.detail.id))
       return reply(route, 200, { data: data.detail });
     const limit = Number(endpoint.searchParams.get("limit"));
     const offset = Number(endpoint.searchParams.get("offset"));
@@ -119,6 +119,8 @@ for (const theme of ["light", "dark"] as const) {
       await expect(button(page, "Cerrar")).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(name).toBeFocused();
+      await expect(button(page, "Crear")).toBeDisabled();
+      await expect(name).not.toHaveAttribute("aria-invalid", "true");
       await name.press("Enter");
       await expect(name).toHaveAttribute("aria-invalid", "true");
       await page.keyboard.press("Escape");
@@ -146,13 +148,28 @@ for (const theme of ["light", "dark"] as const) {
         description: "Morning\nservice",
       };
       data.rows = [coffee, tea];
+      data.detail = coffee;
+      const shell = await page.locator("dialog[data-ui=modal]").elementHandle();
       await reply(post, 201, { data: coffee });
-      await expect(editor).toHaveCount(0);
-      await expect(page.getByText("Categoría creada.")).toBeVisible();
-      await expect(search).toBeFocused();
+      await expect(editor).toHaveCount(1);
+      await expect(editor).toHaveAccessibleName("Editar categoría");
+      await expect(name).toHaveValue("Coffee");
+      await expect(button(page, "Guardar cambios")).toBeDisabled();
+      await expect(editor.getByRole("status")).toHaveText("Categoría creada.");
+      await expect(page.locator('[data-ui="toast"]')).toHaveCount(1);
+      expect(
+        await shell?.evaluate(
+          (node) =>
+            node.matches(":modal") && node.contains(document.activeElement),
+        ),
+      ).toBe(true);
       await expect(page.getByText("Coffee")).toBeVisible();
       await snapshot("toast");
       await button(page, "Cerrar notificación").click();
+      await expect(page.locator('[data-ui="toast"]')).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(create).toBeFocused();
+      data.detail = tea;
       await edit.click();
       await expect(name).toHaveValue("Tea");
       await snapshot("edit");
@@ -182,8 +199,9 @@ for (const theme of ["light", "dark"] as const) {
       data.detail = { ...tea, version: 2 };
       data.rows = [coffee, data.detail];
       await reply(patch, 200, { data: { ...data.detail, description: null } });
-      await expect(page.getByText("Categoría actualizada.")).toBeVisible();
-      await edit.click();
+      await expect(editor.getByText("Categoría actualizada.")).toBeVisible();
+      await expect(description).toHaveValue(tea.description);
+      await expect(button(page, "Guardar cambios")).toBeDisabled();
       await button(page, "Eliminar").click();
       await confirmation.getByRole("button", { name: "Eliminar" }).click();
       const removal = await write(2);
@@ -248,7 +266,20 @@ test("read-only users search and select server page sizes without write controls
     "Categoría",
     "Descripción",
     "Productos",
+    "Ver",
   ]);
+  const eye = button(page, "Ver Tea");
+  await expect(eye.locator(".lucide-eye")).toBeVisible();
+  await eye.click();
+  const view = page.getByRole("dialog", { name: "Ver categoría" });
+  await expect(view.getByLabel("Nombre")).toHaveValue(tea.name);
+  await expect(view.getByLabel("Descripción")).toHaveValue(tea.description);
+  await expect(view.locator(":is(input,textarea)[readonly]")).toHaveCount(2);
+  await expect(view).toContainText("Productos · 3");
+  await expect(view.getByRole("button")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(eye).toBeFocused();
+  expect(reads.pop()?.pathname).toBe(new URL(url).pathname + "/" + id);
   await expect(page.locator("form")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: /Nueva categoría|Editar |Eliminar/ }),
@@ -268,7 +299,7 @@ test("read-only users search and select server page sizes without write controls
   expect(writes).toHaveLength(0);
 });
 
-test("keeps success separate from failed GET and requires review before adopting a conflicting version", async ({
+test("sticks on conflict until a deliberate reload and retries failed reads without writing", async ({
   page,
 }) => {
   const { write, data, writes } = await start(page);
@@ -278,15 +309,25 @@ test("keeps success separate from failed GET and requires review before adopting
   await name.press("Enter");
   const first = await write(0);
   data.detail = { ...tea, name: "Changed", version: 2 };
+  data.rows = [data.detail];
   await reply(first, 409, error("VERSION_CONFLICT"));
-  await button(page, "Revisar datos").click();
-  await expect(
-    page.getByRole("dialog", { name: "Revisar datos" }),
-  ).toContainText("Changed");
-  await button(page, "Usar versión actual y conservar borrador").click();
+  const warning = "Los datos están desactualizados, recarga la pagina";
+  await expect(page.getByText(warning)).toHaveCount(2);
+  await expect(page.getByRole("dialog").getByText(warning)).toBeVisible();
   await expect(name).toHaveValue("Draft");
-  await expect(name).toBeFocused();
-  await button(page, "Guardar cambios").click();
+  await expect(button(page, "Guardar cambios")).toBeDisabled();
+  await expect(button(page, "Eliminar")).toBeDisabled();
+  await expect(button(page, "Revisar datos")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByText(warning)).toBeVisible();
+  await expect(button(page, "Nueva categoría")).toBeDisabled();
+  await button(page, "Ver Changed").click();
+  await expect(name).toHaveValue("Changed");
+  await expect(name).toHaveAttribute("readonly", "");
+  await page.reload();
+  await button(page, "Editar Changed").click();
+  await name.fill("Draft");
+  await name.press("Enter");
   const second = await write(1);
   expect(second.request().postDataJSON()).toMatchObject({
     name: "Draft",
@@ -294,55 +335,57 @@ test("keeps success separate from failed GET and requires review before adopting
   });
   data.fail = true;
   await reply(second, 200, { data: { ...tea, name: "Draft", version: 3 } });
-  await expect(page.getByText("Categoría actualizada.")).toHaveCount(1);
-  await expect(page.getByRole("alert")).toContainText("desactualizados");
-  await expect(page.getByText("Tea")).toBeVisible();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Categoría actualizada.")).toBeVisible();
+  await expect(
+    dialog.getByText("No se pudo verificar la categoría."),
+  ).toBeVisible();
+  await expect(name).toHaveCount(0);
   data.fail = false;
-  data.rows = [{ ...tea, name: "Latest", version: 4 }];
+  data.detail = { ...tea, name: "Latest", version: 4 };
+  data.rows = [data.detail];
+  await dialog.getByRole("button", { name: "Reintentar" }).click();
+  await expect(name).toHaveValue("Latest");
+  await page.keyboard.press("Escape");
   await button(page, "Reintentar").click();
   await expect(page.getByText("Latest")).toBeVisible();
   expect(writes).toHaveLength(2);
 });
 
-test("accepting a delayed create refreshes the original list after a separate name search", async ({
+test("successive edits use fresh versions and one expiring floating toast", async ({
   page,
 }) => {
-  const { data, reads, writes, write } = await start(page);
-  await button(page, "Nueva categoría").click();
-  await page.getByLabel("Nombre", { exact: true }).fill("Coffee");
-  await button(page, "Crear").click();
-  const post = await write(0);
-  expect(post.request().method()).toBe("POST");
-  await reply(post, 503, error("SERVICE_UNAVAILABLE"));
-  const earlier = { ...tea, name: "Green tea", version: 2 };
-  data.rows = [earlier];
-  await page
-    .getByRole("dialog", { name: /No pudimos confirmar/ })
-    .getByRole("button", { name: "Cancelar" })
-    .click();
+  await page.clock.install();
+  const { write, data, writes } = await start(page);
+  await button(page, "Editar Tea").click();
+  const editor = page.getByRole("dialog", { name: "Editar categoría" });
+  const name = editor.getByLabel("Nombre", { exact: true });
+  const save = button(page, "Guardar cambios");
+  for (const i of [0, 1]) {
+    await name.fill("Tea " + i);
+    await save.click();
+    const patch = await write(i);
+    expect(patch.request().postDataJSON().expectedVersion).toBe(
+      data.detail.version,
+    );
+    data.detail = { ...tea, name: "Saved " + i, version: 3 + i };
+    await reply(patch, 200, { data: tea });
+    await expect(name).toHaveValue(data.detail.name);
+    await expect(editor.getByRole("status")).toHaveText(
+      "Categoría actualizada.",
+    );
+    await expect(save).toBeDisabled();
+    await expect(button(page, "Cerrar")).toBeFocused();
+    await expect(page.locator("dialog[open]")).toHaveCount(1);
+  }
+  await page.clock.fastForward(4501);
+  await expect(page.locator('[data-ui="toast"]')).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(button(page, "Editar Green tea")).toBeDisabled();
-  const coffee = { ...tea, id: id.slice(0, -1) + "2", name: "Coffee" };
-  data.rows = [coffee];
-  await button(page, "Revisar datos").click();
-  const accept = button(page, "Esta categoría ya cubre mi solicitud");
-  await expect(accept).toBeVisible();
-  expect(reads.map((read) => read.searchParams.get("q"))).toEqual([
-    null,
-    null,
-    "Coffee",
-  ]);
-  data.rows = [coffee, earlier];
-  await accept.click();
-  await expect(button(page, "Editar Coffee")).toBeEnabled();
-  await expect(button(page, "Editar Green tea")).toBeEnabled();
-  expect(reads).toHaveLength(4);
-  expect(reads[3]?.href).toBe(reads[0]?.href);
-  expect(writes).toHaveLength(1);
-  await expect(page.getByText("Categoría creada.")).toHaveCount(0);
+  await expect(button(page, "Editar Tea")).toBeFocused();
+  expect(writes).toHaveLength(2);
 });
 
-test("a timed-out create cannot be replaced after cancellation, closing and fresh empty review", async ({
+test("a timed-out create cannot be replaced after cancellation, closing and empty and matching reads", async ({
   page,
 }) => {
   await page.clock.install();
@@ -355,23 +398,23 @@ test("a timed-out create cannot be replaced after cancellation, closing and fres
   const alert = page.getByRole("dialog", { name: /No recibimos/ });
   await alert.getByRole("button", { name: "Cancelar" }).click();
   await expect(button(page, "Crear")).toBeDisabled();
-  await expect(button(page, "Revisar datos")).toBeFocused();
+  await expect(button(page, "Cerrar")).toBeFocused();
   await page.locator("form").evaluate((form) => {
     if (form instanceof HTMLFormElement) form.requestSubmit();
   });
   await page.keyboard.press("Escape");
   await expect(button(page, "Nueva categoría")).toBeDisabled();
+  const search = page.getByRole("searchbox");
   data.rows = [];
-  await button(page, "Revisar datos").click();
-  await expect(page.getByText(/no permiten descartar/)).toBeVisible();
-  await page.keyboard.press("Escape");
-  await button(page, "Revisar datos").click();
-  await expect(page.getByText(/no permiten descartar/)).toBeVisible();
+  await search.fill("Missing");
+  await expect(page.getByText("No se encontraron categorías.")).toBeVisible();
   data.rows = [{ ...tea, name: "Coffee" }];
-  await button(page, "Volver a consultar").click();
-  await button(page, "Esta categoría ya cubre mi solicitud").click();
-  await expect(button(page, "Nueva categoría")).toBeEnabled();
-  await expect(button(page, "Editar Coffee")).toBeEnabled();
+  await search.fill("Coffee");
+  await expect(button(page, "Ver Coffee")).toBeVisible();
+  await expect(button(page, "Nueva categoría")).toBeDisabled();
+  await expect(
+    page.getByText(/La operación pudo haberse realizado/),
+  ).toBeVisible();
   await expect(page.getByText("Categoría creada.")).toHaveCount(0);
   expect(writes).toHaveLength(1);
 });
@@ -422,6 +465,345 @@ test("a confirmed expired session drops all category dialogs and returns through
     page.getByText("Tu sesión venció. Volvé a iniciar sesión."),
   ).toBeVisible();
   await expect(page.locator("dialog")).toHaveCount(0);
+  await expect(page.locator("html")).not.toHaveCSS("overflow", "hidden");
+  expect(writes).toHaveLength(1);
+});
+
+for (const theme of ["light", "dark"] as const) {
+  test(
+    "page scrolling and page-size geometry in " + theme,
+    async ({ page }, info) => {
+      await page.emulateMedia({ colorScheme: theme });
+      const { data, reads } = await start(page);
+      const sizes = page.getByRole("combobox");
+      const region = page.getByRole("region", { name: "Categorías" });
+      const options = page.getByRole("listbox");
+      const selected = page.getByRole("option", { selected: true });
+      for (const width of [1440, 390, 320]) {
+        await page.setViewportSize({ width, height: 680 });
+        for (const [size, key] of [
+          [10, "Home"],
+          [25, "ArrowDown"],
+          [50, "End"],
+        ] as const) {
+          data.rows = Array.from({ length: size }, (_, index) => ({
+            ...tea,
+            id: id.slice(0, -3) + String(index).padStart(3, "0"),
+            name: "Tea " + index,
+            description: index === 0 ? "X".repeat(1000) : "Hot drinks",
+          }));
+          await sizes.press("Enter");
+          await page.keyboard.press(key);
+          await page.keyboard.press("Enter");
+          await expect(page.getByRole("row")).toHaveCount(size + 1);
+          await expect(sizes).toBeFocused();
+          expect(reads.at(-1)?.searchParams.get("limit")).toBe(String(size));
+          const box = await region.evaluate((el) => ({
+            vertical: el.scrollHeight > el.clientHeight,
+            horizontal: el.scrollWidth > el.clientWidth,
+            page: document.documentElement.scrollWidth,
+          }));
+          expect(box).toEqual({
+            vertical: width === 1440,
+            horizontal: width !== 1440,
+            page: width,
+          });
+          await expect(region.locator("th").first()).toHaveCSS(
+            "position",
+            "sticky",
+          );
+          if (width !== 1440) {
+            const action = button(page, "Editar Tea " + (size - 1));
+            await action.focus();
+            await expect(action).toBeInViewport();
+            expect(
+              await region.evaluate(
+                (el) =>
+                  el.scrollLeft > 0 && el.scrollTop === 0 && window.scrollY > 0,
+              ),
+            ).toBe(true);
+          }
+          await sizes.evaluate((el) => el.scrollIntoView({ block: "end" }));
+          await sizes.press("Enter");
+          await expect(options).toBeInViewport({ ratio: 1 });
+          await expect(selected).toHaveText(String(size));
+          expect(
+            await selected.evaluate((el) => {
+              const text = el.querySelector("span"),
+                check = el.querySelector("svg");
+              if (!text || !check) return false;
+              const a = text.getBoundingClientRect(),
+                b = check.getBoundingClientRect();
+              return (
+                a.height === parseFloat(getComputedStyle(text).lineHeight) &&
+                b.width === 18 &&
+                a.right <= b.left &&
+                el.scrollWidth <= el.clientWidth
+              );
+            }),
+          ).toBe(true);
+          expect(
+            await options.evaluate(
+              (el) =>
+                el.getBoundingClientRect().bottom <=
+                (document
+                  .querySelector('[role="combobox"]')
+                  ?.getBoundingClientRect().top ?? 0),
+            ),
+          ).toBe(true);
+          if (size === 50)
+            await page.screenshot({
+              path: info.outputPath(theme + "-" + width + "-sizes.png"),
+            });
+          await page.keyboard.press("Escape");
+          await expect(sizes).toBeFocused();
+        }
+      }
+    },
+  );
+}
+
+async function holdReads(page: Page) {
+  const reads: Route[] = [];
+  await page.route(url + "**", async (route) => {
+    if (route.request().method() === "GET") reads.push(route);
+    else await route.fallback();
+  });
+  async function take(detail: boolean) {
+    const matches = (route: Route) =>
+      route
+        .request()
+        .url()
+        .endsWith("/" + id) === detail;
+    await expect.poll(() => reads.some(matches)).toBe(true);
+    const [route] = reads.splice(reads.findIndex(matches), 1);
+    if (!route) throw Error("Expected a category GET");
+    return route;
+  }
+  return {
+    list: async (total = 1) => {
+      const route = await take(false);
+      const { searchParams } = new URL(route.request().url());
+      const offset = Number(searchParams.get("offset"));
+      const limit = Number(searchParams.get("limit"));
+      await reply(route, 200, {
+        data: [tea],
+        pagination: { offset, limit, total },
+      });
+      return searchParams;
+    },
+    detail: async () =>
+      reply(await take(true), 200, { data: { ...tea, version: 4 } }),
+  };
+}
+
+for (const theme of ["light", "dark"] as const) {
+  for (const width of [1440, 390, 320]) {
+    test(`floating toast and uninterrupted native blocking at ${width}px in ${theme}`, async ({
+      page,
+    }, info) => {
+      await page.clock.install();
+      await page.emulateMedia({
+        colorScheme: theme,
+        reducedMotion: "reduce",
+      });
+      const height = width === 320 ? 640 : 900;
+      const margin = width < 640 ? 16 : 24;
+      await page.setViewportSize({ width, height });
+      const { write, writes, reads } = await start(page);
+      const editor = page.locator("dialog:has(.category-editor)");
+      const loading = page.locator('dialog[data-ui="loading-modal"]:modal');
+      const toast = page.locator('[data-ui="toast"]');
+      const popovers = page.locator("[popover]:popover-open");
+      const close = button(page, "Cerrar");
+      const dismiss = button(page, "Cerrar notificación");
+      const layout = () =>
+        editor.evaluate((el) =>
+          [
+            el,
+            ...el.querySelectorAll("form, input, textarea, .category-actions"),
+          ].map((node) => node.getBoundingClientRect().toJSON()),
+        );
+      const snapshot = (step: string) =>
+        page.screenshot({
+          path: info.outputPath(`${theme}-${width}-${step}.png`),
+        });
+      const hit = () =>
+        toast.locator("button").evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          return el.contains(
+            document.elementFromPoint(
+              rect.x + rect.width / 2,
+              rect.y + rect.height / 2,
+            ),
+          );
+        });
+      await button(page, "Editar Tea").click();
+      await expect(close).toBeFocused();
+      const before = await layout();
+      await page.getByLabel("Nombre", { exact: true }).fill("Draft");
+      await button(page, "Guardar cambios").click();
+      const patch = await write(0);
+      await expect(loading).toHaveCount(1);
+      const continuous = await loading.evaluateHandle((el) => {
+        let changes = 0;
+        new MutationObserver(() => changes++).observe(el, {
+          attributes: true,
+          attributeFilter: ["open"],
+        });
+        return () =>
+          changes === 0 &&
+          el.matches(":modal") &&
+          el.contains(document.activeElement);
+      });
+      const held = await holdReads(page);
+      await reply(patch, 200, { data: tea });
+      await held.detail();
+      await expect(editor.locator("input")).toHaveValue(tea.name);
+      await page.clock.fastForward(6000);
+      await expect(toast).toHaveCount(0);
+      await expect(loading.getByRole("status")).toHaveCount(1);
+      await expect(loading.locator("svg")).toHaveCSS("animation-name", "none");
+      expect(await continuous.evaluate((check) => check())).toBe(true);
+      await snapshot("saving");
+      await held.list();
+      await expect(loading).toHaveCount(0);
+      await expect(popovers).toHaveCount(1);
+      await expect(
+        editor.locator('[popover="manual"]:popover-open [role="status"]'),
+      ).toHaveText("Categoría actualizada.");
+      await expect(page.getByRole("status")).toHaveCount(1);
+      await expect(close).toBeFocused();
+      expect(await layout()).toEqual(before);
+      const box = await toast.boundingBox();
+      expect(box).toEqual({
+        x: width - margin - Math.min(360, width - 2 * margin),
+        y: height - margin - 56,
+        width: Math.min(360, width - 2 * margin),
+        height: 56,
+      });
+      expect(await hit()).toBe(true);
+      await snapshot("floating");
+      if (width === 320) {
+        await page.setViewportSize({ width, height: 360 });
+        await editor.evaluate((el) => (el.scrollTop = el.scrollHeight));
+        expect(await editor.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+        expect(await toast.boundingBox()).toEqual({
+          ...box,
+          y: 360 - margin - 56,
+        });
+        expect(await hit()).toBe(true);
+        await page.setViewportSize({ width, height });
+      }
+      await button(page, "Eliminar").click();
+      const confirm = page.getByRole("dialog", {
+        name: "¿Eliminar categoría?",
+      });
+      await expect(confirm).toBeVisible();
+      expect(reads).toHaveLength(2);
+      expect(await hit()).toBe(false);
+      await confirm.getByRole("button", { name: "Eliminar" }).focus();
+      // The real Query focus listener refreshes both visible resources.
+      await page.evaluate(() =>
+        window.dispatchEvent(new Event("visibilitychange")),
+      );
+      await expect(loading).toHaveCount(1);
+      await expect(page.locator("dialog:modal")).toHaveCount(3);
+      await expect(loading.getByRole("heading")).toBeFocused();
+      await snapshot("stack");
+      await page.keyboard.press("Escape");
+      await page.mouse.click(4, 4);
+      await page.clock.fastForward(5000);
+      await held.list();
+      await expect(loading).toHaveCount(1);
+      await expect(popovers).toHaveCount(1);
+      expect(await hit()).toBe(false);
+      await held.detail();
+      await expect(loading).toHaveCount(0);
+      await expect(
+        confirm.getByRole("button", { name: "Eliminar" }),
+      ).toBeEnabled();
+      expect(
+        await confirm.evaluate((el) => el.contains(document.activeElement)),
+      ).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(confirm).toHaveCount(0);
+      await expect(button(page, "Eliminar")).toBeFocused();
+      expect(await hit()).toBe(true);
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await expect(dismiss).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(toast).toHaveCount(0);
+      await expect(popovers).toHaveCount(0);
+      await expect(button(page, "Cancelar")).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(page.locator("dialog:modal")).toHaveCount(0);
+      expect(writes).toHaveLength(1);
+    });
+  }
+}
+
+test("the list blocks on dispatch and returns focus to search and page size", async ({
+  page,
+}) => {
+  await start(page);
+  const held = await holdReads(page);
+  const loading = page.locator('dialog[data-ui="loading-modal"]:modal');
+  const search = page.getByRole("searchbox");
+  const size = page.getByRole("combobox");
+  await page.reload();
+  await expect(loading.getByRole("heading")).toBeFocused();
+  await expect(page.getByRole("status")).toHaveCount(1);
+  await held.list(26);
+  await expect(loading).toHaveCount(0);
+  await search.fill("Green Tea");
+  await expect(search).toBeFocused();
+  await expect(loading.getByRole("heading")).toBeFocused();
+  expect((await held.list(26)).get("q")).toBe("Green Tea");
+  await expect(search).toBeFocused();
+  await size.click();
+  await page.getByRole("option", { name: "10", exact: true }).click();
+  await expect(loading.getByRole("heading")).toBeFocused();
+  await expect(page.locator(":popover-open")).toHaveCount(0);
+  expect((await held.list(26)).get("limit")).toBe("10");
+  await expect(size).toBeFocused();
+  await button(page, "Página siguiente").click();
+  await expect(loading.getByRole("heading")).toBeFocused();
+  expect((await held.list(26)).get("offset")).toBe("10");
+  await expect(loading).toHaveCount(0);
+  await expect(button(page, "Página siguiente")).toBeFocused();
+});
+
+test("session retirement removes the native toast, editor and active read blocker", async ({
+  page,
+}) => {
+  const { write, writes } = await start(page);
+  await button(page, "Nueva categoría").click();
+  await page.getByLabel("Nombre", { exact: true }).fill("Coffee");
+  await button(page, "Crear").click();
+  await reply(await write(0), 201, { data: tea });
+  await expect(page.locator("dialog:modal [popover]:popover-open")).toHaveCount(
+    1,
+  );
+  let deny!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    deny = resolve;
+  });
+  await page.route(sessionUrl, async (route) => {
+    await gate;
+    await reply(route, 401, error("SESSION_EXPIRED"));
+  });
+  await holdReads(page);
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("visibilitychange")),
+  );
+  await expect(
+    page.locator('dialog[data-ui="loading-modal"]:modal'),
+  ).toHaveCount(1);
+  deny();
+  await expect(page).toHaveURL("/login");
+  await expect(page.locator("dialog, [popover], :popover-open")).toHaveCount(0);
   await expect(page.locator("html")).not.toHaveCSS("overflow", "hidden");
   expect(writes).toHaveLength(1);
 });

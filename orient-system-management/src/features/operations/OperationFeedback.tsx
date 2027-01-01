@@ -6,6 +6,7 @@ interface FeedbackProps {
   state: OperationState;
   retry: () => void;
   cancel: () => void;
+  blocking?: boolean;
   title?: string;
   description?: string;
 }
@@ -14,6 +15,7 @@ export function OperationFeedback({
   state,
   retry,
   cancel,
+  blocking = false,
   title = copy.loading,
   description = copy.description,
 }: FeedbackProps) {
@@ -23,9 +25,9 @@ export function OperationFeedback({
     onClose: cancel,
     cancelLabel: copy.back,
   };
+  if (blocking || state.phase === "pending")
+    return <LoadingModal open title={title} description={description} />;
   switch (state.phase) {
-    case "pending":
-      return <LoadingModal open title={title} description={description} />;
     case "localFailure":
       return (
         <Alert

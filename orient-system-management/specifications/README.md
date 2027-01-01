@@ -31,8 +31,8 @@ Historical references may be recovered from Git history or provided again when n
 
 ## Active Specifications
 
-[Catalog FE-04 — Categories Management](catalog/phases/FE-04-Categories-Management.md) is implemented and merged. Retain its context until the next phase's normal cleanup verifies that accepted behavior is preserved in permanent documents and tests. Staging deployment was reported complete; outstanding technical checks remain separate.
+[FE-04.1 — Catalog UX refinements](catalog/phases/FE-04.1-Catalog-UX-Refinements.md) is active after merged BE-04 and before BE-05. Read [UX requirements](catalog/Catalog-UX-Refinements.md) and [automated/manual verification](catalog/Testing-FE-04.1.md). The FE-04 Categories implementation remains the baseline; the active FE-04.1 specification supersedes only the explicitly changed interaction rules. Preserve unrelated behavior and safety. Retain the earlier [FE-04 phase context](catalog/phases/FE-04-Categories-Management.md) until its normal cleanup verifies remaining requirements in permanent docs and tests.
 
 ## Planned Specifications
 
-[FE-04.1 — Catalog UX refinements](catalog/Catalog-UX-Refinements.md) is pending, recommended before FE-05. It does not block BE-04 or BE-05. See the [post-staging roadmap](../../specifications/Post-Staging-Roadmap.md) for the delivery sequence. Do not implement pending changes without a scoped task.
+See the [post-staging roadmap](../../specifications/Post-Staging-Roadmap.md). BE-05 and FE-05 remain separate tasks; release identification and owner provisioning are deferred. Do not implement unrelated planned changes.

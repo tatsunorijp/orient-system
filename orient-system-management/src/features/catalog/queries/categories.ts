@@ -1,13 +1,16 @@
 import {
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
+  type QueryKey,
 } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { useApiClient } from "../../../shared/api/context";
 import { ApiError, type ApiClient } from "../../../shared/api/client";
 import { privateQuery } from "../../auth";
 import {
+  validSearch,
   getCategory,
   listCategories,
   type CategoryListQuery,
@@ -37,14 +40,40 @@ export function categoryDetail(
   );
 }
 
-export function useDetail(id: string) {
+// At staleTime zero the observer's isStale flag is always true. Observe
+// explicit invalidation separately, including invalidation without a fetch.
+function useInvalidated(client: QueryClient, key?: QueryKey) {
+  const cache = client.getQueryCache();
+  const query = key && cache.find({ queryKey: key, exact: true });
+  return useSyncExternalStore(
+    useCallback(
+      (notify: () => void) =>
+        cache.subscribe((event) => {
+          if (event.type === "updated" && event.query === query) notify();
+        }),
+      [cache, query],
+    ),
+    () => query?.state.isInvalidated === true,
+  );
+}
+
+export function useDetail(id?: string) {
   const client = useQueryClient();
-  const options = categoryDetail(client, useApiClient(), id);
-  const query = useQuery({
-    ...options,
-    staleTime: 0,
-    refetchOnMount: "always",
-  });
+  const api = useApiClient();
+  const options = id ? categoryDetail(client, api, id) : undefined;
+  // Remove the observer between edits, even when the next ID is identical.
+  const queries = options
+    ? [
+        {
+          ...options,
+          staleTime: 0,
+          refetchOnMount: "always" as const,
+        },
+      ]
+    : [];
+  const [query] = useQueries({ queries });
+  const invalidated = useInvalidated(client, options?.queryKey);
+  if (!query || !options) return;
   const { error } = query;
   const settled = query.isFetchedAfterMount && query.fetchStatus === "idle";
   const missing =
@@ -56,7 +85,8 @@ export function useDetail(id: string) {
   return {
     query,
     missing,
-    current: settled && query.isSuccess ? query.data : undefined,
+    current:
+      settled && query.isSuccess && !invalidated ? query.data : undefined,
     // Query notifications may be batched after a subsequent read has started.
     stillCurrent() {
       const state = client.getQueryState(options.queryKey);
@@ -82,12 +112,15 @@ export function pageOffset(page: number, limit: Limit) {
   return offset;
 }
 
-export function useCategoryList(initialSearch = "", enabled = true) {
+export function useCategoryList(active: boolean) {
+  const [input, setInput] = useState("");
+  const invalid = !validSearch(input);
+  const enabled = active && !invalid;
   const [filters, setFilters] = useState<{
     q: string;
     page: number;
     limit: Limit;
-  }>({ q: initialSearch, page: 1, limit: 25 });
+  }>({ q: "", page: 1, limit: 25 });
   const { q, page, limit } = filters;
   const offset = pageOffset(page, limit);
   const client = useQueryClient();
@@ -95,6 +128,12 @@ export function useCategoryList(initialSearch = "", enabled = true) {
   const search = useCallback((value: string) => {
     setFilters((previous) => ({ ...previous, q: value, page: 1 }));
   }, []);
+  const trimmed = input.trim();
+  useEffect(() => {
+    if (!enabled || !trimmed || trimmed === q) return;
+    const timer = window.setTimeout(() => search(trimmed), 500);
+    return () => window.clearTimeout(timer);
+  }, [trimmed, enabled, q, search]);
   const query = useQuery({
     ...options,
     staleTime: 0,
@@ -104,9 +143,12 @@ export function useCategoryList(initialSearch = "", enabled = true) {
     placeholderData: (previous) =>
       previous && { data: [], pagination: previous.pagination },
   });
+  const invalidated = useInvalidated(client, options.queryKey);
   const total = query.data?.pagination.total;
   const last = Math.max(1, Math.ceil((total ?? 0) / limit));
   const current =
+    enabled &&
+    !invalidated &&
     query.isFetchedAfterMount &&
     query.isSuccess &&
     !query.isPlaceholderData &&
@@ -118,16 +160,12 @@ export function useCategoryList(initialSearch = "", enabled = true) {
     q,
     current,
     rows: query.isPlaceholderData ? undefined : query.data?.data,
-    search,
-    stillCurrent() {
-      const state = client.getQueryState(options.queryKey);
-      return (
-        current &&
-        state?.fetchStatus === "idle" &&
-        !state.isInvalidated &&
-        state.status === "success" &&
-        state.data === query.data
-      );
+    input,
+    invalid,
+    visible: enabled && trimmed === q,
+    changeSearch(value: string) {
+      setInput(value);
+      if (!value.trim()) search("");
     },
     pagination:
       total === undefined

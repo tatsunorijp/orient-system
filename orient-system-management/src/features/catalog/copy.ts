@@ -9,6 +9,8 @@ export const catalogCopy = {
   invalidSearch: "Ingresá una búsqueda válida de hasta 1000 caracteres.",
   create: "Nueva categoría",
   edit: "Editar",
+  view: "Ver",
+  viewTitle: "Ver categoría",
   editTitle: "Editar categoría",
   name: "Nombre",
   namePlaceholder: "Nombre de la categoría",
@@ -30,8 +32,6 @@ export const catalogCopy = {
     DELETE: "Categoría eliminada.",
   },
   dismiss: "Cerrar notificación",
-  loading: "Cargando categorías…",
-  updating: "Actualizando categorías…",
   offline: "Sin conexión. La consulta continuará al reconectarte.",
   listError: "No se pudieron cargar las categorías.",
   stale:
@@ -39,39 +39,20 @@ export const catalogCopy = {
   retry: "Reintentar",
   empty: "Todavía no hay categorías.",
   noMatches: "No se encontraron categorías.",
-  loadingDetail: "Consultando categoría…",
   detailError: "No se pudo verificar la categoría.",
   missing: "Esta categoría ya no está disponible.",
-  changed:
-    "La categoría cambió. Compará los datos actuales con tu borrador antes de continuar.",
-  adopt: "Usar versión actual y conservar borrador",
   validation: "Revisá los datos de la categoría antes de continuar.",
   tooLarge: "Reducí el tamaño de los datos antes de continuar.",
   forbidden: "No tenés permiso para guardar estos cambios. Verificá tu acceso.",
   csrf: "No se pudo verificar el origen de la solicitud. Revisá la configuración de acceso.",
   rejected:
     "No se pudo procesar la solicitud. Revisá los datos o consultá con soporte.",
-  conflict: "El catálogo cambió. Revisá los datos actuales antes de continuar.",
+  conflict: "Los datos están desactualizados, recarga la pagina",
   uncertain:
-    "La operación pudo haberse realizado. Revisá los datos actuales antes de continuar.",
-  repair:
-    "El cambio se guardó, pero no se pudo actualizar la vista. Revisá los datos actuales.",
-  review: "Revisar datos",
-  intended: {
-    POST: "Creación solicitada",
-    PATCH: "Edición solicitada",
-    DELETE: "Eliminación solicitada",
-  },
-  actual: "Datos actuales",
-  version: (version: number) => `Versión ${version}`,
-  reviewAgain: "Volver a consultar",
-  noEvidence:
-    "Estos datos no permiten descartar que el cambio aún se aplique. Podés volver a consultar.",
-  authorship:
-    "Los datos actuales no confirman quién hizo el cambio ni el resultado de tu solicitud.",
-  match: "Coincidencia exacta de nombre",
-  acceptMatch: "Esta categoría ya cubre mi solicitud",
-  reviewed: "Revisé los datos",
+    "No pudimos confirmar el resultado. La operación pudo haberse realizado. Comprobá los datos antes de volver a realizarla.",
+  repair: "El cambio se guardó, pero no se pudo actualizar la vista.",
+  finishRepair: "Verificar y actualizar",
+  repairError: "No se pudo verificar la vista. Volvé a intentarlo.",
   pagination: {
     navigation: "Páginas de categorías",
     pageSize: "Por página",

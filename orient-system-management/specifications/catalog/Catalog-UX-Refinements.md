@@ -1,54 +1,53 @@
 # FE-04.1 — Catalog UX refinements
 
-Status: pending implementation, after FE-04 staging feedback. Target before FE-05; do not delay BE-04 or BE-05. Current behavior remains documented in the permanent Manager guides. Apply the accepted interaction rules to Categories first and reuse them in Products when its integration ships. Keep the existing design system, feature boundaries, private cache, keyed Operations coordinator and Spanish UI.
+The approved implementation on `feature-products/fe-04.1` is active through final acceptance. This contract replaces the earlier FE-04 interaction and release rules where they differ. See the [phase scope](phases/FE-04.1-Catalog-UX-Refinements.md) and [verification record](Testing-FE-04.1.md). The [Manager guides](../../documents/README.md) own the reusable decisions.
 
-## UX-01 — Remote search debounce
+## UX-01 — Remote search
 
-Increase valid remote name-search debounce from 300 to 500 ms. Clearing remains immediate. Preserve atomic reset to page 1, normalization, cancellation of old requests and invalid-input handling. Use the same timing convention for Products when implemented. Extract a shared hook only if actual repetition warrants it.
+Apply the latest valid, changed, trimmed category name after 500 ms. Clear immediately. Reset to page 1 with the applied search and preserve page size. Hide results for a different input. Invalid search cannot broaden the query. Preserve the [literal request and key](../../documents/state-management.md#resource-keys-and-dependencies) and ignore obsolete responses.
 
 ## UX-02 — Form validation and effective changes
 
-Accepted: reveal field-level errors after interaction (blur/touched) or an attempted form submission, rather than immediately on opening a pristine form. A disabled submit button cannot itself trigger validation; retain validation at the actual submit boundary, including keyboard/programmatic paths. Use existing TextField/TextArea errors and focus the first invalid field where appropriate.
+Create starts blank and error-free. Reveal field errors on change, blur or attempted submission. Validate again at submission, including Enter and direct form submission. Focus the first invalid field. Require valid input for Create and a valid effective change from the verified baseline for Save. Compare trimmed name and trimmed nullable description. Reverting or adding only outer whitespace disables Save. Case and accent changes count. Duplicate-name rejection preserves the draft and identifies the name field. The server decides uniqueness.
 
-Recommended button policy: Create requires valid input. Edit requires valid input and at least one effective change relative to the verified original baseline. Derive validity and dirty state, using the same canonicalization as the actual write payload (trimmed category name, nullable trimmed description; field-specific rules for products). Reverting changes disables Save again. Do not erase meaningful case or accent changes just because uniqueness uses a normalized key. Block writes during pending operations, stale/unavailable detail, unresolved uncertainty or loss of authorization. Preserve draft on rejection. Server validation and uniqueness remain authoritative. Do not introduce a form library solely for this change.
+### BE-04 text compatibility
 
-## UX-03 — Post-success editor lifecycle
+Apply the [category text contract](../../documents/architecture.md#category-http-boundary) to inputs, requests and decoded category fields. Reject unpaired surrogates. Preserve Japanese text, combining marks, emoji and valid supplementary pairs. The trimmed limits in UTF-16 units are 100 for single-line names and 1,000 for multiline descriptions and category searches. Blank descriptions become null. A malformed success document on a write enters uncertainty.
 
-The latest operator proposal is to close the create or edit form after confirmed success, then reopen the saved record in edit mode. Recommended implementation: reuse the existing fresh-detail entry path and reset/remount the editor content with a new logical editor identity. Prefer a seamless transition in the existing native dialog shell when possible, rather than visibly closing and reopening the top-layer dialog; if actual close/reopen is required, preserve focus and prevent flash/double-open. This is a proposed interaction awaiting confirmation, not an implemented rule.
+## UX-03 — Confirmed writes and the editor
 
-- Use the validated POST response only to identify the new record; PATCH must retain its original correlated ID. Change the feature write callback to receive the decoded DTO if required. A historical idempotent replay response is not authoritative current detail.
-- On confirmed create or update, retire the old draft and load the saved record in edit mode with a fresh GET under the originating scope. Cancel obsolete detail reads and coordinate with the existing resource invalidation to avoid redundant overlapping fetches or cached pre-write snapshots.
-- Reinitialize the form baseline, visible values and expectedVersion from a successful current detail. Save is disabled until a valid effective change. No automatic second POST or PATCH. Preserve table filters and valid page. Close manually; confirmed DELETE still closes and returns to the list.
-- If the reopened detail read fails, keep the write confirmed, show a read-specific error and GET-only retry. Do not reopen a record in another session, auto-resend a write, or present an editable stale snapshot.
-- Definitive write rejection retains the original draft and existing localized field/inline feedback. Ambiguous delivery retains same-key recovery. Only confirmed writes trigger the success transition and success toast.
-- Keep Toast visible in the active editor (native dialog top layer). Reuse the existing Toast component and accessible status semantics. Render in the active dialog layer or an appropriate native top-layer arrangement; increasing z-index outside the dialog is insufficient. Preserve keyboard focus, dismissal and theme. Do not create a second simultaneous toast or replace the dialog system.
+POST selects the new ID from the decoded response. PATCH retains the correlated target ID. Replace the old form in the same native editor when mounted, even for a second save of the same record. Use [authoritative detail](../../documents/state-management.md#session-scoped-refresh) to initialize a new draft and version. Save starts disabled. The list keeps its filter, size and valid page. DELETE closes the editor and returns to the list.
 
-## UX-06 — Simplify conflict and uncertainty presentation
+Confirmation includes successful same-key replay. Historical fields cannot initialize the editor. A failed follow-up GET leaves the write confirmed. Show read-specific feedback and retry only the affected GET when recoverable. Withhold a new draft until detail verifies. A trusted missing result refreshes the list when eligible and prevents unsafe edits.
 
-Remove the Catalog-specific Revisar datos modal, button and manual version-adoption UI, as requested, once a safe replacement has been reviewed. For an obsolete editor show the existing warning style, color and icon with the exact requested copy: "Los datos están desactualizados, recarga la pagina". Show the same warning above the list when the workflow is affected, including after closing the editor. Keep X/close available and block unsafe Save/Delete. Do not automatically replace the draft's expectedVersion or overwrite unsaved input. For a definitive first-attempt conflict, an explicit refresh/reload and reopening with fresh verified data can start a distinct action.
+### MEDIUM-01 — Floating success Toast
 
-Removing a dialog is not permission to remove Operations' idempotency, session checks, immutable replay or unresolved-outcome protection. An ambiguous write may commit after a GET or page reload. Keep same-key retry while eligible and targeted refresh on cancellation/expiry. A successful GET or absent record cannot settle the previous write. The current memory-only limitation on true workflow abandonment/reload remains. Before deleting CategoryReview and its evidence code, specify and test a safe replacement for uncertain create/update/delete and confirmed local repair. If no safe release condition exists, keep writes blocked within the surviving workflow; do not silently unlock or present a reload as proof of rollback. Preserve a distinct explanation for unknown delivery where necessary. No new backend status endpoint or durable recovery is authorized here. The exact non-modal reconciliation UX remains a decision to resolve in FE-04.1.
+Use the [floating Toast contract](../../documents/design-system/README.md#floating-success-toast) for all three writes. The notification floats above the native editor backdrop at the original bottom-right viewport position. It occupies no form space. Wait for loading to clear. Keep one accessible success status, keyboard dismissal and 4,500 ms of uncovered time. A newer confirmation or loader takes priority without restarting the notification. Never show success for rejection or unresolved delivery.
+
+### MEDIUM-02 — Verified delete confirmation
+
+Use the [persisted target and live admission checks](../../documents/blocking-operations.md#delete-confirmation). Opening confirmation performs no write or extra detail read. Explain that products remain active without the category. Keep the draft on cancel. Withdraw Delete when detail loses verification. Retry a recoverable detail failure within the confirmation. The same ID and original version must verify again. A refused submission leaves confirmation open. An admitted DELETE closes confirmation and invalidates its callbacks.
+
+## UX-06 — Conflicts, uncertainty and repair
+
+Apply the [category outcomes](../../documents/blocking-operations.md#category-outcomes) to every submit path.
+
+- **Definitive stale data.** Preserve the draft and version. Show “Los datos están desactualizados, recarga la pagina” in the editor and above the table. Keep the warning and write restriction after closing. A deliberate reload with fresh authorized reads allows a new edit. There is no review modal, version adoption or automatic reload.
+- **Unknown write.** Offer explicit same-key retry while eligible. When replay ends without confirmation, keep the uncertainty warning and block new writes for the surviving workflow. Allow inspection. A matching or absent record, changed version, acknowledgment or successful GET cannot settle the original outcome. Recovery is memory-only. Check possible effects after departure or reload before considering a distinct action.
+- **Confirmed local failure.** Only a known success with a failed local transition permits explicit GET-only repair. Require current evidence for the original action and scope. A failed or obsolete verification keeps the restriction. Successful repair finishes the transition once.
 
 ## UX-07 — Read-only details
 
-For role user, show Eye instead of Pencil on each Category and future Product row. Open the same detail presentation in view mode, using a fresh authorized GET. Show all fields the role is already authorized to read; no new private data exposure. Use read-only fields, no Create/Save/Delete/Cancel footer buttons, and the existing X to dismiss (keep accessible Escape). No mutation admission from the view mode, even via direct form submission. Separate permission to inspect from permission to write, without changing backend authorization. Reuse create/edit/view presentation where practical; avoid duplicate forms and speculative generic editors.
+Verified owners and admins normally see Pencil. A user sees Eye and opens a fresh authorized view with name, description and product count. There is no form, footer action or internal metadata. Close and Escape dismiss the view. Use the same inspection path when changes are blocked. The backend continues to enforce permissions.
 
-## UX-08 — Single vertical scroll on mobile
+## UX-08 and UX-09 — Table and page size
 
-Remove the Catalog table's viewport-based vertical max-height on narrow screens so the page owns vertical scrolling. Keep horizontal overflow contained in the table region and preserve reachable row actions, pagination, keyboard accessibility and existing desktop behavior. Check long descriptions and up to 50 rows in both themes. Avoid a global overflow change if a scoped layout rule suffices.
+Below 48 rem, the page owns vertical scrolling and the [table](../../documents/design-system/README.md#disclosure-and-tables) contains horizontal overflow. Keep desktop height limits and sticky headers. The [page-size Select](../../documents/design-system/README.md#pagination) keeps its 76 px trigger and uses a 96 px popup before viewport clamping. Keep 10, 25 and 50 on one line with their check icon. Preserve keyboard selection, focus and other Select variants.
 
-## UX-09 — Page-size Select
+## UX-10 — Visible business requests
 
-The selected option must show 10, 25 or 50 on one line with its check icon. The existing Select popup uses the trigger width. Ensure sufficient width for text, gap, check icon and padding using tokens; keep number labels on one line and the icon from shrinking. Prefer a small Pagination/Select adjustment rather than redesigning Select. Verify viewport clamping, both themes, narrow mobile, keyboard selection and focus. Preserve other Select instances and the approved Figma baseline; document any justified geometry adjustment.
+[Catalog owns one blocking sequence](../../documents/blocking-operations.md#feature-owned-blocking) across visible list and detail fetches, writes, handoff, required refreshes, page correction and confirmed repair. Finishing the mutation releases its transport. The same LoadingModal stays open through all continuing visible work. The list, debounce, editor transition and detail view no longer render inline progress. Keep offline, empty, warning and retry states.
 
-## Acceptance and implementation boundaries
+Typing, debounce, invalid input, idle or paused queries, unrelated requests, hidden results and Auth checks alone leave Catalog loading closed. A resumed visible request blocks again. Timeouts and cancellation release the affected wait. Preserve any remaining work and the appropriate read, recovery or repair controls.
 
-- Verify 499/500 ms search timing, immediate clear and obsolete-response protection.
-- Test pristine, touched invalid, cleared required field, normalized no-op, changed valid draft, revert, direct submit and busy/stale/read-only admission.
-- Once UX-03 is confirmed, test successful POST and PATCH, fresh detail/version, repeated intentional edits, replay with historical response, read failure/retry, rejected and uncertain outcomes, session retirement and focus/toast visibility. Verify one write per action and no stale cache overwrite.
-- Test definitive conflict notice in editor and above list, close/reload behavior, no stale-version submission, and the chosen replacement for ambiguous outcomes before removing review code. Preserve prior recovery and session regressions; replace obsolete UI assertions with equivalent safety assertions.
-- Test user detail view and direct API denial; verify view-only actions never trigger writes.
-- Test mobile single vertical scroll, horizontal overflow and Select at 320 px and representative larger widths, both themes and keyboard interaction.
-- Update Storybook only for individual component changes. Run the existing Manager gate (pnpm check, build, build:storybook, test:e2e), and targeted real local Backend/D1 smoke where available. Record actual evidence and limitations. Preserve existing BE contracts, idempotency, cache isolation and quality gates.
-
-After implementation and review, update state-management.md, blocking-operations.md, design-system/README.md, testing.md and relevant product references with actual behavior. No AGENTS changes, new dependency, backend feature, remote deployment or unrelated refactor is part of FE-04.1.
+[Products and Menu](../../documents/architecture.md#catalog-workflow) should reuse these interaction boundaries when their integrations ship. Their own endpoint contracts determine write eligibility and affected resources.

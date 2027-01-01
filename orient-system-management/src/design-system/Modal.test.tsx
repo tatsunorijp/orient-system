@@ -1,23 +1,7 @@
 import { StrictMode } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import { Alert, Button, LoadingModal, Modal } from "./index";
-
-// jsdom has no top layer. Simulate opening only, leaving restoration to React.
-// Chromium covers real modality, cancellation, pointer input and scroll locking.
-beforeAll(() => {
-  HTMLDialogElement.prototype.showModal = function () {
-    this.open = true;
-    this.querySelector<HTMLElement>("button, [tabindex]")?.focus();
-  };
-  HTMLDialogElement.prototype.close = function () {
-    this.open = false;
-  };
-});
-afterAll(() => {
-  Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
-  Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
-});
 
 test("exposes one named loading status, optional details and no dismissal action", () => {
   const { rerender, unmount } = render(
@@ -130,4 +114,27 @@ test("does not restore a disconnected opener or take focus from a newer dialog",
   rerender(stack(true, true, false));
   rerender(stack(false, false, false));
   expect(focus).not.toHaveBeenCalled();
+});
+
+test("keeps focus in a confirmation when its action disappears as blocking starts", () => {
+  function stack(loading: boolean) {
+    return (
+      <>
+        <Alert
+          open
+          title="Confirm"
+          closeLabel="Close"
+          onClose={vi.fn()}
+          action={loading ? undefined : { label: "Delete", onClick: vi.fn() }}
+        />
+        <LoadingModal open={loading} title="Working" />
+      </>
+    );
+  }
+  const { rerender } = render(stack(false));
+  screen.getByRole("button", { name: "Delete" }).focus();
+  rerender(stack(true));
+  expect(screen.getByRole("heading", { name: "Working" })).toHaveFocus();
+  rerender(stack(false));
+  expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
 });
