@@ -1,6 +1,6 @@
 # Post-staging roadmap
 
-Status: roadmap with completed and planned phases. BE-04 and FE-04.1 are merged; completed baseline develop `a6eba8f61dae5ea3bb9a56dffa5a82dbc722441e`. BE-05 is next. Baseline: develop `166220055979bf4e1f6b4895b79eea92e7935ef4`. Recorded on 2026-12-31 after the first Categories deployment. The operator reported that the deployment and practical acceptance objective were achieved; some technical staging checks could not be executed. This is not a claim of complete remote qualification. Keep the remaining checks in the private release record and the existing [staging runbook](../orient-system-be/documents/staging.md); require relevant evidence before production.
+Status: roadmap with completed and planned phases. BE-04 and FE-04.1 are merged; completed baseline develop `a6eba8f61dae5ea3bb9a56dffa5a82dbc722441e`. BE-05 is active. Baseline: develop `166220055979bf4e1f6b4895b79eea92e7935ef4`. Recorded on 2026-12-31 after the first Categories deployment. The operator reported that the deployment and practical acceptance objective were achieved; some technical staging checks could not be executed. This is not a claim of complete remote qualification. Keep the remaining checks in the private release record and the existing [staging runbook](../orient-system-be/documents/staging.md); require relevant evidence before production.
 
 ## Delivery order
 
@@ -8,7 +8,7 @@ Status: roadmap with completed and planned phases. BE-04 and FE-04.1 are merged;
 | --- | --- | --- |
 | BE-04 (merged) | Products API: CRUD, prices, stock, availability and filters | Existing Catalog persistence, Access and durable idempotency |
 | FE-04.1 (merged) | [Catalog interaction conventions](../orient-system-management/documents/architecture.md#catalog-workflow) | Complete before FE-05 |
-| BE-05 | Media and R2 | Products API; explicit cross-resource recovery contract |
+| BE-05 (active) | [Media and R2](../orient-system-be/specifications/catalog/phases/BE-05-Media.md) | Products API; durable cross-resource recovery |
 | FE-05 | Products Management | BE-04, BE-05 and accepted FE-04.1 interaction patterns |
 | BE-06 | Menu API and ordering | Products, media and Catalog ordering invariants |
 | FE-06 | Menu Management | BE-06; restore Menu as the default enabled tab when available |
