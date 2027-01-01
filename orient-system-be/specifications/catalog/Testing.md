@@ -3,7 +3,7 @@
 - [Backend verification](../../documents/testing.md) describes the suites, including the shared idempotency acceptance coverage, and the full gate. Run `pnpm test:idempotency` for focused infrastructure regression.
 - [Production category suites](../../documents/testing.md#production-categories-api) cover the implemented routes, contract compatibility, D1 query plans and deletion proof boundaries.
 - [Production product suites](../../documents/testing.md#production-products-api) cover full CRUD, nested input, configuration changes, order guards, real D1 concurrency, replay and query plans.
-- [BE-05 acceptance matrix](Testing-BE-05.md) covers the active media phase with local D1/R2, bounded multipart validation, durable cross-resource recovery, reference and publication races, migration and target isolation.
+- [Production media and recovery suites](../../documents/testing.md#production-media-and-recovery) cover local D1/R2, bounded multipart validation, durable recovery, reference and publication races, migration and target isolation.
 - The models, persistence and contract regression matrix below remains applicable to all later Catalog phases.
 
 ## Models, persistence and contracts
