@@ -21,6 +21,9 @@ const server = createTestHarness({
         main: "apps/api/src/index.ts",
         compatibility_date: "2026-12-01",
         compatibility_flags: ["nodejs_compat"],
+        r2_buckets: [
+          { binding: "MEDIA", bucket_name: "orient-other-local-media" },
+        ],
         d1_databases: [
           {
             binding: "DB",

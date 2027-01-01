@@ -21,6 +21,8 @@ import {
   productOrder,
   type ProductFields,
 } from "../domain/product-change.ts";
+import { imageUrl } from "../domain/image.ts";
+import { readyImage } from "./media-reads.ts";
 import { productTail, readOrder } from "./order.ts";
 import {
   activeCategory,
@@ -71,8 +73,12 @@ export function productWrites(
   reads: ProductReads,
   project: (p: NamedProduct) => unknown,
   accepts: (value: unknown) => boolean,
+  origin: string,
 ) {
-  async function plan({ action, current, fields }: Change): Promise<WritePlan> {
+  async function plan(
+    { action, current, fields }: Change,
+    requested?: string | null,
+  ): Promise<WritePlan> {
     const values = action === "product.deleted" ? current : fields;
     const id = current?.id ?? crypto.randomUUID();
     const preconditions: [Assertion, ...Assertion[]] = current
@@ -83,7 +89,26 @@ export function productWrites(
             condition: sql`NOT EXISTS(SELECT 1 FROM products WHERE id=${id})`,
           },
         ];
-    if (current && fields === current)
+    const imageKey =
+      requested === undefined ? (current?.imageKey ?? null) : requested;
+    const url =
+      requested === undefined
+        ? (current?.imageUrl ?? null)
+        : requested === null
+          ? null
+          : imageUrl(origin, requested);
+    const ready = requested ? readyImage(requested) : null;
+    if (ready) {
+      if (!(await drizzle(db).get(sql`SELECT 1 WHERE ${ready}`)))
+        return rejected("VALIDATION_ERROR");
+      preconditions.push({ reason: "REFERENCE_CHANGED", condition: ready });
+    }
+    if (
+      current &&
+      fields === current &&
+      imageKey === current.imageKey &&
+      url === current.imageUrl
+    )
       return {
         kind: "noop",
         preconditions,
@@ -120,8 +145,8 @@ export function productWrites(
       ...values,
       id,
       categoryName,
-      imageKey: current?.imageKey ?? null,
-      imageUrl: current?.imageUrl ?? null,
+      imageKey,
+      imageUrl: url,
       version: current ? advance(current.version) : 1,
       sortOrder,
       createdAt: current?.createdAt ?? date,
@@ -130,6 +155,7 @@ export function productWrites(
     };
     const writes = productSteps(current, row);
     const postconditions: [SQL, ...SQL[]] = [productState(row)];
+    if (ready) postconditions.push(ready);
     if (tail) {
       preconditions.push({
         reason: "MEMBERSHIP_CHANGED",
@@ -162,9 +188,10 @@ export function productWrites(
       accepts,
     },
     async ({ body }) =>
-      body.imageKey !== null
-        ? rejected("VALIDATION_ERROR")
-        : plan({ action: "product.created", current: null, fields: body }),
+      plan(
+        { action: "product.created", current: null, fields: body },
+        body.imageKey,
+      ),
   );
 
   const edit = createD1Write<Edit>(
@@ -181,17 +208,15 @@ export function productWrites(
       if (!current) return rejected("NOT_FOUND");
       if (current.version !== body.expectedVersion)
         return rejected("VERSION_CONFLICT");
-      if (
-        body.imageKey !== undefined &&
-        (body.imageKey !== null || current.imageKey !== null)
-      )
-        return rejected("VALIDATION_ERROR");
       try {
-        return plan({
-          action: "product.updated",
-          current,
-          fields: mergeProduct(current, body),
-        });
+        return plan(
+          {
+            action: "product.updated",
+            current,
+            fields: mergeProduct(current, body),
+          },
+          body.imageKey,
+        );
       } catch (error) {
         if (error instanceof CatalogError) return rejected("VALIDATION_ERROR");
         throw error;

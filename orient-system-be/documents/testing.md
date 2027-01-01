@@ -80,3 +80,20 @@ Run `pnpm test tests/catalog-contract.test.ts tests/categories-contract.test.ts 
 [Target tests](../tests/staging.test.ts) exercise inventory, manifest, credential and remote D1 safeguards with fictional data. [HTTP tests](../tests/http.test.ts) exercise all five preflight methods, origin rejection, limits and response headers. After installing both packages run `pnpm staging dry-run --instance example --env staging` for local Worker bundling and Static Assets checks. See the [runbook](staging.md). The [real browser and Backend suite](../../specifications/peding-automated-integration-tests.md) is deferred.
 
 Before release, verify exact assertion-trigger error markers on remote D1, credentialed category and product preflights, authorized replay and a representative large atomic deletion near the byte budget. Check normalized name searches, deep pages, rows read and latency on realistic data. The example dry-run exercises local bundles and assets only.
+
+## Production media and recovery
+
+Run `pnpm test tests/media- tests/catalog-migrations.test.ts tests/staging.test.ts` for the focused gate. To vary order run `pnpm test tests/media- --sequence.shuffle --sequence.seed=505`. The [harness](../tests/harness.ts) runs two Workers with separate ephemeral D1 databases and R2 buckets. The [fixtures](../tests/media-fixture.ts) use synthetic images. No persistent database, R2 credential or networked bucket is required.
+
+- [HTTP and contract](../tests/media-http.test.ts) exercise all four routes, the bundled Worker and product writes, authentication, preflight scope, the binary response and schema, independent installations, interrupted streams and a valid PNG padded to exactly 2 MiB. Verify the original bytes and independent SHA-256.
+- [Recovery](../tests/media-recovery.test.ts) intercepts actual binding calls at reservation, conditional create, finalization and reconciliation. Check the stored generation, exact bytes, audit, completion and absence of partial effects. Delayed creates run after negative HEAD, retirement, cleanup and reuse of a client key. Inspect the retained tombstone after another sweep.
+- [Product and delete races](../tests/media-products.test.ts) place the competing mutation just before dispatch. Check both winners, historical references, stored pairs, product snapshots, order, physical cleanup failures and publication parity with the domain.
+- [Maintenance and query plans](../tests/media-maintenance.test.ts) use bound production SQL. Check separate concurrent pages, failed entries, remaining due work, independent jobs and sanitized logs. [Migration](../tests/catalog-migrations.test.ts) and [target](../tests/staging.test.ts) tests cover fresh and populated databases, exact inventory and denial of unapproved bindings.
+
+These tests verify local behavior, including R2 conditional creation and provider checksums in the emulator. They cannot establish remote timing, retention cost, effective Access policies, bucket privacy or production capacity. Repeat the [release checks](staging.md) under separate authorization.
+
+### BE-05 local verification
+
+On 2027-01-01 the focused gate passed 98 tests in 11 files, including 45 media tests. The first default-parallel coverage run passed 384 tests and timed out in the existing PROD-16 rollback case. Both PROD-16 tests passed separately. With `pnpm coverage --maxWorkers=4` all 385 tests in 36 files passed under the original timeouts and thresholds. V8 measured 97.09% statements (1603/1651), 94.82% branches (1063/1121), 99.72% functions (368/369) and 98.24% lines (1455/1481).
+
+Static checks, OpenAPI 3.1 generation (19 operations), the Worker dry-run bundle and the credential-free example staging dry-run passed with Node 26.13.0, pnpm 10.34.10 and Wrangler 4.177.0. The staging example resolved the fictional `MEDIA` bucket in the default jurisdiction and verified the local Manager assets. The CI Node 22.22.2 runtime was unavailable locally. These results cover no remote deployment or resource changes.

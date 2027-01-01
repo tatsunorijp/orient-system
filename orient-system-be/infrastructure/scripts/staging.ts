@@ -12,6 +12,7 @@ import { input } from "@inquirer/prompts";
 import { z } from "zod";
 import { selection, checkRemote, wranglerEnvironment } from "./target.ts";
 import {
+  checkBucket,
   example,
   requireRemoteStaging,
   stagingInventory,
@@ -53,6 +54,7 @@ async function run() {
     if (credentials.CLOUDFLARE_ACCOUNT_ID !== account)
       throw new Error("Account mismatch");
     await checkRemote(account, credentials.CLOUDFLARE_API_TOKEN, db);
+    await checkBucket(staging, credentials.CLOUDFLARE_API_TOKEN);
   }
   console.log(
     target.instance,
@@ -61,6 +63,7 @@ async function run() {
     account,
     "/",
     db.database_name,
+    staging.media.bucket,
     apiOrigin,
     managerOrigin,
   );
@@ -73,6 +76,12 @@ async function run() {
       })) !== db.database_id
     )
       throw new Error("Incorrect target");
+    if (
+      (await input({
+        message: "Type the independently verified private staging bucket name",
+      })) !== staging.media.bucket
+    )
+      throw new Error("Incorrect bucket");
   }
 
   mkdirSync(".wrangler", { recursive: true });
@@ -140,7 +149,7 @@ run().catch((error: unknown) => {
   if (error instanceof AssertionError)
     console.error("Static Assets verification failed", error.operator);
   console.error(
-    "Staging operation not confirmed. Check selection, inventory, manifest, account, conflicting Cloudflare settings, D1 and command output before retrying.",
+    "Staging operation not confirmed. Check selection, inventory, manifest, account, conflicting Cloudflare settings, D1, private R2 and command output before retrying.",
   );
   process.exitCode = 1;
 });

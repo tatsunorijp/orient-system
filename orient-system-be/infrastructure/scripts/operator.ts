@@ -12,6 +12,7 @@ import {
 } from "../../apps/api/src/modules/access/operator.ts";
 import {
   stagingInventory,
+  checkBucket,
   stagingTarget,
   requireRemoteStaging,
 } from "./staging-target.ts";
@@ -34,20 +35,33 @@ export async function run(action: "create" | "reset") {
     const binding = checkTarget(target, raw, originalEnv.CLOUDFLARE_ACCOUNT_ID);
     const env = wranglerEnvironment(originalEnv);
     if (target.env !== "local") {
-      const credentials =
+      const staging =
         target.env === "staging"
-          ? requireRemoteStaging(
-              stagingTarget(target, stagingInventory(originalEnv), raw).preview,
-              Boolean(originalEnv.CI),
-              true,
-              originalEnv,
-            )
-          : remoteCredentials(target.env, originalEnv);
+          ? stagingTarget(target, stagingInventory(originalEnv), raw)
+          : null;
+      const credentials = staging
+        ? requireRemoteStaging(
+            staging.preview,
+            Boolean(originalEnv.CI),
+            true,
+            originalEnv,
+          )
+        : remoteCredentials("production", originalEnv);
       await checkRemote(
         credentials.CLOUDFLARE_ACCOUNT_ID,
         credentials.CLOUDFLARE_API_TOKEN,
         binding,
       );
+      if (staging) {
+        await checkBucket(staging, credentials.CLOUDFLARE_API_TOKEN);
+        if (
+          (await input({
+            message:
+              "Type the independently verified private staging bucket name",
+          })) !== staging.media.bucket
+        )
+          throw new Error("Incorrect bucket");
+      }
       Object.assign(env, credentials);
     }
     console.log(

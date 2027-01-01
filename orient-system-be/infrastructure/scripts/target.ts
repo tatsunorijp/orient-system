@@ -48,6 +48,15 @@ export function checkTarget(
       ]),
     })
     .parse(raw);
+  if (!remote)
+    z.object({
+      r2_buckets: z.tuple([
+        z.strictObject({
+          binding: z.literal("MEDIA"),
+          bucket_name: z.literal(`orient-${target.instance}-local-media`),
+        }),
+      ]),
+    }).parse(raw);
   const [db] = config.d1_databases;
   if (
     remote !== db.remote ||

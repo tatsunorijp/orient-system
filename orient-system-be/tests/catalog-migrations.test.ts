@@ -42,6 +42,9 @@ test("Drizzle history is linked and the catalog leaves the access snapshot intac
   );
   expect(write_assertions).toBeDefined();
   expect(snapshots[6].tables).toEqual(snapshots[5].tables);
+  const { media_intents, ...unchanged } = snapshots[7].tables;
+  expect(unchanged).toEqual(snapshots[6].tables);
+  expect(media_intents.indexes.media_pending_scope.isUnique).toBe(true);
 });
 
 test("Drizzle checks, foreign keys and indexes match the latest migration snapshot", () => {
@@ -84,6 +87,7 @@ test("Drizzle checks, foreign keys and indexes match the latest migration snapsh
 test("fresh migrations seed only the singleton and reruns preserve its revision", async () => {
   for (const table of [
     ...catalogTables,
+    "media_intents",
     "idempotency_records",
     "write_assertions",
   ])
@@ -238,7 +242,7 @@ test("an access-only installation keeps its data and triggers on upgrade", async
       ),
       other
         .prepare(
-          "SELECT name,sql FROM sqlite_master WHERE type='index' AND tbl_name NOT IN ('idempotency_records','write_assertions') ORDER BY name",
+          "SELECT name,sql FROM sqlite_master WHERE type='index' AND tbl_name NOT IN ('idempotency_records','write_assertions','media_intents') ORDER BY name",
         )
         .raw(),
     ]);
@@ -264,7 +268,17 @@ test("an access-only installation keeps its data and triggers on upgrade", async
   const records = () =>
     other.prepare("SELECT * FROM idempotency_records").raw();
   const saved = await records();
-  await migrate(other, 6);
+  await migrate(other, 6, 7);
+  expect(await catalogState()).toEqual(originalCatalog);
+  await other
+    .prepare("UPDATE products SET deleted_at=last_updated_at WHERE id='item'")
+    .run();
+  const historical = await catalogState();
+  await migrate(other, 7);
+  expect(await other.prepare("SELECT * FROM media_intents").raw()).toEqual([]);
+  await expect(
+    other.prepare("DELETE FROM media_assets WHERE key='tea'").run(),
+  ).rejects.toThrow(/foreign key/i);
   expect(await records()).toEqual(saved);
   const upgraded = await triggers();
   expect(
@@ -287,7 +301,7 @@ test("an access-only installation keeps its data and triggers on upgrade", async
   await expect(other.prepare("DELETE FROM menu_order").run()).rejects.toThrow(
     "MENU_ORDER_REQUIRED",
   );
-  expect(await catalogState()).toEqual(originalCatalog);
+  expect(await catalogState()).toEqual(historical);
   expect(await state()).toEqual(before);
   expect(
     await other

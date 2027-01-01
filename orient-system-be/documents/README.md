@@ -11,6 +11,7 @@ These records explain accepted choices. See [Architecture](../../specifications/
 - [003 — Session delivery, diagnostics and policy proposals](003-session-delivery.md)
 - [004 — Catalog persistence and write boundaries](004-catalog-persistence.md)
 - [005 — Durable idempotency for business writes](005-idempotency.md)
+- [006 — Private catalog images and durable recovery](006-media-recovery.md)
 
 ## Verification
 

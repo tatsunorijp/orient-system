@@ -73,7 +73,7 @@ test("CAT-07 bundled Worker responses and wire schemas match the fifteen publish
     "updateCategory",
     "deleteCategory",
   ]);
-  expect(Object.values(paths).flatMap((p) => Object.keys(p))).toHaveLength(15);
+  expect(Object.values(paths).flatMap((p) => Object.keys(p))).toHaveLength(19);
   expect(Object.keys(list).sort()).toEqual(["get", "post"]);
   expect(Object.keys(detail).sort()).toEqual(["delete", "get", "patch"]);
   for (const op of [

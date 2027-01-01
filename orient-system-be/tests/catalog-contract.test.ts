@@ -627,7 +627,14 @@ test("catalog input and response schemas convert without registering any paths",
     const io =
       key.endsWith("Input") || key.endsWith("Query") ? "input" : "output";
     const json = z.toJSONSchema(schema, { io });
-    if (key !== "catalogId") expect(json.additionalProperties, key).toBe(false);
+    if (key === "imageKey")
+      expect(json).toMatchObject({
+        type: "string",
+        maxLength: 1024,
+        pattern: expect.any(String),
+      });
+    else if (key !== "catalogId")
+      expect(json.additionalProperties, key).toBe(false);
   }
   const create = z.toJSONSchema(catalog.createProductInput, { io: "input" });
   expect(create.required).toEqual(["name"]);

@@ -107,7 +107,10 @@ test("PROD-18 exactly five product operations, status mapping, roles, keys and s
   expect(create.properties).toMatchObject({
     menu: { default: null },
     inventory: { default: null },
-    imageKey: { type: "null" },
+    imageKey: {
+      default: null,
+      anyOf: [{ type: "string", maxLength: 1024 }, { type: "null" }],
+    },
     purchasePrice: { default: null },
   });
   expect(patch).toMatchObject({
@@ -125,16 +128,20 @@ test("PROD-18 exactly five product operations, status mapping, roles, keys and s
   ).toBe(true);
   for (const input of [
     { ...both, id: uuid() },
-    { ...both, imageKey: "unsupported" },
+    { ...both, imageKey: "../unsupported" },
     { ...both, menu: { isEnabled: true, other: 1 } },
   ])
     expect(generated.safeParse(input).success).toBe(false);
+  expect(generated.safeParse({ ...both, imageKey: uuid() }).success).toBe(true);
   const generatedPatch = z.fromJSONSchema(patch);
+  expect(
+    generatedPatch.safeParse({ expectedVersion: 1, imageKey: uuid() }).success,
+  ).toBe(true);
   for (const change of [
     { menu: {} },
     { inventory: {} },
     { inventory: { stockQuantity: "0" } },
-    { imageKey: "a" },
+    { imageKey: "a/b" },
   ])
     expect(
       generatedPatch.safeParse({ expectedVersion: 1, ...change }).success,
