@@ -6,30 +6,24 @@ Catalog supports independent restaurant installations: one product can be a menu
 
 ## Read by task
 
-| File                                                 | Use                                                                      |
-| ---------------------------------------------------- | ------------------------------------------------------------------------ |
-| [BE-04 — Products API](phases/BE-04-Products.md)     | Active phase, scope and acceptance gates                                 |
-| [Products API](Products-API.md)                      | Product endpoints, read/write rules, concurrency and media boundary      |
-| [BE-04 tests](Testing-BE-04.md)                      | Product acceptance matrix                                                |
-| [BE-03 — Categories API](phases/BE-03-Categories.md) | Completed phase reference for shared dependencies                        |
-| [Categories API](Categories-API.md)                  | Category routes, behavior, persistence, security and transactional rules |
-| [BE-03 tests](Testing-BE-03.md)                      | Category acceptance matrix                                               |
-| [Models](Models.md)                                  | Domain objects, persistence and invariants                               |
-| [Contracts](Contracts.md)                            | Zod input/output schemas and endpoint boundaries                         |
-| [Testing](Testing.md)                                | Catalog regression index                                                 |
+| File                      | Use                                                |
+| ------------------------- | -------------------------------------------------- |
+| [Models](Models.md)       | Shared domain objects, persistence and invariants  |
+| [Contracts](Contracts.md) | Shared boundary contracts and planned endpoint map |
+| [Testing](Testing.md)     | Catalog regression index                           |
 
 Read the root and backend AGENTS.md first. Consult the backend README and permanent documents only as relevant. Use [decision 004](../../documents/004-catalog-persistence.md) for persistence, [decision 005](../../documents/005-idempotency.md) for durable idempotency, the [API contract](../../documents/API-Contract.md) for exposed operations and the [testing guide](../../documents/testing.md) for verification. Do not expand AGENTS.md into a second feature specification or inspect unrelated Manager references.
 
 ## Roadmap
 
-BE-01 and BE-02 are complete. The five [BE-03 operations](../../documents/API-Contract.md#categories) are complete and integrated with the Manager. BE-04 is active; no product endpoint is claimed implemented yet. The following roadmap describes planned scope, not a claim that later endpoints exist.
+BE-01 and BE-02 are complete. The five [BE-03 operations](../../documents/API-Contract.md#categories) are complete and integrated with the Manager. The five [BE-04 operations](../../documents/API-Contract.md#products) are complete. The FE-04.1 interaction refinements are merged. The next backend slice is BE-05. The following roadmap describes planned scope, not a claim that later endpoints exist.
 
 | Phase | Status   | Scope                                                                                     |
 | ----- | -------- | ----------------------------------------------------------------------------------------- |
 | BE-01 | Complete | Domain models, database schema/migrations, contracts and validation                       |
 | BE-02 | Complete | Durable idempotency, guarded atomic writes, replay and 24-hour default retention          |
 | BE-03 | Complete | Categories API, counts, normalized name-only search, nullable unlinking and soft deletion |
-| BE-04 | Active   | Products API, full administrative DTOs, filters, offset pagination, versioning            |
+| BE-04 | Complete | Products API, full administrative DTOs, filters, offset pagination, versioning            |
 | BE-05 | Planned  | Media operations, R2 bindings and recovery, product image association                     |
 | BE-06 | Planned  | Administrative/public menu, atomic ordering and backend quality review                    |
 
@@ -50,3 +44,5 @@ Frontend phases proceed separately. Orders, inventory movements, purchasing, fin
 Use explicit project decisions and this feature specification before older general proposals. Do not reintroduce `unitsPerServing`, top-level `isAvailable`, `isActive`, menu-owned price, cursor pagination, a mandatory category or category deletion blocked solely because products reference it. Where a detail is an engineering default rather than a confirmed product decision, it is labeled as such. Report material conflicts rather than silently selecting behavior.
 
 Retire completed phase-specific specifications only after their lasting decisions and test requirements are preserved in permanent documentation and tests. Keep current models, contracts and the regression index while Catalog development continues.
+
+The temporary BE-03 and BE-04 implementation and acceptance files were retired after merge. Their historical versions remain at the [completed Catalog baseline](https://github.com/tatsunorijp/orient-system/tree/a6eba8f61dae5ea3bb9a56dffa5a82dbc722441e/orient-system-be/specifications/catalog). Use the permanent API, persistence, idempotency and testing guides and the production regression suites for implemented behavior. Preserve this shared context for the remaining Catalog phases.

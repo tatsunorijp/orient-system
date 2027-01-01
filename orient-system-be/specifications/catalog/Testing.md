@@ -2,8 +2,7 @@
 
 - [Backend verification](../../documents/testing.md) describes the suites, including the shared idempotency acceptance coverage, and the full gate. Run `pnpm test:idempotency` for focused infrastructure regression.
 - [Production category suites](../../documents/testing.md#production-categories-api) cover the implemented routes, contract compatibility, D1 query plans and deletion proof boundaries.
-- [BE-03 acceptance matrix](Testing-BE-03.md) covers the production Categories API, reads, guarded writes and endpoint-specific idempotency.
-- [BE-04 acceptance matrix](Testing-BE-04.md) covers the active Products API phase, including nested request validation, reference and order guards, partial configuration writes and durable replay.
+- [Production product suites](../../documents/testing.md#production-products-api) cover full CRUD, nested input, configuration changes, order guards, real D1 concurrency, replay and query plans.
 - The models, persistence and contract regression matrix below remains applicable to all later Catalog phases.
 
 ## Models, persistence and contracts
