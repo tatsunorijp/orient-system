@@ -96,7 +96,13 @@ The [page](../src/features/catalog/pages/CatalogPage.tsx) owns local selection i
 
 The paired Categorías frames (61:49658 and 61:50351) set the heading, tab widths of 116, 184 and 132 px and the 20 px gap before content. The [page styles](../src/features/catalog/pages/catalog.css) let labels wrap within the tablist on narrow screens. Keep the shared shell, inherited colors and component focus and disabled states.
 
-The list instances (61:49714 and 61:50407) use a 320 px search control, 194 px action, 44 px headers and 72 px minimum rows. Use the Shapes glyph in a 40 px muted tile. Long text wraps. The named table contains horizontal overflow. Below 48 rem the page owns vertical scrolling. Desktop retains a bounded table and sticky headers. The create and edit dialogs (61:50073, 61:50766, 61:51459 and 61:52358) use a 600 px width and 536 px desktop fields. Use the outlined danger variant for deletion. The shared Alert keeps its current close button and action order in place of the older confirmation symbol. Render it as a sibling of the editor so Escape only closes the confirmation. A single success Toast appears inside the active native dialog after create or update. Delete closes the editor and uses the bottom-right placement from 61:50338 and 61:51031. The Toast expires after 4.5 seconds and supports manual dismissal.
+The list instances (61:49714 and 61:50407) use a 320 px search control, 194 px action, 44 px headers and 72 px minimum rows. Use the Shapes glyph in a 40 px muted tile. Long text wraps. The named table contains horizontal overflow. Below 48 rem the page owns vertical scrolling. Desktop retains a bounded table and sticky headers. The create and edit dialogs (61:50073, 61:50766, 61:51459 and 61:52358) use a 600 px width and 536 px desktop fields. Use the outlined danger variant for deletion. The shared Alert keeps its current close button and action order in place of the older confirmation symbol. Render it as a sibling of the editor so Escape only closes the confirmation. Use the same [floating success Toast](design-system/README.md#floating-success-toast) after create, edit and delete. Its position is relative to the viewport even while the editor remains open.
+
+#### Catalog workflow
+
+[CatalogPage](../src/features/catalog/pages/CatalogPage.tsx) mounts [useCategoryWorkflow](../src/features/catalog/hooks/useCategoryWorkflow.ts) above the tab panels, editor and confirmation. The workflow combines its own transitions with [visible queries](state-management.md#catalog-observers) and the keyed write state. It passes one blocking decision to [OperationFeedback](blocking-operations.md#feature-owned-blocking). A global fetch count cannot tell which requests affect this screen.
+
+FE-05 (Products) and FE-06 (Menu) should follow the same division of responsibilities. Keep the owner alive across transient views, scope reads to the active work, and extend the [resource dependencies](state-management.md#resource-keys-and-dependencies) as each integration ships. Reuse the dialog, notification and verification conventions. Define payloads, permissions, concurrency and recovery against each endpoint's own contract. Categories remains the only integrated tab.
 
 #### Category HTTP boundary
 
@@ -140,7 +146,7 @@ Feature decoders narrow unknown successful JSON. Transport failures distinguish 
 
 ### Keyed business writes
 
-The [operations feature](../src/features/operations/index.ts) composes auth's private scope, the configured client's opt-in `prepareWrite` and the design system dialogs. [Keyed HTTP contracts](../src/shared/api/keyed.ts) restrict method, path, body, query and success status. The resource feature supplies the decoder and synchronous commit. See [blocking operations](blocking-operations.md) for recovery, session limits and the consumer example. Ordinary Access calls and reads use the existing callable client.
+The [operations feature](../src/features/operations/index.ts) composes auth's private scope, the configured client's opt-in `prepareWrite` and the design system dialogs. [Keyed HTTP contracts](../src/shared/api/keyed.ts) restrict method, path, body, query and success status. The resource feature supplies the decoder and synchronous commit. See [blocking operations](blocking-operations.md) for the boundary between mutation completion, feature feedback and recovery. Ordinary Access calls and reads use the existing callable client.
 
 ## Hosting
 

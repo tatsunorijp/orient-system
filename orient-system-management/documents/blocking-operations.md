@@ -6,93 +6,71 @@ The editor owns its draft and presentation. Keep it open during recovery so the 
 
 Keep the workflow above any tab or route that can change while the same work continues. Keep a separate record of the affected resource prefixes or identifiers and originating scope, independent of the draft. A change in selection, filters or editor lifetime must never redirect an earlier refresh or clear its reconciliation obligation.
 
-## Consumer example
+## Feature-owned blocking
 
-This example shows admission and the initial refresh for a create. The feature supplies validation, a synchronous decoder independent of the draft and cache, and [prepareRefresh](state-management.md#session-scoped-refresh). Capture the collection prefix and verified scope together before submission. Only an admitted action may replace the workflow's pending refresh. See [Category outcomes](#category-outcomes) for the specific release rules.
+**Mutation completion and UI completion are separate.** [Operations](../src/features/operations/useBlockingOperation.ts) accepts the decoded response under the original verified scope, calls synchronous `commit(value)` once and publishes `succeeded`. DELETE uses a parameterless commit. Return `undefined` from commit. Start the view transition there and leave GET settlement to TanStack Query. An ordinary success releases the prepared write and its timers immediately. A thrown commit still records success with `commitFailed` and retains a repair obligation.
+
+The [Catalog workflow](../src/features/catalog/hooks/useCategoryWorkflow.ts) keeps the screen blocked independently of that release. [OperationFeedback](../src/features/operations/OperationFeedback.tsx) renders one [LoadingModal](design-system/README.md#loading-modal) when the operation is `pending` or the optional `blocking` prop is true. Otherwise it can show a local-failure, recovery or reconciliation Alert. The feature supplies success and business rejection feedback.
 
 ```tsx
-const client = useQueryClient();
-const operation = useBlockingOperation();
-const { state } = operation;
-const pending = useRef<(() => void) | undefined>(undefined);
-
-function save(draft: Draft) {
-  const json = validateDraft(draft);
-  if (!json) return;
-  const prefix = collectionQuery(client).queryKey;
-  const refresh = prepareRefresh(client, prefix, reportReadError);
-  if (!refresh) return;
-
-  const admitted = operation.submit({
-    method: "POST",
-    path: "/api/v1/admin/categories",
-    json,
-    decode: decodeCategoryEnvelope,
-    commit: (saved) => {
-      refresh();
-      openFreshDetail(saved.id);
-    },
-  });
-  if (admitted) {
-    pending.current = refresh;
-    setAction({ intent: json, refresh });
-  }
-}
-
-useEffect(() => {
-  if (state.phase === "pending" || state.phase === "recovery") return;
-  const refresh = pending.current;
-  pending.current = undefined;
-  if (
-    state.phase === "needsReconciliation" ||
-    (state.phase === "rejected" && state.code === "CATALOG_CONFLICT") ||
-    (state.phase === "succeeded" && state.commitFailed)
-  )
-    refresh?.();
-}, [state]);
+<OperationFeedback {...workflow.operation} blocking={workflow.loading} />
 ```
 
-`WriteAction<T>` pairs a decoder with a synchronous `commit(value)` returning `undefined`. DELETE has a parameterless commit. The example illustrates the initial refresh. For an editor with an active detail observer, coordinate the new read with [observer retirement](state-management.md#resource-keys-and-dependencies). The effect consumes the pending entry once, even if the alert is later dismissed. During recovery the admitted action still holds the same refresh and the intended fields. Clear that context on completion or retirement.
+| Work              | When Catalog shows loading                                                                                                                                                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Visible list      | While fetching the initial page, applied search or clear, page or size change, corrected page, retry or refresh. Include focus and reconnect refetches even with cached rows or an editor open.                                                                                |
+| Open detail       | While fetching an edit or view, retrying, or rechecking the current target, including behind delete confirmation. Include the handoff to a visible list refresh for a newly missing detail.                                                                                    |
+| Write and refresh | From the admitted pending attempt, including an explicit replay, through successful handoff to the [authoritative reads](state-management.md#session-scoped-refresh). Keep the same modal open until the last relevant fetch settles or pauses, including any page correction. |
+| Confirmed repair  | During explicit verification and the successful transition back to the refreshed view. An unsuccessful verification returns to a protected, retryable repair state.                                                                                                            |
+
+Bridge the render between synchronous success and observer updates, including retirement of the old form and bounded cancellation. A fast detail and slow list, or the reverse, must never expose a gap, a second loading dialog or an early Toast. Keep the editor shell under loading when already mounted. Defer a newly needed shell until it can open without covering loading. Guard open, close and submit callbacks throughout the transition.
+
+**Outside the loading decision.** Typing, the debounce interval, invalid input, local validation, opening a blank form or confirmation, idle results, cache invalidation alone and offline pauses do not start loading. Exclude hidden or obsolete keys, inactive panels, unrelated requests, configuration and Auth checks. For [visible observers](state-management.md#catalog-observers), use `isFetching`. A paused query can still be `isPending`. Avoid global fetching counters, inline progress indicators and duplicate transition statuses. A recovery Alert or write restriction can still prevent submission when loading is absent.
 
 ## Refresh and reconciliation
 
-- **Confirmed create, update, delete or replay.** Invalidate every [affected resource](state-management.md#resource-keys-and-dependencies), including details, list variants and derived counts. Refetch active matches and mark inactive ones stale. A replay can return the original historical snapshot. Never use it to replace newer cache data.
-- **Uncertain attempt.** During `recovery` keep the original key and immutable request. Further ambiguous attempts stay in the same recovery without repeated refresh. A timeout, abort or lost response leaves the server outcome unknown.
-- **Reconciliation.** On cancellation, abandonment of recovery, expiry, key conflict or another transition to `needsReconciliation`, start a targeted refresh under the original verified scope. Preserve the obligation across editor and tab changes. The feature decides when a distinct action is safe. Neither a successful GET nor a missing record establishes rollback.
-- **Definitive rejection.** Refresh affected resources for `VERSION_CONFLICT`, `CATALOG_CONFLICT`, `NOT_FOUND` and other conflicts that indicate changed state under the endpoint contract. Preserve the draft for review. Skip refresh for local validation, proven pre-dispatch failure, blocked duplicates and definitive validation failures unrelated to server changes. A rejection after uncertainty still requires reconciliation. Leave permission and session handling with Auth. Retirement discards private data and stops obsolete refresh work.
-- **Explicit resolution.** The entry refresh may precede a delayed commit. When the user accepts sufficient current evidence, check the original workflow, action and session. Consume the action synchronously so a second callback cannot resolve it again. Complete the review and start one more [scoped refresh](state-management.md#session-scoped-refresh) using that action's original descriptor. In Catalog only confirmed local repair permits this completion step. Opening, closing or repeating an inspection never triggers this completion refresh.
-
-**A confirmed write stays confirmed if the read fails.** End blocking feedback when the write settles. Show background progress and a read-specific failure through query state, retaining safe last-known data with a stale indication. Retry the read with the current query's `refetch()`. Never call `submit` or `retry` to repair a view. Handle asynchronous errors under the [original scope](state-management.md#session-scoped-refresh) and suppress feedback for a departed owner. Keep synchronous commit exceptions distinct from read failures.
+- **Read timeout, cancellation or failure.** A settled or canceled read no longer holds the modal open. Ignore obsolete results. If the current read failed, retain safe same-key rows with a stale warning and protect unverified detail. Offer the affected GET's `refetch()` for a retryable read error. A confirmed write stays successful, even if its detail is missing or its list fails. Never retry the write to fix a view.
+- **Offline pause.** Show the offline status without waiting behind a modal for connectivity. A paused detail cannot authorize a write. Resumed visible reads block again while fetching. Reconnection never sends a write.
+- **Uncertain write.** On timeout, network loss or an untrusted response, keep the original immutable request in recovery while eligible. Use the Alert for explicit retry or cancellation. Do not refresh on every ambiguous attempt. Cancellation of recovery discards replay capability, with no guarantee that the server stopped.
+- **Targeted refresh.** Refresh [affected resources](state-management.md#resource-keys-and-dependencies) once on confirmed success or replay. Also refresh on entry to unresolved reconciliation, a definitive resource conflict or a synchronous commit failure. Preserve the original descriptor across retries and dismissals. Skip refresh on local validation, proven pre-dispatch failure, blocked duplicates and unrelated validation errors. Visible refetches follow the same loading rules regardless of trigger.
 
 ## Category outcomes
 
-The [Catalog workflow](../src/features/catalog/hooks/useCategoryWorkflow.ts) owns one coordinator above tab content and dialogs. Capture the admitted action, target, original scope and affected categories independently of the draft. Recheck the live role, editor identity and query status at dispatch. An edit or deletion requires a settled, valid detail with the captured version. Confirm deletion using the persisted name and version, even if the draft changed.
+[Catalog](../src/features/catalog/hooks/useCategoryWorkflow.ts) checks the live role, original scope, editor and action identity, permission to write and current blocking state at admission. Only an admitted action may replace the captured intent and affected resources.
 
-- **Confirmed success.** The decoded creation ID or original PATCH ID selects the [fresh editor](state-management.md#resource-keys-and-dependencies). Show one success Toast. DELETE closes the editor and returns focus to search. Retry failed reads with GET only.
-- **Correctable rejection.** Preserve the draft. A duplicate name focuses the field and refreshes categories. Other input errors permit correction. Forbidden access blocks submission during an exact Auth session recheck. CSRF errors point to access configuration.
-- **Definitive conflict.** A trusted first rejection with `VERSION_CONFLICT`, `CATALOG_CONFLICT` or `NOT_FOUND`, or a verified changed version or missing detail, blocks writes for the surviving workflow. Show the stale warning in the editor and above the table. Keep the draft and its version. Block Save, Delete and pending confirmation callbacks. The warning persists after closing. After a deliberate reload, fresh authorized reads and reopening can start a distinct edit. There is no version adoption or automatic reload.
-- **Uncertain delivery.** While eligible, only an explicit retry can resend the exact request with its original key. Cancellation, expiry, key conflict or rejection after ambiguity leaves `needsReconciliation`. Refresh the original resources once and keep the uncertainty warning. Search, pagination and read-only details remain available. A matching name, newer version, missing row or successful GET cannot identify the author or exclude delayed delivery. Catalog offers no acknowledgment that clears this block. Never call `resolveReconciliation()` for these outcomes.
-- **Confirmed local failure.** Capture the decoded target before the local transition. If the coordinator reports `succeeded` with `commitFailed`, refresh on entry and offer explicit GET-only verification. Verify the original detail for create or edit, or a current collection read for deletion. Check the original action, editor and scope across awaits. An unavailable, canceled or obsolete verification leaves writes blocked. Only successful verification can complete that action once, release its protection and start the final scoped refresh.
+- **Confirmed success.** POST selects the decoded ID and PATCH keeps the correlated original ID. Replace the form in Edit mode using [fresh detail](state-management.md#session-scoped-refresh). DELETE closes the editor and returns focus to search after loading. Show one [floating Toast](design-system/README.md#floating-success-toast) when uncovered, including when follow-up reads fail or pause.
+- **Correctable rejection.** Keep the draft. A duplicate name focuses the field and refreshes categories. Other input errors permit correction. `FORBIDDEN` blocks resubmission during an exact Auth session recheck. `CSRF_INVALID` points to access configuration.
+- **Definitive conflict.** A trusted first rejection with `VERSION_CONFLICT`, `CATALOG_CONFLICT` or `NOT_FOUND`, or a verified changed version or missing detail in an edit, blocks writes for the surviving workflow. Preserve the draft and version. Show the stale warning in the editor and above the table. The table warning persists after closing. Allow inspection. A deliberate reload, fresh authorized reads and reopening allow a distinct edit. There is no version adoption or automatic reload.
+- **Unknown outcome.** Cancellation, expiry, key conflict or rejection after ambiguity leaves `needsReconciliation`. Keep the distinct uncertainty warning and block further writes across editor, selection, search, pagination and tab changes. A matching name, newer version, missing record or successful GET cannot establish authorship or rule out delayed delivery. Catalog never calls `resolveReconciliation()` for uncertainty. Read-only inspection remains available.
+- **Confirmed local failure.** Capture the confirmed target before starting the transition. A thrown commit sets `commitFailed`. A later failure or timeout while canceling obsolete reads leaves Operations successful and sets a feature repair error. Both require explicit GET-only repair. Neither path permits a new mutation. An ordinary failed GET needs only a read retry.
 
-Recovery is memory-only. Leaving the workflow or reloading loses the request and its in-memory block. Neither event proves an uncertain write failed. Check possible effects against fresh data before considering any distinct write. There is no durable recovery or operation-status lookup.
+For repair, cancel the exact verification query with a separate deadline and check connectivity before fetching. Verify the original detail for create or edit, or the default collection for delete. Require a new successful, idle, non-invalidated result with an increased data update count under the same owner, editor, action and scope. Offline, canceled, failed or obsolete verification cannot release the protection. Guard duplicate callbacks. Only successful verification can consume that known action, resolve its local obligation and start the final scoped refresh. An inspection never completes repair.
+
+### Delete confirmation
+
+[DeleteConfirmation](../src/features/catalog/components/CategoryEditor.tsx) captures the persisted name, ID and version. Opening it sends no request. Cancel, Close and Escape return to the unchanged draft when uncovered. Explain that associated products become uncategorized and remain active.
+
+1. Offer Delete only for the original ID and version with verified detail, write access and no blocking work. Recheck the live private query at dispatch. Require success, `fetchStatus === "idle"`, `isInvalidated === false` and the pinned version. Do the same for PATCH.
+2. While rechecking, keep the confirmation under loading and withdraw its destructive action. A recoverable idle error or invalidation offers GET retry in the confirmation. A pause shows offline feedback. Re-enable Delete only after the same target and version verify again. A changed version or trusted absence keeps the stale protection.
+3. On confirm, dismiss only if `submit` admits the action. A refused submission leaves the confirmation open. Ignore callbacks from a dismissed, replaced or temporarily unavailable action. Send one keyed DELETE with the original `expectedVersion` and no body. Admission closes the confirmation. Only successful deletion takes the editor back to the list.
 
 ## Public actions and outcomes
 
 `submit(action)` returns an admission boolean immediately. A true result reserves the workflow, including during serialization. Check the state for the eventual outcome. A false result leaves the action unsent. No duplicate is queued. `retry()` returns true only when it starts another attempt. Use the controls from the current render. A delayed review or dialog callback cannot resolve a later operation.
 
-| Phase                 | Meaning and next action                                                                                                                                                                                                                                                                                    |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ready`               | A verified owner may submit a new action.                                                                                                                                                                                                                                                                  |
-| `pending`             | One bounded attempt is in progress. Further submit, retry and cancel requests have no effect. Loading blocks the underlying screen.                                                                                                                                                                        |
-| `localFailure`        | Preparation failed before dispatch, for example during serialization or secure UUID generation. Dismiss the local alert and correct the problem.                                                                                                                                                           |
-| `rejected`            | A documented status and code in a valid application envelope rejected the first attempt. Use `code`, `status` and `requestId` for local feedback and diagnostics. Review a version conflict against fresh data. Never substitute the latest version automatically. A corrected action is a new submission. |
-| `succeeded`           | The expected status and decoded result were accepted and the current owner invoked commit once. A thrown callback sets `commitFailed`. The write remains confirmed. Repair the local view and explicitly resolve before another action.                                                                    |
-| `recovery`            | The outcome is unknown. Only explicit `retry()` when `canRetry` is true can resend the same logical request. `cancel()`, Close and Escape discard replay data and enter `needsReconciliation`.                                                                                                             |
-| `needsReconciliation` | Cancellation, expiry, a key conflict or a rejection after uncertainty prevents replay and ordinary submission. Dismissing the notice leaves the obligation in place. Call `resolveReconciliation()` only when a resource-specific review establishes that a new action is safe. Otherwise stay blocked.    |
+| Phase                 | Meaning and next action                                                                                                                                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ready`               | An authorized workflow may submit a new action.                                                                                                                                                                                                  |
+| `pending`             | One bounded attempt is in progress. Further submit, retry and cancel requests have no effect. Loading blocks the underlying screen.                                                                                                              |
+| `localFailure`        | Preparation failed before dispatch, for example during serialization or secure UUID generation. Dismiss the local alert and correct the problem.                                                                                                 |
+| `rejected`            | A documented status and code in a valid application envelope rejected the first attempt. Use `code`, `status` and `requestId` for local feedback and diagnostics. Respect feature conflict restrictions. A corrected action is a new submission. |
+| `succeeded`           | The write is confirmed and commit ran once. Normal success releases the coordinator while the feature can still be loading. A thrown commit sets `commitFailed` and requires explicit repair before another action.                              |
+| `recovery`            | The outcome is unknown. Only explicit `retry()` when `canRetry` is true can resend the same logical request. `cancel()`, Close and Escape discard replay data and enter `needsReconciliation`.                                                   |
+| `needsReconciliation` | Cancellation, expiry, a key conflict or a rejection after uncertainty prevents replay and ordinary submission. Dismissing the notice leaves the obligation in place. Catalog keeps this state until retirement.                                  |
 
-Disable Save during review. Use `resolveReconciliation()` for verified explicit completion of uncertainty or local repair. A definitive conflict needs only the feature's review gate. A later denial cannot settle a lost response. Confirmed session denial retires the operation through Auth and lets SessionGuard navigate.
+The generic coordinator exposes `resolveReconciliation()` for features with an explicit safe completion rule. Apply the [category restrictions](#category-outcomes) before using it. A later rejection cannot settle a lost response. A confirmed session denial retires the operation through Auth and lets SessionGuard navigate.
 
-[OperationFeedback](../src/features/operations/OperationFeedback.tsx) uses the existing LoadingModal and Alert. It accepts optional localized loading `title` and `description`. It shows no generic success or business rejection. When Save becomes disabled after cancellation, restore focus to an available editor control. If both dialogs close together, restore the page trigger or a logical replacement after the commit. Follow the [dialog focus contract](design-system/README.md#focus-and-dismissal).
+Use optional localized loading `title` and `description` on OperationFeedback. When an action disappears or becomes disabled, follow the [dialog focus contract](design-system/README.md#focus-and-dismissal).
 
 ## Transport and lifetime
 
@@ -114,6 +92,6 @@ The [server](../../orient-system-be/documents/005-idempotency.md#retention-and-m
 
 The hook keeps one coordinator in React state across renders. A local preparation failure, definitive rejection or success with a completed commit releases timers and the session listener immediately. Feedback remains available. Only pending work and eligible recovery retain the prepared write. Unresolved reconciliation and a failed local commit retain the session guard until resolution or retirement.
 
-Auth captures the originating generation once via `capturePrivateScope(client)`. It checks access before sending, after awaiting and at synchronous commit. A cookie writer blocks admission. Logout, another login even for the same user, changed identity, role or deadline, a tab recheck and confirmed denial retire the generation. An expired session, changed API client or QueryClient, and unmounting the workflow on abandonment also end local work. Late settlements lose authority. Keep private request data, keys and results out of browser storage, query keys, mutation caches, history, tab messages and logs.
+Auth captures the originating generation once via `capturePrivateScope(client)`. It checks access before sending, after awaiting and at synchronous commit. A cookie writer blocks admission. Logout, another login even for the same user, changed identity, role or deadline, a tab recheck and confirmed denial retire the generation. An expired session, changed API client or QueryClient, and unmounting the workflow on abandonment also end local work. Late settlements lose authority. Keep private request data, idempotency keys and results out of browser storage, query keys, mutation caches, history, tab messages and logs.
 
-Recovery is memory-only. True workflow abandonment, reload or an incompatible release can lose the request and the knowledge of an outstanding review. On return, refresh potentially affected resources under verified access and reconcile possible effects before a distinct submission. Never resume the old action with a new scope. There is no persistent recovery, navigation blocker or registry across owners or browser tabs. Resource-specific evidence, conflict handling, page correction and real endpoint integration belong to the consuming feature. Access retains its own cookie lifecycle. Multipart and cross-resource recovery require separate contracts.
+Recovery is memory-only. True workflow abandonment, reload or an incompatible release can lose the request and the knowledge of an outstanding review. On return, refresh potentially affected resources under verified access and reconcile possible effects before a distinct submission. Reloading cannot prove that a write failed. Never resume the old action with a new scope. There is no operation-status lookup, persistent recovery, navigation blocker or registry across owners or browser tabs. Resource-specific evidence, conflict handling, page correction and real endpoint integration belong to the consuming feature. Access retains its own cookie lifecycle. Multipart and cross-resource recovery require separate contracts.

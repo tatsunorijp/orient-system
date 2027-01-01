@@ -36,65 +36,38 @@ The [Catalog factories](../src/features/catalog/queries/keys.ts) return unscoped
 
 Use the same [normalized request](../src/features/catalog/api/categories.ts) for the key and GET. Snapshot the filters independently of editable inputs. Trim `q`, omit blank searches and preserve literal interior whitespace, punctuation and case. A nonblank search must have a nonempty normalized key and fit 1000 UTF-16 units. The server matches names only and owns normalization and sorting. Offset defaults to 0 and must be a nonnegative safe integer. Limit defaults to 25 and also supports 10 and 50. The list owns one-based page conversion and correction after a total changes. Detail IDs are canonical lowercase.
 
-The [category list and detail observers](../src/features/catalog/queries/categories.ts) use zero stale time, a fresh read on mount and the standard focus and reconnect checks. They pass the query signal to the configured client. No polling or automatic retries are needed. A new workflow requires a successful current list read before editing. An editor requires its own fresh detail before exposing a draft. Closing it removes that observer. Keep the draft and version pinned across later reads.
+[Category invalidation](../src/features/catalog/queries/invalidation.ts) targets the private categories prefix for every create, edit and delete. It covers all pages, searches and details, including lists where the changed row did not previously appear. A newly verified missing detail can require a separate refresh of just the lists. Keep configuration, Auth and unrelated resources outside these prefixes.
 
-Apply valid trimmed search after 500 ms. Clearing is immediate. Reset the page with the search or page size in one update. Do not run an invalid search. A page change can retain pagination controls while loading, but rows always belong to the current key. Correct an offset beyond the end only from a settled, fresh result. A correction strictly decreases the page. Same-key background failures keep known rows and expose a GET-only retry.
+Extend the dependency map when Products and Menu ship. Category creation affects menu order. Updates can change product labels and menu information. Deletion unlinks active products, advances their versions and changes menu order. Future product changes can affect category counts independently of category versions.
 
-[Category invalidation](../src/features/catalog/queries/invalidation.ts) captures the current Auth scope and its private categories prefix before dispatch. Create, edit and delete each cancel that prefix, await cancellation, verify the original scope and invalidate it once with active refetch. This includes every page, search and detail. A trusted missing detail outside an existing write block refreshes just the list prefix. Inactive variants become stale. Configuration, Auth and other features are outside that prefix.
+### Catalog observers
 
-Add product and menu dependencies only when their integrations ship. Creation affects menu order. Updates can change product labels and menu information. Deletion unlinks active products, advances their versions and changes menu order. Future product changes can affect category counts independently of category versions.
+The [list and detail hooks](../src/features/catalog/queries/categories.ts) use private queries with zero stale time, a fresh read on mount, standard focus and reconnect checks, and no polling or automatic error retries. Pass the query signal through to the client. The applied list can still have an observer while its results are hidden during debounce.
 
-The [workflow](blocking-operations.md#refresh-and-reconciliation) must outlive transient editors and tabs. Keep affected IDs or prefixes and the original verified scope outside the draft. The Tabs component keeps hidden panels mounted, so unmount inactive read content or disable its observers. Apply the refresh sequence below once on confirmed success or replay. Preserve the same key and payload during retry recovery.
+- **Search and pagination.** Keep raw input separate from the applied key. Apply a changed, valid, trimmed nonempty name after 500 ms. Clear immediately, omit blank `q` and reset the page with the search or page size in one update. Invalid input disables the query. The list is visible only on the active tab with valid input whose trimmed value matches the applied search. Hide obsolete results during debounce. Placeholder data preserves pagination and focus without borrowing rows from a different key.
+- **Verification.** Require a successful fetch since mount, idle fetch state and no explicit invalidation. The list also requires an enabled observer and real data. At zero stale time, `isStale` alone cannot establish invalidation. Wait for the first verified list before enabling entry actions. Show empty or no-match results and correct an excessive page only from a verified total. Each correction moves to a strictly smaller page, down to page 1 for zero results.
+- **Detail.** Mount a fresh observer for the selected ID, including read-only inspection. Only verified detail can initialize the editable snapshot and `expectedVersion`. Keep both pinned across later reads. A changed product count alone leaves the version valid. Withhold a new form or make an existing draft read-only while detail is unavailable. Check current query state again before acting because React notifications can lag the cache. Closing removes the detail observer.
+- **Read outcomes.** A failed list read may retain safe same-key rows with a stale warning. Show an initial error if none are available. Offer GET-only retry for an unverified idle result. A settled application `404 NOT_FOUND` on detail means missing. When no existing warning or busy operation owns recovery, refresh the list prefix once for that missing result. A transient error or offline pause cannot establish absence.
 
-After confirmed POST or PATCH, retire the old form and detail observer inside the existing Modal. Cancel obsolete category reads under the admitted scope. Once invalidation starts, mount the new detail observer for the ID from the decoded POST or the correlated PATCH target. This works for repeated edits to the same ID. The list may still be loading. Neither cached values from before the write nor historical replay data establish the new baseline. Initialize the draft and expected version from that opening's successful GET. On failure, withhold the form and offer a GET retry. Keep filters, size and valid page. Closing the editor or changing sessions prevents a late continuation from reopening it.
-
-Refresh once on entry to a definitive conflict, unresolved outcome or confirmed local repair. Only an explicitly verified local repair may complete its own known success and trigger a final refresh with the original descriptor. The [Catalog outcome rules](blocking-operations.md#category-outcomes) keep uncertain writes blocked even after successful reads. Never copy inspection data into the list.
+Use the [feature blocking rules](blocking-operations.md#feature-owned-blocking) for visible fetches, pauses, retries and recovery. Track the current observers separately from the scope of invalidation.
 
 ### Session-scoped refresh
 
 Prefer authoritative refetching after writes. Avoid optimistic updates and manual reconstruction by default. Financial changes and critical order transitions require designed and tested conflict handling and rollback before considering optimistic updates. Never replay writes automatically. For each affected resource, [invalidate its private prefix](https://tanstack.com/query/latest/docs/framework/react/guides/query-invalidation). Refetch active eligible queries and leave inactive matches stale until their next eligible access. Preserve unrelated cache entries and in-flight reads. Only Auth retires the entire private cache.
 
-An active query has at least one enabled observer. A hidden tab can still have one. Catalog navigation should unmount unnecessary observers or temporarily disable their reads while keeping the workflow alive. Avoid [permanently disabled queries](https://tanstack.com/query/latest/docs/framework/react/guides/disabling-queries) and `staleTime: "static"` for resources that need refresh. Choose freshness and retry policies per resource. Never automatically retry auth or validation failures.
+An active query has at least one enabled observer. The Tabs component keeps hidden panels mounted. Disable or remove inactive panel observers while keeping the workflow alive. Avoid [permanently disabled queries](https://tanstack.com/query/latest/docs/framework/react/guides/disabling-queries) and `staleTime: "static"` for resources that need refresh. Choose freshness and retry policies per resource. Never automatically retry auth or validation failures.
 
 **Cancel obsolete reads first.** In React Query and Query Core 5.108.9, `invalidateQueries` defaults to refetching active matches with `cancelRefetch: true`. This normally replaces a background fetch with cached data. With no data yet, the running initial request can be reused and its pre-write response accepted. [Explicit cancellation](https://tanstack.com/query/latest/docs/framework/react/guides/query-cancellation) restores the previous query state by default. Pass the query's `AbortSignal` through `privateQuery` to the HTTP transport.
 
-This illustrative feature function takes a resource prefix from [privateQuery](#private-queries-and-mutations) and captures the verified scope at submission. Keep the returned action only for an admitted write. It starts a separate read lifecycle when invoked by the [workflow](blocking-operations.md#consumer-example).
+Use the [Catalog implementation](../src/features/catalog/queries/invalidation.ts) as the reference for a session-scoped refresh.
 
-```ts
-function prepareRefresh(
-  client: QueryClient,
-  queryKey: QueryKey,
-  report: (error: unknown) => void,
-) {
-  let scope: ReturnType<typeof capturePrivateScope>;
-  try {
-    scope = capturePrivateScope(client);
-  } catch {
-    return; // Auth cannot verify access. Do not submit.
-  }
+1. Capture the originating QueryClient, verified Auth scope and scoped prefixes before dispatch. Retain them only for an admitted action, independently of the current draft, filter or selection.
+2. Cancel affected reads before invalidation. `cancelReads` bounds the wait with the scope signal and its own 15-second deadline. For multiple dependencies cancel all matching reads first. Recheck the original scope after asynchronous boundaries and the active owner, action and editor before applying local results. A failed or retired cancellation cannot authorize a late continuation.
+3. Invalidate once with `refetchType: "active"`. The [QueryClient](https://tanstack.com/query/latest/docs/framework/react/reference/QueryClient) starts the refetch. Avoid a duplicate `refetchQueries` call. Let the observers report fetching, pause, failure or success. Do not hold loading for an inactive match or wait for a paused query to reconnect. Leave cache settlement to Query so late responses cannot repopulate retired entries.
 
-  async function refresh() {
-    if (!scope.isCurrent()) return;
-    await client.cancelQueries({ queryKey });
-    if (!scope.isCurrent()) return;
-    await client.invalidateQueries(
-      { queryKey, refetchType: "active" },
-      { throwOnError: true },
-    );
-  }
+On confirmed POST or PATCH, the [workflow](../src/features/catalog/hooks/useCategoryWorkflow.ts) starts cancellation and retires the old form and detail observer before invalidation, even for a same-ID edit. After cancellation, invalidate and attach a fresh detail observer for the decoded POST ID or the original, correlated PATCH ID. The existing editor shell can stay mounted. Only the new detail GET supplies fields and version. Historical replay data, pre-write cache and the submitted draft cannot seed the new form. DELETE retires the editor and refreshes the list without reopening detail. Preserve the applied filter, size and valid page.
 
-  return () => {
-    void refresh().catch((error: unknown) => {
-      if (scope.isCurrent() && !(error instanceof CancelledError))
-        report(error);
-    });
-  };
-}
-```
-
-Use the original client, scope and scoped keys throughout. Recheck access after every await before further action, including error feedback. Never rebuild keys or capture a new generation to finish old work. A retired session discards private data. Leave settlement to Query so a late response cannot recreate removed entries. For multiple dependencies, cancel all matching reads before invalidating the affected prefixes. The [QueryClient](https://tanstack.com/query/latest/docs/framework/react/reference/QueryClient) performs the active refetch as part of invalidation. A second `refetchQueries` call is unnecessary.
-
-Observe query state for loading, background refresh, empty success and read errors. By default individual GET failures need not reject invalidation. The example uses `throwOnError: true` and catches failures for current work. Import `CancelledError` from `@tanstack/react-query`. Paused queries can settle later. See the [integration tests](../src/features/operations/resourceRefresh.test.tsx) for the pinned behavior.
+See [category outcomes](blocking-operations.md#category-outcomes) for which transitions trigger a refresh or require explicit repair, and [resource refresh integration](testing.md#resource-refresh-integration) for the pinned Query behavior.
 
 ## Authentication boundaries
 
@@ -124,7 +97,7 @@ const result = useQuery(options);
 - Pass the signal to every request. The helpers refuse work without current verified access, while a cookie writer runs or after the deadline. They reject late successes and ignore stale denials, even after a same-user login. For an ordinary protected mutation, await the write inside the sending callback of `runPrivateMutation`. Keep commit synchronous and start any [resource refresh](#session-scoped-refresh) separately. Handle pending state and duplicate submission locally. No private mutation variables or results are retained in TanStack's mutation cache.
 - A lost response or abort cannot undo a server write. Never replay it automatically. Reconcile the relevant resource from the Backend under a verified session before considering a new submission. Keep private state out of browser storage, history, logs and persisted or offline queues.
 
-For supported keyed writes use [blocking operations](blocking-operations.md#consumer-example). The feature workflow owns the in-memory request, synchronous gate and reconciliation obligation across editor lifetimes. The editor owns its draft. Auth exposes `capturePrivateScope(client)` so retries use the same generation and private mutation checks. Its `run` method combines the workflow signal with the generation signal. Only explicit recovery may repeat an uncertain write.
+For supported keyed writes use [blocking operations](blocking-operations.md#feature-owned-blocking). The feature workflow owns the in-memory request, synchronous gate and reconciliation obligation across editor lifetimes. The editor owns its draft. Auth exposes `capturePrivateScope(client)` so retries use the same generation and private mutation checks. Its `run` method combines the workflow signal with the generation signal. Only explicit recovery may repeat an uncertain write.
 
 ### Authentication failures on private operations
 
