@@ -1,0 +1,3 @@
+ALTER TABLE `media_intents` ADD `absence_checks` integer DEFAULT 0;--> statement-breakpoint
+CREATE INDEX `media_cleanup_due` ON `media_intents` (`due_at`,`object_key`) WHERE ("media_intents"."state"='pending' OR "media_intents"."absence_checks" IS NULL) AND "media_intents"."due_at" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX `media_verification_due` ON `media_intents` (`due_at`,`object_key`) WHERE "media_intents"."state"='retired' AND "media_intents"."absence_checks" IS NOT NULL;

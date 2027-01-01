@@ -31,8 +31,8 @@ Historical references may be recovered from Git history or provided again when n
 
 ## Active Specifications
 
-[FE-04.1 — Catalog UX refinements](catalog/phases/FE-04.1-Catalog-UX-Refinements.md) is active after merged BE-04 and before BE-05. Read [UX requirements](catalog/Catalog-UX-Refinements.md) and [automated/manual verification](catalog/Testing-FE-04.1.md). The FE-04 Categories implementation remains the baseline; the active FE-04.1 specification supersedes only the explicitly changed interaction rules. Preserve unrelated behavior and safety. Retain the earlier [FE-04 phase context](catalog/phases/FE-04-Categories-Management.md) until its normal cleanup verifies remaining requirements in permanent docs and tests.
+None. FE-04 and FE-04.1 are merged. Their temporary category specifications have been retired after preserving the implemented contracts in the permanent [architecture](../documents/architecture.md#catalog), [state management](../documents/state-management.md), [blocking operations](../documents/blocking-operations.md), [Design System](../documents/design-system/README.md) and [testing](../documents/testing.md#catalog-categories) guides and regression tests. The [historical context](https://github.com/tatsunorijp/orient-system/tree/a6eba8f61dae5ea3bb9a56dffa5a82dbc722441e/orient-system-management/specifications/catalog) remains available at the completed baseline.
 
 ## Planned Specifications
 
-See the [post-staging roadmap](../../specifications/Post-Staging-Roadmap.md). BE-05 and FE-05 remain separate tasks; release identification and owner provisioning are deferred. Do not implement unrelated planned changes.
+BE-05 is the next backend phase. FE-05 Products Management will receive its own context after BE-05 review. Reuse the accepted Catalog workflow, loading, notification, form, read-only and session isolation conventions. See the [post-staging roadmap](../../specifications/Post-Staging-Roadmap.md). Release identification, platform owner provisioning and remaining remote qualification remain separate work.

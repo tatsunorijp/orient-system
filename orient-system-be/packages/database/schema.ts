@@ -398,3 +398,59 @@ export const writeAssertions = sqliteTable(
     check("idempotency_invariant_failed", sql`${t.failure}='precondition'`),
   ],
 );
+
+// Each generation survives completion expiry and physical object deletion.
+export const mediaIntents = sqliteTable(
+  "media_intents",
+  {
+    objectKey: text("object_key").primaryKey(),
+    generation: text("generation").notNull(),
+    actorId: text("actor_id")
+      .notNull()
+      .references(() => staff.id, { onDelete: "restrict" }),
+    operation: text("operation").notNull(),
+    clientKey: text("client_key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    sha256: text("sha256").notNull(),
+    contentType: text("content_type", { enum: mediaTypes }).notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    state: text("state", { enum: ["pending", "ready", "retired"] }).notNull(),
+    reservedAt: date("reserved_at").notNull(),
+    dueAt: date("due_at"),
+    // NULL marks outstanding cleanup. Zero starts verification without assuming absence.
+    absenceChecks: integer("absence_checks").default(0),
+  },
+  (t) => [
+    uniqueIndex("media_pending_scope")
+      .on(t.actorId, t.operation, t.clientKey)
+      .where(sql`${t.state}='pending'`),
+    index("media_due")
+      .on(t.dueAt, t.objectKey)
+      .where(sql`${t.dueAt} IS NOT NULL`),
+    index("media_by_actor").on(t.actorId),
+    index("media_cleanup_due")
+      .on(t.dueAt, t.objectKey)
+      .where(
+        sql`(${t.state}='pending' OR ${t.absenceChecks} IS NULL) AND ${t.dueAt} IS NOT NULL`,
+      ),
+    index("media_verification_due")
+      .on(t.dueAt, t.objectKey)
+      .where(sql`${t.state}='retired' AND ${t.absenceChecks} IS NOT NULL`),
+    constraint(
+      "media_lifecycle",
+      sql`(${t.state}='ready' AND ${t.dueAt} IS NULL) OR (${t.state} IN ('pending','retired') AND ${t.dueAt} IS NOT NULL)`,
+    ),
+    constraint(
+      "media_identity",
+      sql`length(${t.generation})=36 AND length(${t.clientKey})=36 AND length(${t.objectKey}) BETWEEN 1 AND 1024 AND ${t.objectKey} NOT IN ('.','..') AND ${t.objectKey} NOT GLOB '*[^a-zA-Z0-9._~-]*'`,
+    ),
+    constraint(
+      "media_digests",
+      sql`length(${t.requestHash})=64 AND length(${t.sha256})=64 AND ${t.requestHash} NOT GLOB '*[^0-9a-f]*' AND ${t.sha256} NOT GLOB '*[^0-9a-f]*'`,
+    ),
+    constraint("media_mime", sql`${t.contentType} IN ${mediaTypes}`),
+    integerRange(t.sizeBytes, 1, maxMediaBytes),
+    timestampRange(t.reservedAt),
+    timestampRange(t.dueAt),
+  ],
+);

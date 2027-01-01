@@ -137,8 +137,12 @@ test.each(["neither", "access", "idempotency", "both"])(
         ...vi.mocked(console.error).mock.calls,
         ...vi.mocked(console.info).mock.calls,
       ];
-      expect(logs).toHaveLength(2);
-      for (const action of ["access.cleanup", "idempotency.cleanup"])
+      expect(logs).toHaveLength(3);
+      for (const action of [
+        "access.cleanup",
+        "idempotency.cleanup",
+        "media.cleanup",
+      ])
         expect(logs).toContainEqual([
           expect.objectContaining({
             action,

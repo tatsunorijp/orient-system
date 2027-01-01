@@ -12,10 +12,13 @@ export {
 } from "./application/write.ts";
 export {
   createD1Write,
+  inspectWrite,
   type Assertion,
   type WritePlan,
   type WriteStep,
 } from "./infrastructure/write.ts";
+export { prepare as prepareWriteBatch } from "./infrastructure/batch.ts";
+export { databaseTime } from "./infrastructure/expiry.ts";
 export { cleanupIdempotency } from "./infrastructure/cleanup.ts";
 export {
   writeContext,

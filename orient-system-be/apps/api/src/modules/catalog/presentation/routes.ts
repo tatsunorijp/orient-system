@@ -1,6 +1,9 @@
+import { multipart } from "./multipart.ts";
+import type { Media } from "../application/media.ts";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
+  imageKey,
   createProductInput,
   updateProductInput,
   productsQuery,
@@ -34,11 +37,15 @@ import type { Products } from "../application/products.ts";
 import { productData } from "./product.ts";
 import { categoryData } from "./category.ts";
 
+export const mediaUploadPath = "/api/v1/admin/media";
 const categories = "/api/v1/admin/categories";
 const products = "/api/v1/admin/products";
 const empty = z.strictObject({});
 
 export function catalogPreflight(path: string, method: string) {
+  if (method === "POST" && path === mediaUploadPath) return true;
+  if (method === "DELETE" && path.startsWith(mediaUploadPath + "/"))
+    return imageKey.safeParse(path.slice(mediaUploadPath.length + 1)).success;
   return [categories, products].some((collection) => {
     if (method === "POST") return path === collection;
     return (
@@ -186,5 +193,41 @@ export function productRoutes(resolve: (env: Bindings) => Products) {
     createProductInput,
     updateProductInput,
   );
+  return router;
+}
+
+export function mediaRoutes(resolve: (env: Bindings) => Media) {
+  const router = new Hono<AppEnv>();
+  const detail = mediaUploadPath + "/:key";
+  function key(c: Context<AppEnv>) {
+    validate(empty, writeQuery(c));
+    if (c.req.raw.body || Number(c.req.header("Content-Length")) > 0)
+      throw new HttpError("VALIDATION_ERROR");
+    const raw = new URL(c.req.url).pathname;
+    return validate(imageKey, raw.slice(raw.lastIndexOf("/") + 1));
+  }
+  const read = (published: boolean) => async (c: Context<AppEnv>) => {
+    if (c.req.method !== "GET") throw new HttpError("NOT_FOUND");
+    if (new URL(c.req.url).origin !== c.env.API_ORIGIN)
+      throw new HttpError("SERVICE_UNAVAILABLE");
+    const image = await resolve(c.env).read(key(c), published);
+    c.header("Cache-Control", "no-store");
+    c.header("Content-Type", image.contentType);
+    c.header("Content-Length", String(image.sizeBytes));
+    c.header("ETag", image.etag);
+    return c.body(image.body);
+  };
+  router.get(detail, read(false));
+  router.get("/api/v1/public/media/:key", read(true));
+  router.post(mediaUploadPath, async (c) => {
+    const context = mutation(c);
+    validate(empty, writeQuery(c));
+    const file = await multipart(c.req.raw);
+    return writeResponse(c, await resolve(c.env).upload(context, file));
+  });
+  router.delete(detail, async (c) => {
+    const context = mutation(c);
+    return writeResponse(c, await resolve(c.env).remove(context, key(c)));
+  });
   return router;
 }

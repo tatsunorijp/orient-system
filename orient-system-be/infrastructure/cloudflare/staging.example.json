@@ -19,6 +19,13 @@
     "API_ORIGIN": "https://api-staging.<zone>",
     "MANAGER_ORIGIN": "https://manager-staging.<zone>"
   },
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "orient-<instance>-staging-media",
+      "jurisdiction": "default"
+    }
+  ],
   "d1_databases": [
     {
       "binding": "DB",

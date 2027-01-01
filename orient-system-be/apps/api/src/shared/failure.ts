@@ -3,6 +3,7 @@
 export type FailureCategory =
   | "configuration"
   | "database"
+  | "storage"
   | "auth_provider"
   | "session_issuance"
   | "session_lookup"

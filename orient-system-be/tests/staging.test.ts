@@ -7,6 +7,7 @@ import {
   wranglerEnvironment,
 } from "../infrastructure/scripts/target.ts";
 import {
+  checkBucket,
   stagingInventory,
   stagingTarget,
   example,
@@ -17,6 +18,9 @@ const select = (instance: string, env = "staging") =>
   selection(["--instance", instance, "--env", env]);
 const target = select("sample");
 const pins = stagingInventory({
+  ORIENT_STAGING_MEDIA_BUCKET: "orient-sample-staging-media",
+  ORIENT_STAGING_MEDIA_CREATED: "2026-12-10T12:00:00Z",
+  ORIENT_STAGING_MEDIA_JURISDICTION: "default",
   ORIENT_STAGING_ACCOUNT_ID: "a".repeat(32),
   ORIENT_STAGING_DATABASE_ID: crypto.randomUUID(),
   ORIENT_STAGING_ZONE: "sample.example.org",
@@ -205,5 +209,81 @@ test("requires Cloudflare to confirm the exact D1 UUID and name and refuses redi
       "/d1/database/" +
       pins.database,
     expect.objectContaining({ redirect: "error" }),
+  );
+});
+
+test("MEDIA-15 only the independently pinned private staging bucket is admitted", async () => {
+  const config = manifest();
+  const [binding] = config.r2_buckets;
+  const staging = stagingTarget(target, pins, config);
+  expect(binding).toEqual({
+    bucket_name: pins.bucket,
+    binding: "MEDIA",
+    jurisdiction: "default",
+  });
+  for (const r2_buckets of [
+    undefined,
+    [],
+    [binding, binding],
+    ...[
+      { bucket_name: "shared" },
+      { bucket_name: "orient-sample-production-media" },
+      { remote: true },
+      { binding: "OTHER" },
+      { jurisdiction: "eu" },
+      { preview_bucket_name: pins.bucket },
+    ].map((change) => [{ ...binding, ...change }]),
+  ])
+    expect(() =>
+      stagingTarget(target, pins, { ...config, r2_buckets }),
+    ).toThrow();
+  for (const change of [
+    { bucket: undefined },
+    { bucket: "orient-another-staging-media" },
+    { created: undefined },
+    { jurisdiction: undefined },
+    { unexpected: true },
+  ])
+    expect(() =>
+      stagingTarget(target, { ...pins, ...change } as typeof pins, config),
+    ).toThrow();
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  vi.stubGlobal("fetch", fetch);
+  const verify = () => checkBucket(staging, "test");
+  const result = {
+    name: pins.bucket,
+    jurisdiction: "default",
+    creation_date: pins.created,
+  };
+  await expect(
+    checkBucket(stagingTarget(select("example"), example), "test"),
+  ).rejects.toThrow();
+  expect(fetch).not.toHaveBeenCalled();
+  for (const change of [
+    { name: "production" },
+    { jurisdiction: "eu" },
+    { creation_date: example.created },
+  ]) {
+    fetch.mockResolvedValueOnce(
+      Response.json({ success: true, result: { ...result, ...change } }),
+    );
+    await expect(verify()).rejects.toThrow();
+  }
+  fetch.mockResolvedValueOnce(new Response(null, { status: 403 }));
+  await expect(verify()).rejects.toThrow();
+  fetch.mockResolvedValueOnce(Response.json({ success: true, result }));
+  await expect(verify()).resolves.toBeUndefined();
+  expect(fetch).toHaveBeenLastCalledWith(
+    "https://api.cloudflare.com/client/v4/accounts/" +
+      pins.account +
+      "/r2/buckets/" +
+      pins.bucket,
+    expect.objectContaining({
+      redirect: "error",
+      headers: {
+        "cf-r2-jurisdiction": "default",
+        Authorization: "Bearer test",
+      },
+    }),
   );
 });

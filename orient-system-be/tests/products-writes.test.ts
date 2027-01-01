@@ -357,7 +357,7 @@ test("PROD-12/13 append to the appropriate sequence, bump once per structural ch
   expect((await state()).products[1]).toEqual(historical);
 });
 
-test("PROD-17 existing media survives omission and deletion, association and clearing are deferred", async () => {
+test("PROD-17 existing media survives omission and deletion, unverified legacy metadata cannot be assigned", async () => {
   const { id } = await create();
   const imageKey = uuid(),
     imageUrl = "https://example.com/" + imageKey;
@@ -389,11 +389,7 @@ test("PROD-17 existing media survives omission and deletion, association and cle
       "VALIDATION_ERROR",
     );
   }
-  await failure(
-    await send("PATCH", item(id), { expectedVersion: 1, imageKey: null }),
-    422,
-    "VALIDATION_ERROR",
-  );
+
   expect(await state()).toEqual(before);
   expect(await edit(id, 1, { name: "New" })).toMatchObject({
     imageKey,

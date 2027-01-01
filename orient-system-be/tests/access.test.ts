@@ -139,6 +139,7 @@ describe("operator safeguards", () => {
   };
   const config = {
     vars: { INSTANCE: "demo", ENVIRONMENT: "local" },
+    r2_buckets: [{ binding: "MEDIA", bucket_name: "orient-demo-local-media" }],
     d1_databases: [db],
   };
   test("requires explicit selection, rejects path traversal and command line secrets", () => {
@@ -152,6 +153,19 @@ describe("operator safeguards", () => {
   });
   test("rejects mismatched installations, remote bindings and preview overrides", () => {
     expect(checkTarget(local, config).database_id).toBe(db.database_id);
+    for (const change of [
+      { bucket_name: "orient-other-local-media" },
+      { remote: true },
+      { preview_bucket_name: "shared" },
+      { binding: "BUCKET" },
+    ]) {
+      expect(() =>
+        checkTarget(local, {
+          ...config,
+          r2_buckets: [{ ...config.r2_buckets[0], ...change }],
+        }),
+      ).toThrow();
+    }
     expect(() =>
       checkTarget({ ...local, instance: "other" }, config),
     ).toThrow();

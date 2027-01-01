@@ -8,6 +8,7 @@ import type { ActorContext } from "../modules/access/index.ts";
 
 export function managerPolicy(
   keyed?: (path: string, method: string) => boolean,
+  multipartPath?: string,
 ) {
   const managerOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
     c.header("Cache-Control", "no-store");
@@ -49,15 +50,17 @@ export function managerPolicy(
     })(c, next);
   };
 
-  return [
-    managerOrigin,
-    bodyLimit({
-      maxSize: 8192,
-      onError: () => {
-        throw new HttpError("FILE_TOO_LARGE");
-      },
-    }),
-  ] as const;
+  const limit = bodyLimit({
+    maxSize: 8192,
+    onError: () => {
+      throw new HttpError("FILE_TOO_LARGE");
+    },
+  });
+  const bounded: MiddlewareHandler<AppEnv> = (c, next) =>
+    c.req.method === "POST" && multipartPath === c.req.path
+      ? next()
+      : limit(c, next);
+  return [managerOrigin, bounded] as const;
 }
 
 export function requireSession(

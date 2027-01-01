@@ -186,6 +186,21 @@ function scoped(
   return { lookup, commit };
 }
 
+// A cross-resource upload must check the same authorized replay before
+// reserving storage. Completion still goes through execute and its full batch.
+export async function inspectWrite(
+  db: D1Database,
+  operation: Operation,
+  context: WriteContext,
+  input: SemanticInput,
+) {
+  const { hash } = await identify(operation, input);
+  return {
+    hash,
+    completed: await scoped(db, operation, context, hash).lookup(),
+  };
+}
+
 // Planning is read-only and runs outside the transaction. A plan supplies
 // trusted, parameterized SQL, never a callback executing inside a transaction.
 export function createD1Write<Input extends SemanticInput>(

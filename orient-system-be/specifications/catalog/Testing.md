@@ -2,13 +2,13 @@
 
 - [Backend verification](../../documents/testing.md) describes the suites, including the shared idempotency acceptance coverage, and the full gate. Run `pnpm test:idempotency` for focused infrastructure regression.
 - [Production category suites](../../documents/testing.md#production-categories-api) cover the implemented routes, contract compatibility, D1 query plans and deletion proof boundaries.
-- [BE-03 acceptance matrix](Testing-BE-03.md) covers the production Categories API, reads, guarded writes and endpoint-specific idempotency.
-- [BE-04 acceptance matrix](Testing-BE-04.md) covers the active Products API phase, including nested request validation, reference and order guards, partial configuration writes and durable replay.
+- [Production product suites](../../documents/testing.md#production-products-api) cover full CRUD, nested input, configuration changes, order guards, real D1 concurrency, replay and query plans.
+- [BE-05 acceptance matrix](Testing-BE-05.md) covers the active media phase with local D1/R2, bounded multipart validation, durable cross-resource recovery, reference and publication races, migration and target isolation.
 - The models, persistence and contract regression matrix below remains applicable to all later Catalog phases.
 
 ## Models, persistence and contracts
 
-Follow the existing backend testing guide and use the current local D1/Wrangler test harness or extend it narrowly. No external services, production/staging database or R2 required. Use isolated test fixtures with fictional data. A test of a mocked DB does not prove a SQLite constraint.
+Follow the existing backend testing guide and use the current local D1/Wrangler test harness or extend it narrowly. No remote external services, production/staging database or remote R2 required. BE-05 exercises isolated local R2. Use isolated test fixtures with fictional data. A test of a mocked DB does not prove a SQLite constraint.
 
 | Area           | Required cases                                                                                                                                                                                                                                                                                                              |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -1,5 +1,14 @@
+import {
+  maxMediaBytes,
+  maxImageSide,
+  maxImagePixels,
+  maxMultipartBytes,
+  mediaTypes,
+} from "../catalog/values.ts";
 import { z } from "zod";
 import {
+  imageKey,
+  mediaUploadResponse,
   productsQuery,
   productsResponse,
   productResponse,
@@ -55,7 +64,11 @@ function schema(value: z.ZodType, io: "input" | "output" = "output") {
         value === createProductInput ||
         value === updateProductInput
       ) {
-        if (jsonSchema.type === "string" && jsonSchema.maxLength) {
+        if (
+          zodSchema !== imageKey &&
+          jsonSchema.type === "string" &&
+          jsonSchema.maxLength
+        ) {
           const limit = jsonSchema.maxLength;
           const chars = jsonSchema.pattern
             ? catalogNameCharacter
@@ -265,24 +278,52 @@ function productBody(
   const body = schema(input, "input");
   const create = input === createProductInput;
   body.minProperties = create ? 1 : 2;
-  body.properties!.imageKey = {
-    type: "null",
-    ...(create ? { default: null } : {}),
-  };
   return {
     required: true,
     description:
-      "JSON up to 8192 bytes. Reject unknown and duplicate keys within each object. Trim text and convert blank subtitle or description to null. Name must normalize to a nonempty key. Name and subtitle are single-line. Category must be active or null. Image association is deferred. Omit imageKey to preserve an existing pair. Null is allowed only without an image. Prices are nullable integer minor units. Enabled menu requires salePrice, including when unavailable. Quantity and minimum are whole for unit and pair, otherwise at most three decimal places. The server validates the merged state.",
+      "JSON up to 8192 bytes. Reject unknown and duplicate keys within each object. Trim text and convert blank subtitle or description to null. Name must normalize to a nonempty key. Name and subtitle are single-line. Category must be active or null. Supply a ready installation imageKey to set the server-owned pair, omit it to preserve an existing pair, or send null to clear both. No imageUrl input. Prices are nullable integer minor units. Enabled menu requires salePrice, including when unavailable. Quantity and minimum are whole for unit and pair, otherwise at most three decimal places. The server validates the merged state.",
     content: json(body),
   };
 }
+const mediaKey = {
+  name: "key",
+  in: "path",
+  required: true,
+  schema: schema(imageKey, "input"),
+  description: "One literal, unencoded opaque key.",
+};
+const mediaWrite = [
+  ...catalogRead,
+  "FORBIDDEN",
+  "FILE_TOO_LARGE",
+  "IDEMPOTENCY_KEY_REQUIRED",
+  "INVALID_IDEMPOTENCY_KEY",
+  "IDEMPOTENCY_CONFLICT",
+] as const;
+const imageResponse = {
+  description: "Complete image bytes. No range or conditional delivery.",
+  headers: {
+    ...headers,
+    "Content-Length": {
+      required: true,
+      schema: { type: "integer", minimum: 1, maximum: maxMediaBytes },
+    },
+    ETag: { schema: { type: "string" } },
+  },
+  content: Object.fromEntries(
+    mediaTypes.map((type) => [
+      type,
+      { schema: { type: "string", format: "binary" } },
+    ]),
+  ),
+};
 export const openapi = {
   openapi: "3.1.0",
   info: {
     title: "Orient Manager API",
-    version: "1.3.0",
+    version: "1.4.0",
     description:
-      "Send credentials with requests. Only the exact Manager origin may use credentialed CORS and read X-Request-Id and Retry-After when present. OPTIONS preflight returns 204. Only category and product mutations allow Idempotency-Key alongside Content-Type. Category and product operations reject repeated and unknown query fields. VERSION_CONFLICT means the resource has changed. Refresh and try again. Non-local HTTPS responses also include Strict-Transport-Security. The session expires seven days after login without refresh. Error envelopes include the response request ID except for native login denial.",
+      "Send credentials with administrative requests. Only the exact Manager origin may use credentialed CORS and read X-Request-Id and Retry-After when present. OPTIONS preflight returns 204. Only category, product and media mutations allow Idempotency-Key alongside Content-Type. Category and product operations reject repeated and unknown query fields. VERSION_CONFLICT means the resource has changed. Refresh and try again. Non-local HTTPS responses also include Strict-Transport-Security. The session expires seven days after login without refresh. Error envelopes include the response request ID except for native login denial.",
   },
   components: {
     securitySchemes: {
@@ -291,6 +332,79 @@ export const openapi = {
   },
   security: [{ session: [] }],
   paths: {
+    "/api/v1/admin/media": {
+      post: {
+        operationId: "uploadMedia",
+        description:
+          "Owner or admin only. No query fields. The URL is stable and public only while referenced by a visible product. Replay uses the exact bytes, type and size regardless of filename or framing.",
+        parameters: [origin, key],
+        requestBody: {
+          required: true,
+          description: `One nonempty file part with a filename and matching MIME. Static JPEG, PNG or WebP only. Inclusive limits of ${maxMediaBytes} file bytes, ${maxImageSide} pixels per side and ${maxImagePixels} total pixels. At most ${maxMultipartBytes} multipart bytes and 8192 part header bytes. Stores exact bytes without conversion, compression or resizing. Structural checks cannot guarantee decoding or detect every malicious payload. File or envelope overflow returns 413, unsupported request type 415 and invalid framing, dimensions, animation or content 422.`,
+          content: {
+            "multipart/form-data": {
+              schema: {
+                type: "object",
+                additionalProperties: false,
+                required: ["file"],
+                properties: {
+                  file: {
+                    type: "string",
+                    format: "binary",
+                    minLength: 1,
+                    maxLength: maxMediaBytes,
+                  },
+                },
+              },
+              encoding: { file: { contentType: mediaTypes.join(", ") } },
+            },
+          },
+        },
+        responses: {
+          ...failures([...mediaWrite, "UNSUPPORTED_MEDIA_TYPE"]),
+          201: success(mediaUploadResponse),
+        },
+      },
+    },
+    "/api/v1/admin/media/{key}": {
+      get: {
+        operationId: "getAdminMedia",
+        description:
+          "Owner, admin or user. Private preview of ready media. No body or query.",
+        parameters: [{ ...origin, required: false }, mediaKey],
+        responses: {
+          ...failures([...catalogRead, "NOT_FOUND"]),
+          200: imageResponse,
+        },
+      },
+      delete: {
+        operationId: "deleteMedia",
+        description:
+          "Owner or admin only. No body or query. All references, including historical products, prevent deletion.",
+        parameters: [origin, mediaKey, key],
+        responses: {
+          ...failures([...mediaWrite, "NOT_FOUND", "MEDIA_IN_USE"]),
+          204: {
+            description:
+              "Empty response after durable logical retirement. Reads and associations stop immediately. Neither DELETE nor authorized replay accesses R2. Scheduled maintenance handles physical cleanup.",
+            headers,
+          },
+        },
+      },
+    },
+    "/api/v1/public/media/{key}": {
+      get: {
+        operationId: "getPublicMedia",
+        security: [],
+        description:
+          "Public only while a non-deleted referencing product has an enabled and available menu, a sale price and no enabled zero-stock inventory. No body or query.",
+        parameters: [mediaKey],
+        responses: {
+          ...failures(["NOT_FOUND", "VALIDATION_ERROR", "SERVICE_UNAVAILABLE"]),
+          200: imageResponse,
+        },
+      },
+    },
     "/api/v1/admin/categories": {
       get: {
         operationId: "listCategories",

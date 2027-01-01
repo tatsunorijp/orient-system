@@ -9,6 +9,7 @@ export class CatalogRequestError extends Error {
     | "NOT_FOUND"
     | "VERSION_CONFLICT"
     | "CATEGORY_NAME_CONFLICT"
+    | "MEDIA_IN_USE"
     | "CATALOG_CONFLICT";
   constructor(code: CatalogRequestError["code"]) {
     super(code);

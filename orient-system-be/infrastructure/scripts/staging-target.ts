@@ -8,7 +8,13 @@ const template = readFileSync(
   new URL("../cloudflare/staging.example.json", import.meta.url),
   "utf8",
 );
-const inventory = z.object({
+const inventory = z.strictObject({
+  bucket: z
+    .string()
+    .max(63)
+    .regex(/^orient-[a-z0-9-]+-staging-media$/),
+  jurisdiction: z.literal("default"),
+  created: z.iso.datetime({ offset: true }),
   account: z.string().regex(/^[a-f0-9]{32}$/),
   database: z.uuidv4(),
   zone: z
@@ -18,6 +24,9 @@ const inventory = z.object({
 });
 
 export const example = {
+  bucket: "orient-example-staging-media",
+  jurisdiction: "default" as const,
+  created: "2000-01-01T00:00:00Z",
   account: "0".repeat(32),
   database: "22222222-2222-4222-8222-222222222222",
   zone: "example.invalid",
@@ -25,6 +34,9 @@ export const example = {
 
 export function stagingInventory(env: NodeJS.ProcessEnv) {
   return inventory.parse({
+    bucket: env.ORIENT_STAGING_MEDIA_BUCKET,
+    jurisdiction: env.ORIENT_STAGING_MEDIA_JURISDICTION,
+    created: env.ORIENT_STAGING_MEDIA_CREATED,
     account: env.ORIENT_STAGING_ACCOUNT_ID,
     database: env.ORIENT_STAGING_DATABASE_ID,
     zone: env.ORIENT_STAGING_ZONE,
@@ -37,12 +49,14 @@ export function stagingTarget(
   raw?: unknown,
 ) {
   const { instance, env } = target;
-  const { account, database, zone } = inventory.parse(pins);
+  const { account, database, zone, bucket, jurisdiction, created } =
+    inventory.parse(pins);
   const preview = instance === "example";
   if (
     env !== "staging" ||
     instance === "demo" ||
     instance.length > 40 ||
+    bucket !== `orient-${instance}-staging-media` ||
     (preview
       ? !isDeepStrictEqual(pins, example) || raw !== undefined
       : account === example.account ||
@@ -67,6 +81,7 @@ export function stagingTarget(
   const db = checkTarget(target, config, account);
   return {
     config,
+    media: { bucket, jurisdiction, created },
     db,
     render,
     preview,
@@ -84,4 +99,35 @@ export function requireRemoteStaging(
 ) {
   if (preview || ci || !terminal) throw new Error("Remote operation denied");
   return remoteCredentials("staging", env);
+}
+
+// Read bucket metadata only. A recreated bucket can have the same name.
+export async function checkBucket(
+  staging: ReturnType<typeof stagingTarget>,
+  token: string,
+) {
+  const {
+    account,
+    media: { bucket, jurisdiction, created },
+  } = staging;
+  if (staging.preview) throw new Error("Example has no remote bucket");
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${account}/r2/buckets/${bucket}`,
+    {
+      headers: {
+        Authorization: "Bearer " + token,
+        "cf-r2-jurisdiction": jurisdiction,
+      },
+      redirect: "error",
+    },
+  );
+  if (!response.ok) throw new Error("Cannot verify remote bucket");
+  z.object({
+    success: z.literal(true),
+    result: z.object({
+      name: z.literal(bucket),
+      jurisdiction: z.literal(jurisdiction),
+      creation_date: z.literal(created),
+    }),
+  }).parse(await response.json());
 }

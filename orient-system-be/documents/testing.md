@@ -80,3 +80,34 @@ Run `pnpm test tests/catalog-contract.test.ts tests/categories-contract.test.ts 
 [Target tests](../tests/staging.test.ts) exercise inventory, manifest, credential and remote D1 safeguards with fictional data. [HTTP tests](../tests/http.test.ts) exercise all five preflight methods, origin rejection, limits and response headers. After installing both packages run `pnpm staging dry-run --instance example --env staging` for local Worker bundling and Static Assets checks. See the [runbook](staging.md). The [real browser and Backend suite](../../specifications/peding-automated-integration-tests.md) is deferred.
 
 Before release, verify exact assertion-trigger error markers on remote D1, credentialed category and product preflights, authorized replay and a representative large atomic deletion near the byte budget. Check normalized name searches, deep pages, rows read and latency on realistic data. The example dry-run exercises local bundles and assets only.
+
+## Production media and recovery
+
+Run `pnpm test tests/media- tests/catalog-migrations.test.ts tests/staging.test.ts tests/idempotency-cleanup.test.ts tests/products-concurrency.test.ts --maxWorkers=4` for the focused gate. To vary order run `pnpm test tests/media- --sequence.shuffle --sequence.seed=505`. The [harness](../tests/harness.ts) runs two Workers with separate ephemeral D1 databases and R2 buckets. The [fixtures](../tests/media-fixture.ts) use synthetic images. No persistent database, R2 credential or networked bucket is required.
+
+- [HTTP and contract](../tests/media-http.test.ts) exercise all four routes, the bundled Worker and product writes, authentication, preflight scope, the binary response and schema, independent installations, interrupted streams and a valid PNG padded to exactly 2 MiB. Verify the original bytes and independent SHA-256.
+- [Image validation](../tests/media-validation.test.ts) patches only the headers of small fixtures for side and area boundaries. Keep genuinely encoded baseline and progressive JPEG, transparent PNG, lossy and lossless WebP and animation fixtures. Verify the 422 envelope, zero reservations, metadata, business audits and completions, and no R2 write. Synthetic boundary cases exercise structural checks without decoding large rasters.
+- [Recovery](../tests/media-recovery.test.ts) intercepts actual binding calls at reservation, conditional create, finalization and reconciliation. Check the stored generation, exact bytes, audit, completion and absence of partial effects. A delayed conditional create lands after four negative HEADs and a new generation for the same client key. Check private old bytes, blocked reads and associations, safe removal, retained tombstone and reset schedule.
+- [Product and delete races](../tests/media-products.test.ts) place the competing mutation just before dispatch. Check both winners, historical references, stored pairs, product snapshots, order and publication parity with the domain. Hold or reject R2 access during DELETE and replay. Verify one deletion audit and one empty 204 completion, missing metadata, immediate denial of reads and associations, retained private bytes and subsequent scheduled removal.
+- [Maintenance and query plans](../tests/media-maintenance.test.ts) use bound production SQL. Check the backlog sample, both partial indexes, separate concurrent pages, all five intervals, interrupted and stale claims, failed scheduling, deadline deferral, independent jobs and sanitized logs. [Migration](../tests/catalog-migrations.test.ts) and [target](../tests/staging.test.ts) tests cover fresh and populated databases, exact inventory and denial of unapproved bindings.
+
+These tests verify local behavior, including R2 conditional creation and provider checksums in the emulator. They cannot establish remote timing, retention cost, effective Access policies, bucket privacy or production capacity. Repeat the [release checks](staging.md) under separate authorization.
+
+### BE-05 local verification
+
+On 2027-01-01 the final focused run passed **106 tests in nine files**. The first default-parallel coverage run timed out in a combined MIME case and the existing PROD-16 rollback case. After separating unsupported bytes from misleading MIME, `pnpm coverage` passed 402 of 403 tests with only PROD-16 timing out at five seconds. The full `pnpm coverage --maxWorkers=4` run passed **403 tests in 37 files** with the original timeouts and coverage floors.
+
+| V8 measure | Covered / total | Coverage |
+| ---------- | --------------- | -------- |
+| Statements | 1707 / 1752     | 97.43%   |
+| Branches   | 1187 / 1243     | 95.49%   |
+| Functions  | 373 / 374       | 99.73%   |
+| Lines      | 1538 / 1563     | 98.40%   |
+
+Local D1 and R2 evidence included the following results.
+
+- DELETE and authorized replay made zero storage calls while the object remained byte-identical. D1 contained zero ready assets, one upload audit, one deletion audit and two completions including the empty 204. Maintenance removed the object and kept the retired row. An uncommitted delete left the ready asset and bytes intact.
+- Two concurrent invocations claimed 32 distinct keys. With 420 overdue periodic rows and sustained urgent arrivals, three successive pages each attempted 12 urgent and four periodic keys. The first page removed both a fresh retirement and a real expired reservation. The test observed 48 distinct HEADs, two DELETEs and 408 old rows still due. Each full page issued 19 SQL statements. Local EXPLAIN confirmed the ordered backlog sample on `media_due` and indexed class selection on `media_cleanup_due` and `media_verification_due`.
+- The exact 2 MiB PNG round-tripped unchanged. Synthetic 4096 × 1, 1 × 4096 and 4000 × 3000 headers passed. Out-of-range headers, APNG and animated WebP left no reservation or business effects. All nine migrations applied to a fresh installation. A populated upgrade preserved pending, ready and retired rows, due dates, historical references and prior replay data. Foreign key checks were clean.
+
+Static checks, OpenAPI 3.1 generation (19 operations, four media operations), Worker bundling and the credential-free example staging dry-run passed under Node 26.13.0, pnpm 10.34.10 and Wrangler 4.177.0. The staging example resolved the fictional private `MEDIA` binding and verified local SPA routes, MIME, headers and caching. Wrangler requires local loopback access. This evidence does not cover the CI Node runtime or any remote operation.

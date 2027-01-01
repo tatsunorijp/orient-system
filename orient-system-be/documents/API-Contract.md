@@ -2,31 +2,35 @@
 
 This reference covers all HTTP operations currently exposed by the backend. Start with [browser requests](#browser-requests) for connection settings and [errors](#errors) for the complete status and code map.
 
-| Operation                           | Method and path                        | Session required | Allowed roles            | Success response                                     |
-| ----------------------------------- | -------------------------------------- | ---------------- | ------------------------ | ---------------------------------------------------- |
-| [Sign in](#sign-in)                 | `POST /api/auth/sign-in/email`         | No               | Any active account       | `{ redirect: false, data: SessionDTO }` and a cookie |
-| [Read session](#read-session)       | `GET /api/v1/admin/session`            | Yes              | `owner`, `admin`, `user` | `{ data: SessionDTO }`                               |
-| [Edit own name](#edit-own-name)     | `PATCH /api/v1/admin/users/me`         | Yes              | `owner`, `admin`, `user` | `{ data: UserDTO }`                                  |
-| [Edit user](#edit-user)             | `PATCH /api/v1/admin/users/{id}`       | Yes              | `owner`, `admin`         | `{ data: UserDTO }`                                  |
-| [Sign out](#sign-out)               | `POST /api/auth/sign-out`              | Yes              | `owner`, `admin`, `user` | `{"success":true}` and cookie removal                |
-| [List categories](#list-categories) | `GET /api/v1/admin/categories`         | Yes              | `owner`, `admin`, `user` | 200 `{ data: CategoryDTO[], pagination }`            |
-| [Read category](#read-category)     | `GET /api/v1/admin/categories/{id}`    | Yes              | `owner`, `admin`, `user` | 200 `{ data: CategoryDTO }`                          |
-| [Create category](#create-category) | `POST /api/v1/admin/categories`        | Yes              | `owner`, `admin`         | 201 `{ data: CategoryDTO }`                          |
-| [Edit category](#edit-category)     | `PATCH /api/v1/admin/categories/{id}`  | Yes              | `owner`, `admin`         | 200 `{ data: CategoryDTO }`                          |
-| [Delete category](#delete-category) | `DELETE /api/v1/admin/categories/{id}` | Yes              | `owner`, `admin`         | 204, empty                                           |
-| [List products](#list-products)     | `GET /api/v1/admin/products`           | Yes              | `owner`, `admin`, `user` | 200 `{ data: ProductDTO[], pagination }`             |
-| [Read product](#read-product)       | `GET /api/v1/admin/products/{id}`      | Yes              | `owner`, `admin`, `user` | 200 `{ data: ProductDTO }`                           |
-| [Create product](#create-product)   | `POST /api/v1/admin/products`          | Yes              | `owner`, `admin`         | 201 `{ data: ProductDTO }`                           |
-| [Edit product](#edit-product)       | `PATCH /api/v1/admin/products/{id}`    | Yes              | `owner`, `admin`         | 200 `{ data: ProductDTO }`                           |
-| [Delete product](#delete-product)   | `DELETE /api/v1/admin/products/{id}`   | Yes              | `owner`, `admin`         | 204, empty                                           |
+| Operation                           | Method and path                        | Session required | Allowed roles                 | Success response                                     |
+| ----------------------------------- | -------------------------------------- | ---------------- | ----------------------------- | ---------------------------------------------------- |
+| [Sign in](#sign-in)                 | `POST /api/auth/sign-in/email`         | No               | Any active account            | `{ redirect: false, data: SessionDTO }` and a cookie |
+| [Read session](#read-session)       | `GET /api/v1/admin/session`            | Yes              | `owner`, `admin`, `user`      | `{ data: SessionDTO }`                               |
+| [Edit own name](#edit-own-name)     | `PATCH /api/v1/admin/users/me`         | Yes              | `owner`, `admin`, `user`      | `{ data: UserDTO }`                                  |
+| [Edit user](#edit-user)             | `PATCH /api/v1/admin/users/{id}`       | Yes              | `owner`, `admin`              | `{ data: UserDTO }`                                  |
+| [Sign out](#sign-out)               | `POST /api/auth/sign-out`              | Yes              | `owner`, `admin`, `user`      | `{"success":true}` and cookie removal                |
+| [List categories](#list-categories) | `GET /api/v1/admin/categories`         | Yes              | `owner`, `admin`, `user`      | 200 `{ data: CategoryDTO[], pagination }`            |
+| [Read category](#read-category)     | `GET /api/v1/admin/categories/{id}`    | Yes              | `owner`, `admin`, `user`      | 200 `{ data: CategoryDTO }`                          |
+| [Create category](#create-category) | `POST /api/v1/admin/categories`        | Yes              | `owner`, `admin`              | 201 `{ data: CategoryDTO }`                          |
+| [Edit category](#edit-category)     | `PATCH /api/v1/admin/categories/{id}`  | Yes              | `owner`, `admin`              | 200 `{ data: CategoryDTO }`                          |
+| [Delete category](#delete-category) | `DELETE /api/v1/admin/categories/{id}` | Yes              | `owner`, `admin`              | 204, empty                                           |
+| [List products](#list-products)     | `GET /api/v1/admin/products`           | Yes              | `owner`, `admin`, `user`      | 200 `{ data: ProductDTO[], pagination }`             |
+| [Read product](#read-product)       | `GET /api/v1/admin/products/{id}`      | Yes              | `owner`, `admin`, `user`      | 200 `{ data: ProductDTO }`                           |
+| [Create product](#create-product)   | `POST /api/v1/admin/products`          | Yes              | `owner`, `admin`              | 201 `{ data: ProductDTO }`                           |
+| [Edit product](#edit-product)       | `PATCH /api/v1/admin/products/{id}`    | Yes              | `owner`, `admin`              | 200 `{ data: ProductDTO }`                           |
+| [Delete product](#delete-product)   | `DELETE /api/v1/admin/products/{id}`   | Yes              | `owner`, `admin`              | 204, empty                                           |
+| [Upload image](#media)              | `POST /api/v1/admin/media`             | Yes              | `owner`, `admin`              | 201 `{ data: MediaUploadData }`                      |
+| [Preview image](#media)             | `GET /api/v1/admin/media/{key}`        | Yes              | `owner`, `admin`, `user`      | 200 image bytes                                      |
+| [Delete image](#media)              | `DELETE /api/v1/admin/media/{key}`     | Yes              | `owner`, `admin`              | 204, empty                                           |
+| [Published image](#media)           | `GET /api/v1/public/media/{key}`       | No               | Public subject to publication | 200 image bytes                                      |
 
 Only category and product list and deletion operations take query parameters. There are no HTTP endpoints for listing users, registration, password changes, recovery or session refresh. Account creation and recovery require an operator.
 
 ## Browser requests
 
 - Append the full path above to the installation's `apiBaseUrl`. Locally, the Manager runs at `https://localhost:5173` and the API at `https://localhost:8787`. Keep the two HTTPS origins on the same site. The installation determines the restaurant. Omit `tenantId`.
-- Set `credentials: "include"` on **every** fetch, including sign-in. The browser manages the host-only `__Secure-better-auth.session_token` cookie (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`). Never store credentials or session tokens in JavaScript storage. No bearer token is needed.
-- The browser supplies `Origin`. For non-browser clients, send the exact configured Manager origin on `POST`, `PATCH`, `PUT`, `DELETE` and `OPTIONS`. On `GET`, it may be absent but must match if present. An allowed CORS preflight returns `204`. The default permits `GET`, `POST`, `PATCH`, `PUT`, `DELETE` and `Content-Type`. Only a category or product mutation preflight for the matching method and path allows `Idempotency-Key` alongside `Content-Type` and advertises just that method. The routing table above still defines which operations exist. A permitted preflight grants no authorization.
+- Set `credentials: "include"` on every Manager fetch, including sign-in. The browser manages the host-only `__Secure-better-auth.session_token` cookie (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`). Never store credentials or session tokens in JavaScript storage. No bearer token is needed.
+- The browser supplies `Origin`. For non-browser clients using Manager routes, send the exact configured Manager origin on `POST`, `PATCH`, `PUT`, `DELETE` and `OPTIONS`. On administrative `GET`, it may be absent but must match if present. The public image route does not use Manager CORS. An allowed CORS preflight returns `204`. The default permits `GET`, `POST`, `PATCH`, `PUT`, `DELETE` and `Content-Type`. Only a category, product or media mutation preflight for the matching method and path allows `Idempotency-Key` alongside `Content-Type` and advertises just that method. The routing table above still defines which operations exist. A permitted preflight grants no authorization.
 - Send UTF-8 JSON with `Content-Type: application/json` for sign-in, both profile edits, and creation and editing of categories and products. The body limit is **8192 bytes**. Send only the documented fields. Unknown keys, wrong types and unexpected `null` values fail validation. See the Catalog field rules below for nullable values.
 - Responses include `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and a server-generated UUID in `X-Request-Id`. The API also sets `Content-Security-Policy`, `Referrer-Policy` and `Permissions-Policy`, plus `Strict-Transport-Security` on non-local HTTPS responses. The Manager can read `X-Request-Id` and, when present, `Retry-After` across origins.
 
@@ -233,7 +237,7 @@ Category and product names, descriptions, product subtitles and decoded `q` valu
 
 ### Idempotent requests
 
-Send exactly one `Idempotency-Key` UUID header on each category or product mutation, including DELETE. For example, send `Idempotency-Key: 9a7db490-4488-43ff-b6df-4b3f3c024203` on the create request below. Generate a new key for each new action. Reads and Access operations need no key.
+Send exactly one `Idempotency-Key` UUID header on each category, product or media mutation, including DELETE. For example, send `Idempotency-Key: 9a7db490-4488-43ff-b6df-4b3f3c024203` on the create request below. Generate a new key for each new action. Reads and Access operations need no key.
 
 If delivery is uncertain or the server returns 503, retry the same path, parsed query and semantic body with the original key within 24 hours of completion. The scope is the installation, authorized staff profile, operation and key. A new session for that profile can recover the original status and body, including a historical `productCount` or product snapshot or an empty 204. Authorization runs again before replay. Current existence and versions are checked only on a miss. A replay gets a fresh request ID and leaves expiry unchanged. Different input under a live key conflicts. Reconcile before retrying after expiry or across incompatible releases. See [decision 005](005-idempotency.md#release-compatibility).
 
@@ -369,7 +373,7 @@ The [Catalog text rules](#catalog-text) apply to product writes and name searche
 - Supply an active `categoryId` or null. An invalid assignment gives `422 VALIDATION_ERROR`. A concurrent change to a guarded reference or order dependency can give `409 CATALOG_CONFLICT`.
 - `purchasePrice` and `salePrice` are nullable nonnegative safe integers in installation currency minor units. Zero is a price. Purchase price is a reference cost per inventory unit when configured, otherwise per product. Sale price applies to the offered product. Enabling menu membership requires a sale price even when unavailable.
 - `menu` and `inventory` are independent. Each first configuration requires a boolean `isEnabled`. Manual `menu.isAvailable` defaults to true. Inventory also requires `unit` and `stockQuantity`. `minimumStock` defaults to null. Quantities are nonnegative JSON numbers through 8,796,093,022,208. Use whole numbers for `unit` and `pair`, and up to three decimal places for `kg`, `g`, `l` and `ml`.
-- Image association and removal are deferred to BE-05. Omit `imageKey` to preserve any existing pair. Explicit null is accepted only when the key is already absent. A non-null key or client-supplied `imageUrl` fails validation. New products have both fields null.
+- Supply a ready installation `imageKey` to attach or replace an image. The server sets `imageUrl` and rejects it as input. Omission or null on creation leaves both fields null. On PATCH omit the key to preserve the pair or send null to clear both. A matching pair and version is a no-op. An image edit advances the product once, even with other changes. It leaves the menu revision alone unless the same request changes membership or group. Invalid assignments return 422. A lost readiness race returns 409 `CATALOG_CONFLICT`. Old assets remain available for explicit removal.
 
 ### Edit product
 
@@ -390,6 +394,51 @@ An effective change advances version and update time once, even when several fie
 ### Delete product
 
 `DELETE /api/v1/admin/products/{id}?expectedVersion=2` · `deleteProduct` · Supply a positive safe integer in canonical decimal form and no body. **204** is empty, including on replay. Soft deletion advances the version and removes the product from active lists and category counts. The historical row retains its category reference, image pair, prices and configurations.
+
+## Media
+
+No media route accepts query fields. Only POST accepts a body. Supply one [idempotency key](#idempotent-requests) for each upload or deletion. Use a separate key for the product save. Use the returned opaque key literally as one path segment. Accepted characters are ASCII letters, digits, dot, underscore, tilde and hyphen, with 1–1024 characters excluding single and double dot. New keys are server-generated UUIDs. Never construct a bucket URL.
+
+### Upload and preview
+
+`POST /api/v1/admin/media` · `uploadMedia` · Send browser `FormData` with exactly one nonempty file named `file`. Let the browser set the multipart boundary. A conventional part contains Content-Disposition with the field name and a quoted filename followed by a matching Content-Type. Filenames have no business meaning. Only static JPEG, PNG and WebP are accepted. Both dimensions must be positive. The inclusive limits are **2,097,152 bytes (2 MiB), 4096 pixels per side and 12,000,000 total pixels**. A 4000 × 3000 image meets the pixel limit. A 4096 × 4096 image exceeds it. The complete envelope is limited to 2,162,688 bytes even without a reliable length header. Boundaries are limited to 70 characters and part headers to 8192 bytes. A file or envelope over the limit returns 413. An unsupported request media type returns 415. Malformed framing, MIME mismatch, unsupported image formats, invalid dimensions or animation return 422 before any reservation, R2 write, metadata, business audit or completion.
+
+**201** returns a stable public route even for an unpublished upload.
+
+```json
+{
+  "data": {
+    "key": "a3cf85bf-b8a8-4753-b1d8-46a184430e54",
+    "url": "https://api.example.com/api/v1/public/media/a3cf85bf-b8a8-4753-b1d8-46a184430e54",
+    "contentType": "image/png",
+    "sizeBytes": 4096
+  }
+}
+```
+
+The Worker reads JPEG frame dimensions and follows scans through the end marker, including progressive scans. It checks PNG IHDR, data and end chunks and rejects APNG controls or frame data. It checks WebP RIFF framing, VP8 or VP8L dimensions and any VP8X canvas, rejecting animation flags and chunks. Static transparency is supported. GIF, SVG, HEIC, HEIF and AVIF uploads are unsupported.
+
+The backend stores the exact validated bytes without resizing, compression, format conversion or metadata removal. Structural validation cannot guarantee successful pixel decoding or detect every malicious payload. Embedded location data can become public. Select images accordingly.
+
+After a 503 or lost response, deliberately retry the same file bytes and type with the same key. A new filename or boundary is safe. Different bytes conflict even at the same size. Pending admission lasts 24 hours from reservation. Completion starts its own 24-hour replay window. Reconcile uncertain actions across either expiry before retrying. A historical 201 may refer to an image later deleted. The [recovery decision](006-media-recovery.md) explains why an old generation cannot be revived.
+
+`GET /api/v1/admin/media/{key}` · `getAdminMedia` · All active staff can preview ready images, including unattached drafts. Use credentialed fetch from the Manager origin. Check the status before reading the response as a Blob. The existing Manager CSP permits blob previews. Revoke each object URL when replaced, cleared or unmounted. No bearer token or signed query parameter is needed.
+
+### Publication and deletion
+
+`GET /api/v1/public/media/{key}` · `getPublicMedia` · A cookie grants no additional access. At least one non-deleted referencing product needs enabled and available menu configuration, a sale price and either positive stock or no enabled tracking. Low stock qualifies. Unpublishing the last eligible reference blocks subsequent reads. Already authorized streams and downloaded copies cannot be recalled. Staging still requires Cloudflare Access on actual requests.
+
+Both GETs stream the full image with trusted MIME, length, ETag, nosniff, request ID and no-store. Recheck every request to avoid cache invalidation races. No HEAD, range or conditional GET contract. Missing and retired assets and unavailable public images return the same 404. Missing or contradictory bytes for active metadata give 503 to administrators and 404 to public readers. Provider outages give sanitized 503 responses.
+
+`DELETE /api/v1/admin/media/{key}` · `deleteMedia` · Any product reference, including historical rows, returns 409 `MEDIA_IN_USE`. Clear active references before deletion. **204 acknowledges logical retirement.** Reads and new associations stop immediately. The original 204 and authorized matching replay require no R2 access. A new delete of a retired key returns 404. Only [scheduled maintenance](006-media-recovery.md#ownership-and-maintenance) removes private bytes. There is no physical-erasure deadline. Unattached ready images are never automatically discarded.
+
+### FE-05 handoff
+
+These are future Manager requirements. The browser optimization targets do not change upload acceptance.
+
+1. **Prepare the photo locally.** Allow reasonable originals over 2 MiB within safe browser decoding, memory and resource bounds. Give actionable feedback when a format or decoder is unavailable, including HEIC on unsupported browsers. Preserve intended orientation, aspect ratio and appropriate transparency. Avoid upscaling. Aim for a 1200–1600 pixel longest side and approximately 100–300 KB at acceptable visual quality. Prefer WebP with a supported fallback. Preview the optimized result and validate its actual encoded format, size, dimensions and pixel count against the upload contract.
+2. **Upload and save separately.** Keep one continuous blocking FE-04.1 `LoadingModal` across the two operations. Use independent idempotency keys. Preserve the exact optimized bytes and MIME for upload retries. Retain a confirmed `imageKey` and reuse it if product saving fails. Track uncertain upload and product outcomes separately. Preserve session checks, stale-data handling and unknown-outcome safeguards.
+3. **Clean up explicitly.** Use the keyed DELETE contract for replaced or abandoned images only after resolving the relevant operations and establishing reference safety. A timed-out or uncertain product save can still have committed. Never delete based on that uncertainty. Respect active and historical references, backend guards and durable recovery. Do not sweep arbitrary unattached uploads.
 
 ## Errors
 
@@ -413,17 +462,18 @@ Except for the [sign-in 401](#sign-in), errors have the following shape. Use the
 | 401  | `INVALID_EMAIL_OR_PASSWORD` | Sign-in only                                     | Read `body.code`. Show a generic sign-in error.                                                                                       |
 | 401  | `UNAUTHENTICATED`           | All protected operations                         | Missing, invalid, revoked or unrecognized cookie, inactive account or missing profile. Clear signed-in state and show sign-in.        |
 | 401  | `SESSION_EXPIRED`           | All protected operations                         | The server recognized an expired session. Clear signed-in state, explain expiration and show sign-in.                                 |
-| 403  | `CSRF_INVALID`              | All operations                                   | Missing required or mismatched origin. Check the Manager origin and port. CORS may prevent browser code from reading the response.    |
+| 403  | `CSRF_INVALID`              | Manager operations                               | Missing required or mismatched origin. Check the Manager origin and port. CORS may prevent browser code from reading the response.    |
 | 403  | `FORBIDDEN`                 | Profile edits and Catalog mutations              | The caller lacks permission or lost it during the write. Keep the session and recheck the current role.                               |
 | 404  | `NOT_FOUND`                 | Profile edits and Catalog detail, edit or delete | The target profile or active Catalog resource is missing. Also check the method and path for an unknown route.                        |
 | 409  | `IDEMPOTENCY_CONFLICT`      | Catalog mutations                                | This key already identifies different input. Recover the original request or start a distinct action.                                 |
 | 409  | `CATEGORY_NAME_CONFLICT`    | Category create and edit                         | Choose a name with a distinct normalized key.                                                                                         |
 | 409  | `VERSION_CONFLICT`          | Catalog edit and delete                          | The resource has changed. Refresh and try again.                                                                                      |
 | 409  | `CATALOG_CONFLICT`          | Catalog mutations                                | A related count, membership, order or other guarded value changed. Refresh the affected data before retrying.                         |
+| 409  | `MEDIA_IN_USE`              | Media deletion                                   | A product, possibly historical, still references this key.                                                                            |
 | 409  | `LAST_OWNER`                | Edit user only                                   | Keep at least one active owner.                                                                                                       |
 | 409  | `ACCOUNT_LOCKED`            | Edit user only                                   | Reactivation requires operator password recovery.                                                                                     |
-| 413  | `FILE_TOO_LARGE`            | All mutations, including Access                  | The request body exceeds 8192 bytes. Reduce it.                                                                                       |
-| 415  | `UNSUPPORTED_MEDIA_TYPE`    | All JSON requests                                | Missing or incorrect `Content-Type`. Send `application/json`.                                                                         |
+| 413  | `FILE_TOO_LARGE`            | All mutations, including Access                  | Reduce the file or multipart envelope for media, or the 8192-byte body for other requests.                                            |
+| 415  | `UNSUPPORTED_MEDIA_TYPE`    | JSON requests and media upload                   | Send the documented JSON or multipart content type.                                                                                   |
 | 422  | `VALIDATION_ERROR`          | All JSON requests and Catalog routes             | Check path UUID, query fields, required fields, types, limits and unexpected or repeated keys. An empty JSON object fails validation. |
 | 429  | `RATE_LIMITED`              | Sign-in only                                     | Wait for `Retry-After` seconds before the next attempt.                                                                               |
 | 503  | `SERVICE_UNAVAILABLE`       | All operations                                   | Check the API origin or retry later. Keep the request ID for diagnostics.                                                             |

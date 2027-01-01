@@ -49,14 +49,14 @@ function parent(current: Product | null, p: Product): SQL {
   const time = p.lastUpdatedAt.getTime();
   if (!current)
     return sql`INSERT INTO products
-    (id,name,normalized_name,subtitle,description,category_id,purchase_price,sale_price,sort_order,created_at,last_updated_at)
-    VALUES(${p.id},${p.name},${normalizedName(p.name)},${p.subtitle},${p.description},${p.categoryId},${p.purchasePrice},${p.salePrice},${p.sortOrder},${time},${time})`;
+    (id,name,normalized_name,subtitle,description,category_id,image_key,image_url,purchase_price,sale_price,sort_order,created_at,last_updated_at)
+    VALUES(${p.id},${p.name},${normalizedName(p.name)},${p.subtitle},${p.description},${p.categoryId},${p.imageKey},${p.imageUrl},${p.purchasePrice},${p.salePrice},${p.sortOrder},${time},${time})`;
   const guard = sql`WHERE id=${current.id} AND deleted_at IS NULL AND version=${current.version}`;
   if (p.deletedAt)
     return sql`UPDATE products SET version=${p.version},last_updated_at=${time},deleted_at=${time} ${guard}`;
   return sql`UPDATE products SET version=${p.version},last_updated_at=${time},
     name=${p.name},normalized_name=${normalizedName(p.name)},subtitle=${p.subtitle},description=${p.description},
-    category_id=${p.categoryId},purchase_price=${p.purchasePrice},sale_price=${p.salePrice},sort_order=${p.sortOrder} ${guard}`;
+    category_id=${p.categoryId},image_key=${p.imageKey},image_url=${p.imageUrl},purchase_price=${p.purchasePrice},sale_price=${p.salePrice},sort_order=${p.sortOrder} ${guard}`;
 }
 
 export function productSteps(

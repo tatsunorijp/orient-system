@@ -43,7 +43,10 @@ const subtitle = trimmed(textLimits.subtitle)
 const description = trimmed(textLimits.description)
   .nullable()
   .overwrite(nullableText);
-const imageKey = z.string().regex(/^(?!\.{1,2}$)[a-zA-Z0-9._~-]+$/);
+export const imageKey = z
+  .string()
+  .max(1024)
+  .regex(/^(?!\.{1,2}$)[a-zA-Z0-9._~-]+$/);
 const imageUrl = z
   .url({ protocol: /^https$/ })
   .regex(/^https:\/\/[^/\s\\][^\s\\]*$/);
