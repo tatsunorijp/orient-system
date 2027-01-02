@@ -14,10 +14,17 @@ import {
   requireRemoteStaging,
 } from "../infrastructure/scripts/staging-target.ts";
 
+import {
+  layout,
+  releaseTarget,
+  uploadedVersion,
+  verifyBindings,
+} from "../infrastructure/scripts/release-target.ts";
+
 const select = (instance: string, env = "staging") =>
   selection(["--instance", instance, "--env", env]);
 const target = select("sample");
-const pins = stagingInventory({
+const inventory = {
   ORIENT_STAGING_CURRENCY: "USD",
   ORIENT_STAGING_MEDIA_BUCKET: "orient-sample-staging-media",
   ORIENT_STAGING_MEDIA_CREATED: "2026-12-10T12:00:00Z",
@@ -25,7 +32,8 @@ const pins = stagingInventory({
   ORIENT_STAGING_ACCOUNT_ID: "a".repeat(32),
   ORIENT_STAGING_DATABASE_ID: crypto.randomUUID(),
   ORIENT_STAGING_ZONE: "sample.example.org",
-});
+};
+const pins = stagingInventory(inventory);
 function manifest() {
   return JSON.parse(
     readFileSync("infrastructure/cloudflare/staging.example.json", "utf8")
@@ -292,4 +300,83 @@ test("MEDIA-15 only the independently pinned private staging bucket is admitted"
       },
     }),
   );
+});
+
+test("a release requires an approved layout, target, distinct Workers and current review", () => {
+  const data = {
+    instance: "sample",
+    inventory,
+    manifest: manifest(),
+    apiId: "b".repeat(32),
+    managerId: "c".repeat(32),
+    reviewUntil: "2027-01-10T12:00:00Z",
+    layout: layout(),
+  };
+  const current = Date.parse(data.reviewUntil) - 1;
+  for (const change of [
+    { layout: "different" },
+    { instance: "example" },
+    { managerId: data.apiId },
+    { manifest: { ...manifest(), workers_dev: true } },
+    { inventory: { ...inventory, ORIENT_STAGING_ZONE: "other.org" } },
+  ])
+    expect(() => releaseTarget({ ...data, ...change }, current)).toThrow();
+  expect(() => releaseTarget(data, current + 1)).toThrow();
+  const release = releaseTarget(data, current);
+  const bindings = [
+    { name: "ENVIRONMENT", type: "plain_text", text: "staging" },
+    { name: "MANAGER_ORIGIN", type: "plain_text", text: release.managerOrigin },
+    { name: "API_ORIGIN", type: "plain_text", text: release.apiOrigin },
+    { name: "DB", type: "d1", id: pins.database },
+    { name: "BETTER_AUTH_SECRET", type: "secret_text" },
+  ];
+  verifyBindings(release, bindings);
+  expect(() => verifyBindings(release, bindings, true)).toThrow();
+  expect(() => verifyBindings(release, bindings.slice(0, -1))).toThrow();
+  expect(() =>
+    verifyBindings(release, [
+      ...bindings,
+      { name: "MEDIA", type: "r2_bucket", bucket_name: "other" },
+    ]),
+  ).toThrow();
+  expect(() =>
+    verifyBindings(
+      release,
+      bindings.map((b) =>
+        b.name === "DB" ? { ...b, id: crypto.randomUUID() } : b,
+      ),
+    ),
+  ).toThrow();
+  verifyBindings(
+    release,
+    [
+      ...bindings,
+      { name: "MEDIA", type: "r2_bucket", bucket_name: pins.bucket },
+      { name: "CURRENCY", type: "plain_text", text: pins.currency },
+    ],
+    true,
+  );
+});
+
+test("activate exactly one version from the expected Worker without preview URLs", () => {
+  const id = "c".repeat(32);
+  const receipt = {
+    type: "version-upload",
+    worker_name: "test",
+    worker_tag: id,
+    version_id: crypto.randomUUID(),
+  };
+  const output = JSON.stringify(receipt);
+  expect(uploadedVersion(output, "test", id)).toBe(receipt.version_id);
+  for (const value of [
+    "",
+    output + "\n" + output,
+    ...[
+      { version_id: null },
+      { preview_url: "https://preview.example.org" },
+      { worker_name: "other" },
+      { worker_tag: "other" },
+    ].map((change) => JSON.stringify({ ...receipt, ...change })),
+  ])
+    expect(() => uploadedVersion(value, "test", id)).toThrow();
 });

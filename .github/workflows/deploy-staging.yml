@@ -1,0 +1,51 @@
+name: Deploy staging
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orient-staging
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: staging
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the published tag and main revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$ ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs%2Ftags%2F$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+        with:
+          package_json_file: orient-system-be/package.json
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: orient-system-management/.node-version
+          cache: pnpm
+          cache-dependency-path: |
+            orient-system-be/pnpm-lock.yaml
+            orient-system-management/pnpm-lock.yaml
+      - run: pnpm --dir orient-system-be install --frozen-lockfile
+      - run: pnpm --dir orient-system-management install --frozen-lockfile
+      - name: Publish reviewed Worker versions
+        working-directory: orient-system-be
+        env:
+          ORIENT_STAGING_TARGET: ${{ secrets.ORIENT_STAGING_TARGET }}
+          ORIENT_STAGING_API_TOKEN: ${{ secrets.ORIENT_STAGING_API_TOKEN }}
+        run: node infrastructure/scripts/deploy-staging.ts
