@@ -328,9 +328,10 @@ test("MENU-11 generated 3.1 contracts match bundled Worker JSON and errors", asy
   ]) {
     expect(op.description).toContain(String(maxMenuEntities));
     expect(op.description).toContain("422 VALIDATION_ERROR");
+    expect(op.description).toContain("422 MENU_CAPACITY_EXCEEDED");
     expect(op.description).toContain("409 CATALOG_CONFLICT");
     expect(op.responses).toMatchObject({
-      422: { description: "VALIDATION_ERROR" },
+      422: { description: "VALIDATION_ERROR or MENU_CAPACITY_EXCEEDED" },
       409: { description: expect.stringContaining("CATALOG_CONFLICT") },
     });
   }

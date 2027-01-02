@@ -67,7 +67,11 @@ test("PROD-18 exactly five product operations, status mapping, roles, keys and s
         "CATALOG_CONFLICT",
       );
     if (op === list.post || op === detail.patch)
-      required.push("INVALID_JSON", "UNSUPPORTED_MEDIA_TYPE");
+      required.push(
+        "INVALID_JSON",
+        "UNSUPPORTED_MEDIA_TYPE",
+        "MENU_CAPACITY_EXCEEDED",
+      );
     if (op === detail.get || op === detail.patch || op === detail.delete)
       required.push("NOT_FOUND");
     if (op === detail.patch || op === detail.delete)

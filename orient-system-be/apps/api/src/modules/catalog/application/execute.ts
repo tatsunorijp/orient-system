@@ -6,6 +6,7 @@ import {
 export class CatalogRequestError extends Error {
   readonly code:
     | "VALIDATION_ERROR"
+    | "MENU_CAPACITY_EXCEEDED"
     | "NOT_FOUND"
     | "VERSION_CONFLICT"
     | "CATEGORY_NAME_CONFLICT"

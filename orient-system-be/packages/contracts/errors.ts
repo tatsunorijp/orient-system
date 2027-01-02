@@ -20,6 +20,7 @@ export const errors = {
   FILE_TOO_LARGE: [413, "Request body too large."],
   UNSUPPORTED_MEDIA_TYPE: [415, "Unsupported request content type."],
   VALIDATION_ERROR: [422, "Invalid request fields."],
+  MENU_CAPACITY_EXCEEDED: [422, "The menu has reached its maximum capacity."],
   RATE_LIMITED: [429, "Too many attempts. Try again later."],
   SERVICE_UNAVAILABLE: [503, "Service unavailable."],
 } as const;

@@ -271,7 +271,7 @@ const catalogJson = [
   "UNSUPPORTED_MEDIA_TYPE",
 ] as const;
 const categoryJson = [...catalogJson, "CATEGORY_NAME_CONFLICT"] as const;
-const menuAdmission = `The complete menu supports ${maxMenuEntities} active categories (including empty ones) and enabled active products combined, regardless of stock or availability. Uncategorized products count without an extra group. A full menu gives 422 VALIDATION_ERROR. A lost admission race gives 409 CATALOG_CONFLICT. Authorized replay precedes this check.`;
+const menuAdmission = `The complete menu supports ${maxMenuEntities} active categories (including empty ones) and enabled active products combined, regardless of stock or availability. Uncategorized products count without an extra group. A fresh addition to a full menu gives 422 MENU_CAPACITY_EXCEEDED. Invalid fields give 422 VALIDATION_ERROR. A lost admission race gives 409 CATALOG_CONFLICT. Authorized replay precedes this check.`;
 const categoryBody = (input: z.ZodType, minProperties: number) => ({
   required: true,
   description:
@@ -503,7 +503,7 @@ export const openapi = {
         parameters: [origin, key],
         requestBody: categoryBody(createCategoryInput, 1),
         responses: {
-          ...failures(categoryJson),
+          ...failures([...categoryJson, "MENU_CAPACITY_EXCEEDED"]),
           201: success(categoryResponse),
         },
       },
@@ -590,7 +590,10 @@ export const openapi = {
         description: `Owner or admin only. No query fields. Repeated names allowed. Omitted nullable fields and configurations default to null. First menu availability defaults to true and minimum stock to null. Only creation with menu.isEnabled true needs a menu slot. ${menuAdmission}`,
         parameters: [origin, key],
         requestBody: productBody(createProductInput),
-        responses: { ...failures(catalogJson), 201: success(productResponse) },
+        responses: {
+          ...failures([...catalogJson, "MENU_CAPACITY_EXCEEDED"]),
+          201: success(productResponse),
+        },
       },
     },
     "/api/v1/admin/products/{id}": {
@@ -610,7 +613,12 @@ export const openapi = {
         parameters: [origin, resourceId, key],
         requestBody: productBody(updateProductInput),
         responses: {
-          ...failures([...catalogJson, "NOT_FOUND", "VERSION_CONFLICT"]),
+          ...failures([
+            ...catalogJson,
+            "MENU_CAPACITY_EXCEEDED",
+            "NOT_FOUND",
+            "VERSION_CONFLICT",
+          ]),
           200: success(productResponse),
         },
       },

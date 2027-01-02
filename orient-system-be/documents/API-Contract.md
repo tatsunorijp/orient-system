@@ -475,7 +475,19 @@ A visible product is active, enabled, manually available and priced, with no ena
 
 The complete menu can contain **1,500 entities**. Each active category counts once, even if empty. Each active product with `menu.isEnabled` set to true counts once, including uncategorized, unavailable and zero-stock items. The virtual group adds nothing. Deleted rows and disabled or absent memberships are excluded. Products outside the menu can still be stored.
 
-Category creation, enabled product creation and enabling previously absent or disabled membership each require one free place. Authorized completed requests replay first. For a fresh addition at or above 1,500, expect **422 VALIDATION_ERROR**. If the admission guard fails after planning, expect **409 CATALOG_CONFLICT**. Neither rejection changes the entity, configuration or revision, writes a business audit or records a success. A stale product version still gives **409 VERSION_CONFLICT**.
+Category creation, enabled product creation and enabling previously absent or disabled membership each require one free place. Authorized completed requests replay first. A fresh, otherwise valid addition at or above 1,500 returns **422 MENU_CAPACITY_EXCEEDED**. The request ID matches the `X-Request-Id` header.
+
+```json
+{
+  "error": {
+    "code": "MENU_CAPACITY_EXCEEDED",
+    "message": "The menu has reached its maximum capacity.",
+    "requestId": "38ca5eaa-b5bd-46a2-a919-2d9a29cfd55d"
+  }
+}
+```
+
+Invalid fields still return **422 VALIDATION_ERROR** and a stale product version returns **409 VERSION_CONFLICT**. An addition that loses the admission race after planning returns **409 CATALOG_CONFLICT** after checking for a completed request. These rejections leave entities, versions, configurations, the menu revision, business audits and successful completions unchanged. A **503 SERVICE_UNAVAILABLE** after dispatch can mean the write committed and its acknowledgement was lost.
 
 For an oversized import, use the paginated category list and `products?status=menu` to inspect the two totals. Owners and admins can disable membership, delete enabled products or delete categories. Deleting a category releases one place and leaves enabled products uncategorized. Non-menu creation, category and product field edits, image changes and moves remain available. Resume full reads and reorder at 1,500 or below. Allow room for the next addition.
 
@@ -483,7 +495,16 @@ For an oversized import, use the paginated category list and `products?status=me
 
 Keep one cancelable complete draft and disable competing mutations while reordering. After success or replay, read the menu again under the original authentication scope. The receipt can be historical. Cancel affected reads before targeted invalidation.
 
-For a capacity hint, add the two full admin array lengths. A filtered view, public projection or sum of `productCount` values is unreliable. The shared 422 code is definitive and does not identify capacity by itself. Refresh on a conflict and submit any deliberate new action with a fresh key after freeing space. Preserve the original request and key for uncertain outcomes, including 503. Keep ordinary category and product actions accessible if the complete menu cannot load.
+For a capacity hint, add the two full admin array lengths. A filtered view, public projection or sum of `productCount` values is unreliable. Keep ordinary category and product actions accessible if the complete menu cannot load. Refresh affected data on a conflict.
+
+The following behavior is approved for future FE-06 implementation. Handle **422 MENU_CAPACITY_EXCEEDED** as a definitive rejection only when no earlier attempt remains unresolved. If an earlier attempt may have committed, preserve the original request, idempotency key and existing uncertain-outcome recovery flow. A later capacity response cannot settle that earlier attempt. Never retry the mutation automatically.
+
+For a definitive capacity rejection, close `LoadingModal` and show the existing error `Alert` as a modal above the editor. Show only `OK`. Omit `Cancelar` and `Reintentar`, any in-editor `InlineAlert` for capacity and any error `Toast`. Dismissal returns the operator to the same editor with the draft and any confirmed uploaded image key intact. Use a fresh key for a deliberate new action.
+
+Proposed localized messages for FE-06
+
+- Category creation — “El menú alcanzó su capacidad máxima. Eliminá una categoría o quitá un producto del menú para liberar espacio.”
+- Product creation or editing — “El menú alcanzó su capacidad máxima. Liberá espacio o guardá este producto fuera del menú.”
 
 | Change                          | Refresh                                                                                |
 | ------------------------------- | -------------------------------------------------------------------------------------- |
@@ -572,6 +593,7 @@ Except for the [sign-in 401](#sign-in), errors have the following shape. Use the
 | 413  | `FILE_TOO_LARGE`            | Request body limits                              | Check the file and multipart limits for media, 131,072 bytes for reorder, and 8192 bytes for ordinary JSON. Omit bodies on reads.     |
 | 415  | `UNSUPPORTED_MEDIA_TYPE`    | JSON requests and media upload                   | Send the documented JSON or multipart content type.                                                                                   |
 | 422  | `VALIDATION_ERROR`          | All JSON requests and Catalog routes             | Check path UUID, query fields, required fields, types, limits and unexpected or repeated keys. An empty JSON object fails validation. |
+| 422  | `MENU_CAPACITY_EXCEEDED`    | Category creation and product creation or enable | The addition exceeds [menu capacity](#menu-capacity). Preserve the draft and follow the [FE-06 handoff](#fe-06-handoff).              |
 | 429  | `RATE_LIMITED`              | Sign-in only                                     | Wait for `Retry-After` seconds before the next attempt.                                                                               |
 | 503  | `SERVICE_UNAVAILABLE`       | All operations                                   | Check the API origin or retry later. Keep the request ID for diagnostics.                                                             |
 

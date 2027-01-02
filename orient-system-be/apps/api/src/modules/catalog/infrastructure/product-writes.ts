@@ -136,7 +136,7 @@ export function productWrites(
       append ? destination(db, categoryId, enabled, id) : null,
       structural ? readOrder(db, { addsMember }) : null,
     ]);
-    if (order && !order.hasRoom) return rejected("VALIDATION_ERROR");
+    if (order && !order.hasRoom) return rejected("MENU_CAPACITY_EXCEEDED");
     const sortOrder = tail
       ? advance(tail.position, positionStep)
       : current?.sortOrder;
