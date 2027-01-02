@@ -100,6 +100,18 @@ for (const theme of ["light", "dark"] as const) {
       const { writes, reads } = await start(page);
       const groups = page.locator(".menu-groups > section");
       await expect(groups).toHaveCount(3);
+      const row = page.getByRole("group", { name: "Té verde" });
+      await expect(row.locator(".menu-field").first()).toHaveCSS(
+        "position",
+        "absolute",
+      );
+      const accessible = await row.ariaSnapshot();
+      expect(accessible).toMatch(/Precio de venta[\s\S]*G\$ 0/);
+      expect(accessible).toMatch(/Stock[\s\S]*0 u\.[\s\S]*Sin stock/);
+      expect(accessible).toContain("Disponibilidad en menú");
+      await expect(
+        page.getByRole("switch", { name: /Water/ }),
+      ).not.toBeChecked();
       await expect(groups.first()).toContainText("2 productos");
       await expect(groups.first()).toContainText("G$ 0");
       await expect(groups.first().getByText("Stock bajo")).toBeVisible();
@@ -237,6 +249,18 @@ test.describe("touch alternatives", () => {
       await page.setViewportSize({ width, height: 780 });
       const { writes, reads } = await start(page);
       await expect(page.getByText("2 productos")).toBeVisible();
+      const fields = page
+        .getByRole("group", { name: "Té verde" })
+        .locator(".menu-field");
+      await expect(fields).toHaveText([
+        "Precio de venta",
+        "Stock",
+        "Disponibilidad en menú",
+      ]);
+      for (const field of await fields.all()) {
+        await expect(field).toBeVisible();
+        await expect(field).toHaveCSS("position", "static");
+      }
       await page.screenshot({
         path: info.outputPath("mobile.png"),
         fullPage: true,
@@ -266,4 +290,133 @@ test.describe("touch alternatives", () => {
       expect(reads()).toBe(1);
     });
   }
+});
+
+function picture(key: string) {
+  return {
+    imageKey: key,
+    imageUrl: apiBaseUrl + "/api/v1/public/media/" + key,
+  };
+}
+
+async function media(page: Page, products: object[]) {
+  const requests: Route[] = [];
+  await page.route("**/config.json", (route) =>
+    route.fulfill({ json: { apiBaseUrl } }),
+  );
+  await page.route(sessionUrl, (route) => reply(route, 200, sessionDocument()));
+  await page.route(api + "menu", (route) =>
+    reply(route, 200, { data: { ...data, products } }),
+  );
+  await page.route(api + "media/*", (route) => {
+    requests.push(route);
+  });
+  await page.goto("/products");
+  return requests;
+}
+
+function requestAt(requests: Route[], index: number) {
+  const route = requests[index];
+  if (!route) throw Error("Missing private preview request");
+  return route;
+}
+
+async function sendImage(route: Route, corrupt = false) {
+  await route.fulfill({
+    body: corrupt
+      ? "invalid"
+      : Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+          "base64",
+        ),
+    contentType: "image/png",
+    headers: {
+      "Access-Control-Allow-Origin": new URL(route.request().frame().url())
+        .origin,
+      "Access-Control-Allow-Credentials": "true",
+    },
+  });
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(
+    "private images stay nonblocking in both menu modes in " + theme,
+    async ({ page }) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.setViewportSize({
+        width: theme === "light" ? 1440 : 390,
+        height: 900,
+      });
+      const requests = await media(page, [
+        { ...tea, ...picture("a.png") },
+        { ...water, ...picture("b.png") },
+        { ...loose, ...picture("c.png") },
+      ]);
+      const tiles = page.locator(".menu-item [data-ui=image]");
+      const busy = page.locator("[data-ui=loading-modal]");
+      await expect.poll(() => requests.length).toBe(2);
+      await expect(tiles.first()).toHaveAttribute("data-state", "loading");
+      await expect(busy).toHaveCount(0);
+      await expect(button(page, "Editar Water")).toBeEnabled();
+      await expect(page.getByRole("switch", { name: /Water/ })).toBeEnabled();
+      await page.getByRole("searchbox").fill("Tea");
+      await page.getByRole("searchbox").clear();
+      await Promise.all(requests.map((route) => sendImage(route)));
+      await expect(tiles.locator("img")).toHaveCount(2);
+      expect(requests.map((r) => r.request().url()).sort()).toEqual([
+        api + "media/a.png",
+        api + "media/b.png",
+      ]);
+      await button(page, "Sin categoría").click();
+      await expect.poll(() => requests.length).toBe(3);
+      await sendImage(requestAt(requests, 2), true);
+      await expect(tiles.last()).toHaveAttribute("data-state", "error");
+      await expect(
+        page.locator("[role=alert], [role=dialog], .category-toast"),
+      ).toHaveCount(0);
+      await button(page, "Ordenar menú").click();
+      await expect.poll(() => requests.length).toBeGreaterThan(3);
+      await expect(busy).toHaveCount(0);
+      await expect(tiles.first()).toHaveCSS("width", "40px");
+      await button(page, "Bajar Té verde").click();
+      await expect(button(page, "Reordenar Té verde")).toBeFocused();
+      await button(page, "Cancelar").click();
+      await expect(button(page, "Editar Té verde")).toBeEnabled();
+      await expect(busy).toHaveCount(0);
+    },
+  );
+}
+
+test("a full menu only retains nearby images and frees slots after errors and scrolling", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const products = Array.from({ length: 1498 }, (_, i) => ({
+    ...tea,
+    id: crypto.randomUUID(),
+    sortOrder: i + 1,
+    name: "Item " + i,
+    ...picture(i + ".png"),
+  }));
+  const requests = await media(page, products);
+  await expect.poll(() => requests.length).toBe(4);
+  const tiles = page.locator(".menu-item [data-ui=image]");
+  await expect(tiles).toHaveCount(1498);
+  expect(requests).toHaveLength(4);
+  await reply(requestAt(requests, 0), 404, {
+    error: { code: "NOT_FOUND", message: "Missing", requestId: group.id },
+  });
+  await expect.poll(() => requests.length).toBe(5);
+  await expect(page.locator("[data-state=error]")).toHaveCount(1);
+  await sendImage(requestAt(requests, 1));
+  await expect(tiles.locator("img")).toHaveCount(1);
+  await expect.poll(() => requests.length).toBe(6);
+  await tiles.last().scrollIntoViewIfNeeded();
+  await expect.poll(() => requests.length).toBe(10);
+  await expect(tiles.locator("img")).toHaveCount(0);
+  for (const route of requests.slice(6))
+    expect(route.request().url()).toMatch(/14[89]\d\.png$/);
+  await button(page, "Drinks").click();
+  await expect(tiles).toHaveCount(0);
+  await expect(page.locator("[data-ui=loading-modal]")).toHaveCount(0);
 });

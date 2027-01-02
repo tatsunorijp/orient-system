@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMenu } from "../queries/catalog";
 import {
   groupMenu,
+  menuNames,
   orderFor,
   sameOrder,
   visibleGroups,
@@ -19,6 +20,7 @@ export function useMenuView(active: boolean, draft?: OrderDraft) {
   const menu = useMenu(active);
   const data = menu.query.data;
   const groups = useMemo(() => (data ? groupMenu(data) : []), [data]);
+  const names = useMemo(() => menuNames(groups), [groups]);
   const choices = useMemo(
     () =>
       (data?.categories ?? [])
@@ -84,6 +86,7 @@ export function useMenuView(active: boolean, draft?: OrderDraft) {
     ...menu,
     groups,
     displayed,
+    names,
     visibleRow(id: string) {
       return displayed.some(
         (group) =>

@@ -8,7 +8,7 @@ const number = new Intl.NumberFormat("es-PY", {
   maximumFractionDigits: 3,
   useGrouping: "always",
 });
-type RowProps = Props & { row: ProductDTO; disabled: boolean };
+type RowProps = Props & { row: ProductDTO; disabled: boolean; name?: string };
 export function SalePrice({ row }: { row: ProductDTO }) {
   return row.salePrice !== null ? (
     "G$ " + number.format(row.salePrice)
@@ -40,10 +40,18 @@ export function Stock({ row }: { row: ProductDTO }) {
       )}
     </div>
   ) : (
-    <span className="text-text-muted">—</span>
+    <span className="relative text-text-muted">
+      <span aria-hidden="true">—</span>
+      <span className="sr-only">{copy.untracked}</span>
+    </span>
   );
 }
-export function Availability({ row, workflow, disabled }: RowProps) {
+export function Availability({
+  row,
+  workflow,
+  disabled,
+  name = row.name,
+}: RowProps) {
   const active = row.menu?.isEnabled,
     manual = !!row.menu?.isAvailable;
   const { viewOnly } = workflow;
@@ -51,7 +59,7 @@ export function Availability({ row, workflow, disabled }: RowProps) {
     <Switch
       size="small"
       label={manual ? copy.available : copy.unavailable}
-      aria-label={copy.toggle(row.name)}
+      aria-label={copy.toggle(name)}
       disabled={disabled || viewOnly}
       checked={manual}
       onChange={() =>
@@ -69,12 +77,17 @@ export function Availability({ row, workflow, disabled }: RowProps) {
     <span className="text-text-muted">{copy.statuses.not_menu}</span>
   );
 }
-export function ProductAction({ row, workflow, disabled }: RowProps) {
+export function ProductAction({
+  row,
+  workflow,
+  disabled,
+  name = row.name,
+}: RowProps) {
   const { viewOnly } = workflow;
   return (
     <IconButton
       size="small"
-      aria-label={(viewOnly ? common.view : common.edit) + " " + row.name}
+      aria-label={(viewOnly ? common.view : common.edit) + " " + name}
       disabled={disabled}
       onClick={(event) => workflow.open(event.currentTarget, row.id)}
     >

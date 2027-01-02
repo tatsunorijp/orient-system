@@ -2,6 +2,8 @@
 
 Use the [Manager README](../README.md#verification) for commands, browser installation and the build order.
 
+Both packages exclude `**/*.md` in `.prettierignore`. Review documentation and temporary specifications for accuracy and readability by hand. Markdown formatting alone cannot fail the static gate. Source and configuration formatting, ESLint, TypeScript and test requirements remain in force.
+
 ## Choosing coverage
 
 | Scope                            | Tool and location                                                                                                                                                                       | What to verify                                                                                                                                                    |
@@ -18,6 +20,18 @@ Vitest collects tests under `src/` using jsdom, Testing Library matchers and aut
 Use a fresh QueryClient for each app test. Intercept configuration and session requests with fictional data. Keep authenticated fixtures in tests and exercise the real route guard. These tests cover Manager behavior independently of real HTTPS cookies, CORS enforcement by the server or a deployed SPA fallback. Use controlled clocks where needed and isolated local resources. Avoid arbitrary sleeps and assertions tied to implementation details. Never test mutations against production.
 
 ## Catalog menu
+
+### Thumbnail and accessibility corrections
+
+On January 2, 2027 the working tree based on `968f6e2` passed the following checks with Node 26.13.0 and pnpm 10.34.10.
+
+- **Static checks and builds.** Both static gates accepted a deliberately unformatted Markdown probe. Both Prettier installations rejected malformed TypeScript formatting. The focused Manager run passed 313 tests. The final Manager check passed 423 tests in 31 files. Production and Storybook builds passed.
+- **Controlled tests.** [Image tests](../src/design-system/Image.test.tsx) cover decorative and informative rendering, source failures and transitions. [Menu tests](../src/features/catalog/pages/Menu.test.tsx) cover duplicate names, shared private reads, editor priority, cancellation, late decoding, replacement, retirement, URL cleanup and zero inactive retention in Strict Mode.
+- **Chromium with intercepted APIs and local stories.** The standard launcher failed at macOS Mach port registration. An external configuration ran all 103 tests with four workers and a fresh single-process Chromium per case. No repository settings or timeouts changed. [Image stories](../e2e/design-system.spec.ts) verified both themes, geometry, crop and reduced motion. [Menu tests](../e2e/menu.spec.ts) checked desktop accessibility, narrow labels, delayed and failed media, ordering and a 1,498-product, two-category fixture. Four downloads began before any settled. Scrolling to the end released earlier previews. Reviewed the supplied Figma export and ran V14 locally at 1440 and 390 px.
+- **Actual HTTPS.** Chromium at 1440 × 960 used the local Manager, Worker, fresh D1 migrations 0000–0008, local private R2 and fictional admin and user accounts without route interception. Created products with and without photos. Verified private images for manual unavailability and zero stock, real and unassigned category disclosure, search, entering and canceling ordering, a confirmed availability edit and editor sharing under media-only network throttling. Verified replacement pixels and clearing after fresh menu reads, old media cleanup, read-only inspection and cancellation on sign-out in a second tab. No public media requests occurred.
+- **Backend and limits.** Two cases exceeded the default five-second timeout on the first local coverage run. All 489 tests in 44 files and coverage thresholds passed with three workers and unchanged timeouts. OpenAPI generation and dry-run bundling passed. Local checks do not qualify the new tree in GitHub Actions, staging, Safari or physical devices.
+
+### Earlier FE-06 evidence
 
 The FE-06 implementation was verified locally on January 2, 2027 against branch baseline `faa69ce` with the merged backend from `0ae314d`. The following evidence covers the working tree before independent review.
 

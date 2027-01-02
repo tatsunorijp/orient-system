@@ -4,3 +4,4 @@ packages/database/migrations
 AGENTS.md
 
 *.private.json
+**/*.md

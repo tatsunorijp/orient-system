@@ -29,6 +29,36 @@ export function groupMenu(menu: MenuSnapshot): readonly Group[] {
   return groups;
 }
 
+// Derive duplicate labels from the full snapshot so filtering and moving a
+// row never change which product its controls identify.
+export function menuNames(groups: readonly Group[]) {
+  const counts = new Map<string, number>();
+  const names = new Map<string, string>();
+  for (const { rows } of groups) {
+    for (const row of rows) {
+      const key = normalizedName(row.name);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  for (const group of groups) {
+    group.rows.forEach((row, index) => {
+      if (counts.get(normalizedName(row.name)) === 1) return;
+      names.set(
+        row.id,
+        [
+          row.name,
+          row.subtitle,
+          group.name,
+          productCopy.product + " " + (index + 1),
+        ]
+          .filter(Boolean)
+          .join(", "),
+      );
+    });
+  }
+  return names;
+}
+
 export type MenuFilters = { category: string; status: string; q: string };
 export function visibleGroups(
   groups: readonly Group[],

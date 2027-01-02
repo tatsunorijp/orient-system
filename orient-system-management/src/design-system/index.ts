@@ -22,3 +22,4 @@ export { Select, type SelectOption, type SelectProps } from "./Select";
 export { Avatar } from "./Avatar";
 export { Pagination } from "./Pagination";
 export { Table } from "./Table";
+export { Image, type ImageProps } from "./Image";

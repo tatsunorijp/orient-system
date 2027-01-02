@@ -10,7 +10,11 @@ Implement on `feature-products/fe-06` from merged develop `0ae314d407f3924543f5c
 2. Enable default Menú with V14 grouped view, filters, counts, role gates and shared product actions/editors. Change workflow selection/resource logic so menu, products and categories share one coordinator and blocker without hidden observers. Extend targeted invalidation and authoritative refresh; preserve earlier phase behavior. Implement the approved capacity Alert across all applicable entry points.
 3. Integrate local full reorder mode with pointer/keyboard/touch controls, immutable full payload/revision, cancel and same-key recovery. Use existing OperationFeedback and Catalog Toast. No numeric sortOrder in payload, no optimistic write or new coordinator. Test concurrency, stale receipts, failures and session retirement.
 4. Verify actual Figma light/dark and supplied V14 HTML, adapting to existing DS. Use temporary external reference; do not commit prototypes or example data. If Figma is unavailable, report the missing evidence and use verified existing styling. Remove obsolete disabled-tab placeholder and genuinely unused implementation, not prior working flows.
-5. Run focused regressions and full gate; document actual menu behavior, transport, error modal, dependency map, visual evidence and local integration. Update permanent architecture, state-management, blocking-operations, testing and affected DS documentation only. Keep active FE-06 specs through review. Report assumptions (category default on create, local cancel/no-op behavior, thumbnail presentation/limits and navigation strategy) and deviations.
+5. Run focused regressions and full gate; document actual menu behavior, transport, error modal, dependency map, visual evidence and local integration. Update permanent architecture, state-management, blocking-operations, testing and affected DS documentation only. Keep active FE-06 specs through review. Report assumptions (category default on create, local cancel/no-op behavior, navigation strategy) and deviations.
+
+## Pre-merge refinements
+
+Exclude Markdown from mandatory formatting in both packages. Preserve accessible row labels at all widths. Use the presentational Image component and shared nonblocking private previews in both menu modes. Follow the [updated acceptance checks](../Testing-FE-06.md) before independent review.
 
 ## Verification
 

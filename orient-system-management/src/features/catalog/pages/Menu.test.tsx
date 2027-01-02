@@ -101,7 +101,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
-function start(first = snapshot(), role: "admin" | "owner" | "user" = "admin") {
+function start(
+  first = snapshot(),
+  role: "admin" | "owner" | "user" = "admin",
+  strict = false,
+) {
   const client = new QueryClient();
   client.setQueryData(sessionKey, {
     status: "verified",
@@ -114,6 +118,7 @@ function start(first = snapshot(), role: "admin" | "owner" | "user" = "admin") {
     .fn<typeof globalThis.fetch>()
     .mockResolvedValueOnce(first)
     .mockImplementation(async () => snapshot());
+  if (strict) fetch.mockResolvedValueOnce(first.clone());
   const panel = vi.spyOn(panels, "MenuPanel");
   vi.stubGlobal("fetch", fetch);
   render(
@@ -122,6 +127,7 @@ function start(first = snapshot(), role: "admin" | "owner" | "user" = "admin") {
         <CatalogPage role={role} />
       </ApiClientContext>
     </QueryClientProvider>,
+    { reactStrictMode: strict },
   );
   return {
     client,
@@ -481,4 +487,262 @@ test("expired replay cannot dispatch another order or authorize a fresh write", 
   expect(
     fetch.mock.calls.filter(([, r]) => r?.method === "PATCH"),
   ).toHaveLength(1);
+});
+
+test("keeps field context and distinct controls for identical names through moves", async () => {
+  start(snapshot({ products: [tea, { ...water, name: tea.name }] }));
+  const first = "Té, Hot, Drinks, Producto 1";
+  const second = "Té, Hot, Drinks, Producto 2";
+  const row = within(await screen.findByRole("group", { name: first }));
+  expect(row.getByText(product.sale).parentElement).toHaveTextContent("G$ 0");
+  expect(row.getByText(product.stock).parentElement).toHaveTextContent(
+    product.untracked,
+  );
+  expect(
+    row.getByRole("switch", { name: product.toggle(first) }),
+  ).toBeChecked();
+  expect(button(common.edit + " " + second)).toBeEnabled();
+  expect(button(group.name)).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByText(copy.count(2))).toBeVisible();
+  click(copy.start);
+  click(copy.down + " " + first);
+  expect(button(copy.grip + " " + first)).toHaveFocus();
+  expect(button(copy.up + " " + second)).toBeDisabled();
+});
+
+function withImage(row: typeof tea, key: string) {
+  return {
+    ...row,
+    imageKey: key,
+    imageUrl: origin + "/api/v1/public/media/" + key,
+  };
+}
+
+function previews() {
+  const targets = new Set<Element>();
+  let notify: (target: Element, near: boolean) => void;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: (entries: object[]) => void) {
+        notify = (target, near) => callback([{ target, isIntersecting: near }]);
+      }
+      observe(node: Element) {
+        targets.add(node);
+      }
+      unobserve(node: Element) {
+        targets.delete(node);
+      }
+      disconnect() {
+        targets.clear();
+      }
+    },
+  );
+  const urls = new Set<string>();
+  let index = 0;
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL() {
+        const url = "blob:preview-" + ++index;
+        urls.add(url);
+        return url;
+      }
+      static revokeObjectURL(url: string) {
+        urls.delete(url);
+      }
+    },
+  );
+  const close = vi.fn();
+  vi.stubGlobal(
+    "createImageBitmap",
+    vi.fn(async () => ({ width: 1, height: 1, close })),
+  );
+  function show(near = true, nodes = [...targets]) {
+    act(() => nodes.forEach((node) => notify(node, near)));
+  }
+  return { show, targets, urls, close };
+}
+
+function png() {
+  return new Response(
+    Uint8Array.from(
+      atob(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      ),
+      (c) => c.charCodeAt(0),
+    ),
+    { headers: { "Content-Type": "image/png" } },
+  );
+}
+
+test("shares one private read across visible rows and the read-only editor and releases each URL independently", async () => {
+  const { show, urls, close, targets } = previews();
+  const first = withImage(tea, "shared.png");
+  const { fetch, client } = start(
+    snapshot({ products: [first, withImage(water, "shared.png"), loose] }),
+    "user",
+  );
+  await screen.findByText(tea.name);
+  const read = held();
+  fetch
+    .mockReturnValueOnce(read.promise)
+    .mockResolvedValueOnce(Response.json({ data: first }));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  show();
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  expect(String(fetch.mock.calls[1]?.[0])).toBe(
+    origin + "/api/v1/admin/media/shared.png",
+  );
+  expect(loader()).toBeNull();
+  expect(
+    screen.getByRole("switch", { name: product.toggle(tea.name) }),
+  ).toBeDisabled();
+  click("Ver Té");
+  await screen.findByDisplayValue("Té");
+  await idle();
+  expect(fetch).toHaveBeenCalledTimes(3);
+  read.resolve(png());
+  await waitFor(() => expect(urls.size).toBe(3));
+  expect(close).toHaveBeenCalledOnce();
+  expect(document.querySelectorAll('.menu-item img[alt=""]')).toHaveLength(2);
+  show(false);
+  await waitFor(() => expect(urls.size).toBe(1));
+  expect(
+    urls.has(screen.getByAltText(product.image).getAttribute("src") ?? ""),
+  ).toBe(true);
+  fetch.mockResolvedValueOnce(Response.json({ success: true }));
+  await act(() => signOut(client, api, new AbortController().signal));
+  expect(urls.size).toBe(0);
+  expect(targets.size).toBe(0);
+  expect(
+    client.getQueryCache().findAll({ queryKey: ["private"] }),
+  ).toHaveLength(0);
+});
+
+test("never restores late bytes after authoritative replacement or clearing", async () => {
+  const { show, urls } = previews();
+  const { client, fetch, key } = start(
+    snapshot({ products: [withImage(tea, "old.png"), water] }),
+  );
+  await screen.findByText(tea.name);
+  const old = held();
+  fetch.mockReturnValueOnce(old.promise).mockResolvedValueOnce(png());
+  show();
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  expect(document.querySelector("[data-state=noImage]")).toBeInTheDocument();
+  function refresh(row: object) {
+    act(() => {
+      client.setQueryData(key, { ...data, products: [row, water] });
+    });
+  }
+  refresh(withImage(tea, "new.png"));
+  await waitFor(() => expect(urls.size).toBe(1));
+  expect(fetch.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
+  const current = document.querySelector(".menu-item img");
+  await act(async () => old.resolve(png()));
+  expect(document.querySelector(".menu-item img")).toBe(current);
+  refresh(tea);
+  await waitFor(() => expect(urls.size).toBe(0));
+  expect(document.querySelectorAll("[data-state=noImage]")).toHaveLength(2);
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+test("bounds thumbnail work, drops queued and offscreen reads and retires the rest on logout", async () => {
+  const { show, targets } = previews();
+  const products = Array.from({ length: 10 }, (_, i) => ({
+    ...withImage(tea, i + ".png"),
+    id: crypto.randomUUID(),
+    name: "Item " + i,
+    sortOrder: 100 + i,
+  }));
+  const { client, fetch } = start(snapshot({ products }));
+  await screen.findByText("Item 0");
+  const read = held();
+  fetch.mockImplementation(() => read.promise);
+  show();
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(5));
+  const nodes = [...targets];
+  show(false, nodes.slice(4, 6));
+  show(false, nodes.slice(0, 1));
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(6));
+  expect(fetch.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
+  expect(String(fetch.mock.calls[5]?.[0])).toMatch(/6\.png$/);
+  expect(loader()).toBeNull();
+  fetch.mockResolvedValueOnce(Response.json({ success: true }));
+  await act(() => signOut(client, api, new AbortController().signal));
+  expect(
+    fetch.mock.calls.slice(1, 6).every(([, init]) => init?.signal?.aborted),
+  ).toBe(true);
+  await act(async () => read.resolve(png()));
+  expect(fetch).toHaveBeenCalledTimes(7);
+  expect(targets.size).toBe(0);
+});
+
+test("Strict Mode releases the last preview observer, URL and verified cache entry", async () => {
+  const { show, urls, targets } = previews();
+  const { client, fetch } = start(
+    snapshot({ products: [withImage(tea, "fresh.png")] }),
+    "admin",
+    true,
+  );
+  await screen.findByText(tea.name);
+  fetch.mockImplementation(async () => png());
+  show();
+  await waitFor(() => expect(urls.size).toBe(1));
+  const key = privateKey(client, catalogKeys.preview("fresh.png"));
+  expect(client.getQueryData(key)).toBeInstanceOf(Blob);
+  click(group.name);
+  await waitFor(() => expect(client.getQueryState(key)).toBeUndefined());
+  expect(urls.size).toBe(0);
+  expect(targets.size).toBe(0);
+});
+
+test("an editor joining a queued key starts immediately without a second download", async () => {
+  const { show, urls } = previews();
+  const products = Array.from({ length: 6 }, (_, i) => ({
+    ...withImage(tea, i + ".png"),
+    id: crypto.randomUUID(),
+    name: "Item " + i,
+    sortOrder: 100 + i,
+  }));
+  const { fetch } = start(snapshot({ products }));
+  await screen.findByText("Item 0");
+  const delayed = held();
+  fetch.mockImplementation(() => delayed.promise);
+  show();
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(5));
+  fetch
+    .mockResolvedValueOnce(Response.json({ data: products[5] }))
+    .mockResolvedValueOnce(png());
+  click("Editar Item 5");
+  await screen.findByDisplayValue("Item 5");
+  await waitFor(() => expect(urls.size).toBe(2));
+  expect(loader()).toBeNull();
+  expect(
+    fetch.mock.calls.filter(([url]) => String(url).endsWith("/media/5.png")),
+  ).toHaveLength(1);
+  expect(fetch).toHaveBeenCalledTimes(7);
+});
+
+test("late native decoding closes the bitmap after cancellation without publishing bytes", async () => {
+  const { show, urls } = previews();
+  const { fetch } = start(snapshot({ products: [withImage(tea, "late.png")] }));
+  await screen.findByText(tea.name);
+  let finish!: () => void;
+  const close = vi.fn();
+  const decode = vi.fn(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ width: 1, height: 1, close });
+      }),
+  );
+  vi.stubGlobal("createImageBitmap", decode);
+  fetch.mockResolvedValueOnce(png());
+  show();
+  await waitFor(() => expect(decode).toHaveBeenCalledOnce());
+  click(group.name);
+  await act(async () => finish());
+  expect(close).toHaveBeenCalledOnce();
+  expect(urls.size).toBe(0);
 });

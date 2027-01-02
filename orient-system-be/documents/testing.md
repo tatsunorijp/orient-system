@@ -11,6 +11,8 @@ pnpm bundle
 
 `pnpm check` combines `pnpm check:static` (Worker and full-project type checks, ESLint and Prettier) and an ordinary Vitest run. For one pass with measurement use `pnpm check:static` followed by `pnpm coverage`. The [Backend checks job](../../.github/workflows/backend.yml) runs that combination on every pull request, generates the API document and dry-runs bundling. A new commit cancels the previous run for that pull request. No deployment credentials are needed.
 
+Both packages exclude `**/*.md` in `.prettierignore`. Review documentation and temporary specifications for accuracy and readability by hand. Markdown formatting alone cannot fail the static gate. Source and configuration formatting, ESLint, TypeScript and test requirements remain in force.
+
 [Vitest configuration](../vitest.config.ts) pins the V8 provider to the Vitest release through the package manifest. Review the console table, open `coverage/index.html` locally for uncovered lines or read `coverage/coverage-summary.json` for machine-readable counts. Aggregate covered and total counts before calculating layer percentages. Do not average file percentages. Reports are ignored by Git.
 
 The measured scope includes production Worker source, module entry points, policy, use cases, adapters, routes, shared code, contracts, role values, Drizzle schema and local, remote and staging operator target validation. Binding-only types, configuration, generated output, migrations and snapshots, test utilities and interactive CLI launchers are outside the denominator. Operator account operations themselves run under Vitest.

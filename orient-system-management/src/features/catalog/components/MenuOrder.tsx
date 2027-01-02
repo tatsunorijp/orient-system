@@ -170,7 +170,7 @@ export function MenuOrder({ workflow, groups }: Props) {
                   const item = {
                     id: row.id,
                     group: id,
-                    name: row.name,
+                    name: workflow.menu.names.get(row.id) ?? row.name,
                     index,
                     total: rows.length,
                   };

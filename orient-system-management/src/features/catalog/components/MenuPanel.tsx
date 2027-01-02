@@ -168,11 +168,17 @@ function Groups({ workflow }: { workflow: CatalogWorkflow }) {
                     {rows.map((row) => {
                       const props = {
                         row,
+                        name: menu.names.get(row.id) ?? row.name,
                         workflow,
                         disabled: !menu.current || workflow.busy,
                       };
                       return (
-                        <div key={row.id} className="menu-row text-body-small">
+                        <div
+                          key={row.id}
+                          role="group"
+                          aria-label={props.name}
+                          className="menu-row text-body-small"
+                        >
                           <MenuItem row={row} />
                           <div className="tabular-nums">
                             <span className="menu-field">{product.sale}</span>

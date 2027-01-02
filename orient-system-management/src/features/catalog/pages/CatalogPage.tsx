@@ -18,6 +18,7 @@ import {
   useCatalogWorkflow,
   type CatalogTab,
 } from "../hooks/useCatalogWorkflow";
+import { PreviewProvider } from "../hooks/previews";
 import "./catalog.css";
 
 const tabs = [
@@ -35,12 +36,13 @@ export function CatalogPage({ role }: { role: keyof typeof roles }) {
     setInstallation({ api, client, epoch: installation.epoch + 1 });
   if (generation === undefined) return null;
   return (
-    <Catalog
-      key={[installation.epoch, generation, role].join(":")}
-      selected={selected}
-      setSelected={setSelected}
-      canWrite={role === "admin" || role === "owner"}
-    />
+    <PreviewProvider key={[installation.epoch, generation, role].join(":")}>
+      <Catalog
+        selected={selected}
+        setSelected={setSelected}
+        canWrite={role === "admin" || role === "owner"}
+      />
+    </PreviewProvider>
   );
 }
 

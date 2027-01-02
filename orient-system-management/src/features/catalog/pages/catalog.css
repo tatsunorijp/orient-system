@@ -207,8 +207,14 @@
   min-height: 44px;
   border-top: 0;
 }
-.menu-field {
-  display: none;
+@container (width >= 740px) {
+  .menu-field {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 .menu-sort-row {
   grid-template-columns: auto minmax(0, 1fr) auto;
