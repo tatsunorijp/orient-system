@@ -58,7 +58,7 @@ Concurrent category create/delete, product create/delete, enable/disable or grou
 
 ## Membership admission
 
-Use the [complete-menu count](Menu-API.md#complete-menu-capacity) only for a net addition. A group move can change `orderVersion` without adding a member. After authorized replay lookup and any required entity version check, test for space in the existing order read. A known full menu gives `422 VALIDATION_ERROR`. Repeat the same bounded predicate with the singleton and tail guards inside the business batch. Even a change that fills the menu without advancing the revision must fail the guard.
+Use the [complete-menu count](Menu-API.md#complete-menu-capacity) only for a net addition. A group move can change `orderVersion` without adding a member. After authorized replay lookup and any required entity version check, test for space in the existing order read. A known full menu gives `422 MENU_CAPACITY_EXCEEDED` before dispatch. Repeat the same bounded predicate with the singleton and tail guards inside the business batch. Even a change that fills the menu without advancing the revision must fail the guard.
 
 Two distinct additions competing for the last place can commit at most one effect. Reconcile a recorded winner before returning `409 CATALOG_CONFLICT` for lost admission. Rejection leaves entity state, configurations, singleton, audit and completions unchanged. A successful addition advances the singleton exactly once. Reorder itself retains the complete membership proofs and its existing 503 limits.
 

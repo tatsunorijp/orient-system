@@ -152,6 +152,8 @@ The fixtures reverse the category order and the first group's products. The 1,49
 
 Run `pnpm test tests/menu-capacity.test.ts tests/menu-plans.test.ts -t MENU-13 --silent=false --reporter=verbose` to exercise [boundary writes](../tests/menu-capacity.test.ts) and print [bound plan measurements](../tests/menu-plans.test.ts). The production handlers run against the harness's isolated migrated D1 and R2 bindings. Interleavings, failure injection and acknowledgement loss are local test controls.
 
+Check all four fresh additions against the [capacity error contract](API-Contract.md#menu-capacity). Require `422 MENU_CAPACITY_EXCEEDED`, the exact message and a UUID matching `X-Request-Id`. Confirm invalid fields and references still return `422 VALIDATION_ERROR`, stale versions return `409 VERSION_CONFLICT` and lost admission races return `409 CATALOG_CONFLICT`. Compare persisted state before and after rejection. For a committed last-slot creation with lost acknowledgement and unavailable lookup, require `503 SERVICE_UNAVAILABLE` followed by byte-identical authorized replay with one audit and one completion.
+
 On 2027-01-02, category creation, enabled product creation, first enable and re-enable each took the last place, followed by a complete GET, effective full reorder and verified GET at 1,500. Authorized replay returned the original bytes without probing capacity or dispatching another write. The four fresh requests against a full menu all returned 422 without a business batch. D1 comparisons covered categories, products, both configurations, revision and time, audits, completions and assertion rows.
 
 Five races for the final slot interleaved category creation with another category, product creation or enabling. Each produced one audit and one completion and advanced the revision from 1 to 2. Each losing request returned 409 and left the winner's state unchanged. In three further tests, direct changes filled the menu without moving the observed tail or revision. The guard still rejected the planned addition. A completion trigger fault restored the entire prior state. Losing the acknowledgement after a real commit recovered the stored 200 with one audit and one completion.
@@ -193,3 +195,9 @@ On 2027-01-02 the [admission regressions](#menu-admission) passed alongside menu
 | Lines      |   1,732 / 1,759 |   98.46% |
 
 Static checks, OpenAPI 3.1 generation (22 unique operations), Worker bundling (395.41 KiB gzip) and the credential-free example staging dry-run (395.49 KiB gzip API and 13 Manager assets) passed. The same local toolchain and nine migrations were used. No remote services were provisioned, migrated or deployed.
+
+### BE-06 capacity error verification
+
+On 2027-01-02, all 64 tests in the menu capacity, menu HTTP, menu plans, category contract and product contract suites passed with four workers. Default `pnpm coverage` passed 488 of 489 tests. The existing PROD-16 rollback case exceeded five seconds (5,350 ms). The full `pnpm coverage --maxWorkers=4` run passed **489 tests in 44 files** in 56.03 seconds with unchanged timeouts and thresholds. Coverage was 97.57% statements, 95.56% branches, 99.76% functions and 98.46% lines.
+
+Static checks passed. Of 22 generated OpenAPI 3.1 operations, only `createCategory`, `createProduct` and `updateProduct` advertised both 422 codes. Worker bundling and the credential-free example staging dry-run passed locally on Node 26.13.0, pnpm 10.34.10 and Wrangler 4.177.0. No remote deployment or Manager interaction was tested.

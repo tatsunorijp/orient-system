@@ -54,7 +54,7 @@ Create omitted nullable fields/configs default to null, except nested defaults d
 
 `CreateCategoryInput`: name required; description optional/nullable. `UpdateCategoryInput`: expectedVersion required; name and description optional (at least one present). Validate shape, normalize names, and leave active-name uniqueness to the database and guarded category use cases. Category and product deletion input: `expectedVersion` positive integer from query string; no body.
 
-Category creation, enabled product creation and enabling previously absent or disabled membership are subject to [complete-menu capacity](Menu-API.md#complete-menu-capacity). This depends on persisted state. Keep the existing input schemas, replay snapshots and validation and conflict envelopes.
+Category creation, enabled product creation and enabling previously absent or disabled membership are subject to [complete-menu capacity](Menu-API.md#complete-menu-capacity). A known capacity rejection uses `422 MENU_CAPACITY_EXCEEDED` in the existing error envelope. Invalid fields retain `422 VALIDATION_ERROR`. Keep the existing input schemas and replay snapshots.
 
 ## Query contracts
 

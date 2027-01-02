@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { z } from "zod";
 import { maxMenuEntities } from "../packages/catalog/values.ts";
 import {
   beforeBatch,
@@ -131,13 +132,33 @@ test.each(["category", "product", "enable", "re-enable"] as const)(
   },
 );
 
+function capacityExceeded(response: Response) {
+  z.uuid().parse(response.headers.get("X-Request-Id"));
+  return failure(
+    response,
+    422,
+    "MENU_CAPACITY_EXCEEDED",
+    "The menu has reached its maximum capacity.",
+  );
+}
+
 test("MENU-13 known excess is definitive, with no partial configuration, entity, revision, audit or completion", async () => {
   const ids = await oneSlot();
   await seed("Last empty category");
   const before = await state();
   const trace = traceDatabase();
   for (const kind of ["category", "product", "enable", "re-enable"] as const)
-    await failure(await add(kind, ids, trace), 422, "VALIDATION_ERROR");
+    await capacityExceeded(await add(kind, ids, trace));
+  await failure(
+    await send("POST", categories, { name: " " }, trace),
+    422,
+    "VALIDATION_ERROR",
+  );
+  await failure(
+    await send("POST", collection, { ...both, categoryId: uuid() }, trace),
+    422,
+    "VALIDATION_ERROR",
+  );
   expect(admissions(trace)).toHaveLength(4);
   expect(trace.batches).toHaveLength(0);
   await failure(
@@ -224,6 +245,27 @@ test("MENU-13 late failure restores the last slot and a lost acknowledgement rec
   await reorderFullMenu(2);
 });
 
+test("MENU-13 lost acknowledgement and unavailable lookup leave the last slot uncertain until replay", async () => {
+  const ids = await oneSlot();
+  const key = uuid();
+  await failure(
+    await add("product", ids, {
+      key,
+      database: faultBatch("business", "offline"),
+    }),
+    503,
+    "SERVICE_UNAVAILABLE",
+  );
+  const committed = await state();
+  expect(committed.revision.order_version).toBe(2);
+  expect(committed.audits).toHaveLength(1);
+  expect(committed.records).toHaveLength(1);
+  const replay = await add("product", ids, { key });
+  expect(replay.status).toBe(201);
+  expect(await replay.text()).toBe(committed.records[0].response_body);
+  expect(await state()).toEqual(committed);
+});
+
 test("MENU-13 full menu permits field edits, a move and non-menu creation while publication follows stock and availability", async () => {
   const a = await seed("A"),
     b = await seed("B");
@@ -269,7 +311,7 @@ test("MENU-13 full menu permits field edits, a move and non-menu creation while 
     );
   }
   await publication(false);
-  await failure(await send("POST", collection, both), 422, "VALIDATION_ERROR");
+  await capacityExceeded(await send("POST", collection, both));
   await edit(p.id, 2, { inventory }, trace);
   await publication(true);
   await edit(p.id, 3, { menu: { isAvailable: false } }, trace);
@@ -296,16 +338,14 @@ test("MENU-13 oversized import permits recovery, and freed slots admit deliberat
   const trace = traceDatabase();
   const body = { name: "New" };
   const rejected = uuid();
-  await failure(
+  await capacityExceeded(
     await send("POST", categories, body, { key: rejected }),
-    422,
-    "VALIDATION_ERROR",
   );
   await failure(await send("GET", menu), 503, "SERVICE_UNAVAILABLE");
   await create({ name: "Off menu" }, trace);
   await edit(x, 1, { categoryId: a, name: "Moved" }, trace);
   await edit(y, 1, { menu: { isEnabled: false } }, trace);
-  await failure(await send("POST", collection, both), 422, "VALIDATION_ERROR");
+  await capacityExceeded(await send("POST", collection, both));
   expect(
     (await send("DELETE", removeCategory(a), undefined, trace)).status,
   ).toBe(204);

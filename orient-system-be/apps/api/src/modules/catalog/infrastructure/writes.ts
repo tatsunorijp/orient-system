@@ -78,7 +78,7 @@ export function categoryWrites(
         tailQuery: categoryTail,
         addsMember: true,
       });
-      if (!order.hasRoom) return rejected("VALIDATION_ERROR");
+      if (!order.hasRoom) return rejected("MENU_CAPACITY_EXCEEDED");
       const date = changeTime(Date.now(), order.updated);
       const time = date.getTime();
       const row = newCategory(crypto.randomUUID(), body, order.tail, date);

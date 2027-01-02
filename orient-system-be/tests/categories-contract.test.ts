@@ -130,6 +130,7 @@ test("CAT-07 bundled Worker responses and wire schemas match the fifteen publish
     const expected = [
       ...common,
       ...(keyed ? write : []),
+      ...(op === list.post ? ["MENU_CAPACITY_EXCEEDED"] : []),
       ...(op === list.post || op === detail.patch ? bodyErrors : []),
       ...(op === detail.get || op === detail.patch || op === detail.delete
         ? ["NOT_FOUND"]

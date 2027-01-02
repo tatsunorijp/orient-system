@@ -118,6 +118,7 @@ export async function failure(
   response: Response,
   status: number,
   code: string,
+  message?: string,
 ) {
   expect(response.status).toBe(status);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
@@ -126,7 +127,7 @@ export async function failure(
     error: {
       code,
       requestId: response.headers.get("X-Request-Id"),
-      message: expect.any(String),
+      message: message ?? expect.any(String),
     },
   });
 }

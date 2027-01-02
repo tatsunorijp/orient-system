@@ -55,7 +55,7 @@ All generated statements count, including authorization, expiry, assertions, aud
 
 ## Menu admission on category and product writes
 
-Authorized replay precedes [menu admission](004-catalog-persistence.md#menu-admission). Category creation, enabled product creation and first enable or re-enable require space. A known full menu is a rejected plan with `VALIDATION_ERROR`. The atomic order assertion repeats the space check under `MEMBERSHIP_CHANGED`. Reconcile any matching completion before reporting validation failure or a guarded `CATALOG_CONFLICT`. Neither rejection records a success. The existing fingerprints, status codes, retention and acknowledgement recovery apply unchanged.
+Authorized replay precedes [menu admission](004-catalog-persistence.md#menu-admission). Category creation, enabled product creation and first enable or re-enable require space. A known full menu is a rejected plan with `422 MENU_CAPACITY_EXCEEDED`. The atomic order assertion repeats the space check under `MEMBERSHIP_CHANGED`. Reconcile any matching completion before reporting a capacity rejection or a guarded `409 CATALOG_CONFLICT`. Neither rejection records a success. If a commit acknowledgement is lost and lookup is unavailable, return `503 SERVICE_UNAVAILABLE` and preserve same-key recovery. The existing fingerprints, status codes, retention and acknowledgement recovery apply unchanged.
 
 ## Production category adapter
 
