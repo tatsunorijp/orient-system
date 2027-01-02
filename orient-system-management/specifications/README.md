@@ -31,8 +31,8 @@ Historical references may be recovered from Git history or provided again when n
 
 ## Active Specifications
 
-[FE-05 — Products Management](catalog/phases/FE-05-Products-Management.md) is active after merged BE-05. Read [product interaction requirements](catalog/Products-Management.md), [image workflow](catalog/Product-Images.md) and [verification](catalog/Testing-FE-05.md). The permanent Manager guides and BE-04/05 API contract remain authoritative; FE-04.1 is the interaction baseline. Use the latest approved visual references as described in the phase. Menu stays disabled until FE-06.
+None. FE-05 Products Management is merged (PR #20). Its temporary implementation and acceptance specifications are retired. The [historical FE-05 context](https://github.com/tatsunorijp/orient-system/tree/a7ab60d043bcea6b927c3333ec272426e94e33ee/orient-system-management/specifications/catalog) remains available in Git. Use the permanent [architecture](../documents/architecture.md#catalog), [state management](../documents/state-management.md), [blocking operations](../documents/blocking-operations.md), [Design System](../documents/design-system/README.md) and [testing](../documents/testing.md#local-product-acceptance) guides and the actual production tests. The [Backend API contract](../../orient-system-be/documents/API-Contract.md) describes Products and Media. Keep Menu disabled in the Manager until FE-06.
 
 ## Planned Specifications
 
-See the [post-staging roadmap](../../specifications/Post-Staging-Roadmap.md). BE-06 and FE-06 are separate phases. Release identification, platform owner provisioning and remaining remote qualification remain separate work.
+BE-06 is the active backend phase. FE-06 Menu Management will receive a separate implementation context after BE-06 review. Reuse the accepted Catalog interactions and session-scoped operation and invalidation model. See the [post-staging roadmap](../../specifications/Post-Staging-Roadmap.md). Release identification, platform owner provisioning and remote qualification remain separate work.

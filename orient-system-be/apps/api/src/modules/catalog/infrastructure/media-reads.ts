@@ -1,3 +1,4 @@
+import { publicationSource, visible } from "./publication.ts";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { OperationFailure, runOperation } from "../../../shared/failure.ts";
@@ -13,14 +14,9 @@ const readyJoin = sql`FROM media_assets a JOIN media_intents i ON i.object_key=a
 export const readyImage = (key: string) =>
   sql`EXISTS(SELECT 1 ${readyJoin} WHERE a.key=${key})`;
 
-// SQL equivalent of publiclyVisible. An enabled inventory with zero stock
-// disqualifies only its own reference. Historical rows never publish bytes.
-const published = sql`EXISTS(SELECT 1 FROM products p
-  JOIN product_menu m ON m.product_id=p.id
-  LEFT JOIN product_inventory v ON v.product_id=p.id
-  WHERE p.image_key=a.key AND p.deleted_at IS NULL AND p.sale_price IS NOT NULL
-  AND m.is_enabled=1 AND m.is_available=1
-  AND (v.product_id IS NULL OR v.is_enabled=0 OR v.stock_quantity_scaled>0))`;
+const published = sql`EXISTS(SELECT 1 ${publicationSource}
+  WHERE p.image_key=a.key AND ${visible} AND (p.category_id IS NULL OR EXISTS(
+    SELECT 1 FROM categories WHERE id=p.category_id AND deleted_at IS NULL)))`;
 
 export function findImage(db: D1Database, key: string, publicRead: boolean) {
   return runOperation("database", async () => {

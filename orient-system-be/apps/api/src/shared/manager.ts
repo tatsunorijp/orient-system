@@ -10,7 +10,7 @@ export const maxManagerBodyBytes = 8192;
 
 export function managerPolicy(
   keyed?: (path: string, method: string) => boolean,
-  mediaPath?: string,
+  streamLimit?: (path: string, method: string) => number | undefined,
 ) {
   const managerOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
     c.header("Cache-Control", "no-store");
@@ -36,7 +36,9 @@ export function managerPolicy(
       throw new HttpError("CSRF_INVALID");
     const method = c.req.header("Access-Control-Request-Method");
     const allowKey =
-      c.req.method === "OPTIONS" && method && keyed?.(c.req.path, method);
+      c.req.method === "OPTIONS" &&
+      method &&
+      keyed?.(new URL(c.req.url).pathname, method);
     if (c.req.method === "OPTIONS")
       c.header("Vary", "Access-Control-Request-Method", { append: true });
     return cors({
@@ -59,18 +61,13 @@ export function managerPolicy(
     },
   });
   const bounded: MiddlewareHandler<AppEnv> = async (c, next) => {
-    const { method, path, raw } = c.req;
-    if (method === "POST" && mediaPath === path) return next();
-    // Hono buffers unknown-length streams and rebuilds the Request. Media
-    // detail routes enforce a zero-byte limit without rebuilding the body.
-    if (
-      mediaPath &&
-      (method === "DELETE" || method === "GET") &&
-      path.slice(0, path.lastIndexOf("/")) === mediaPath &&
-      raw.body
-    ) {
+    const { method, raw } = c.req;
+    // Only exact Catalog routes with their own bounded readers opt out of
+    // Hono's default buffer. Never trust a short declared length.
+    const maximum = streamLimit?.(new URL(raw.url).pathname, method);
+    if (maximum !== undefined && raw.body) {
       try {
-        if (Number(c.req.header("Content-Length")) > maxManagerBodyBytes)
+        if (Number(c.req.header("Content-Length")) > maximum)
           throw new HttpError("FILE_TOO_LARGE");
         await next();
       } finally {

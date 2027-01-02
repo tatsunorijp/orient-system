@@ -1,10 +1,10 @@
 # Orient System backend
 
-Manager Access, Categories, Products and Media run on Hono with Better Auth and dedicated Cloudflare D1 and R2 bindings. See the [Manager API contract](documents/API-Contract.md) and [architecture](../specifications/all/Architecture.md#4-internal-backend-architecture). The [backend decisions](documents/README.md) explain the technical choices. Roles are lowercase. Owners and admins have equal authority for this increment.
+Manager Access, Categories, Products, Media and Menu run on Hono with Better Auth and dedicated Cloudflare D1 and R2 bindings. See the [Manager API contract](documents/API-Contract.md) and [architecture](../specifications/all/Architecture.md#4-internal-backend-architecture). The [backend decisions](documents/README.md) explain the technical choices. Roles are lowercase. Owners and admins have equal authority for this increment.
 
 ## Application boundaries
 
-`apps/api/src/index.ts` exports fetch and scheduled cleanup. Register independent routers in `app.ts`. Only request metadata, safe logging, error mapping and basic response hardening are global. The two Manager route groups share origin, CORS and no-store policies. The 8192-byte limit applies outside the bounded media upload. The administrative group and logout require a verified session. Resolve services from request bindings. Never cache an actor, secret or database handle across installations.
+`apps/api/src/index.ts` exports fetch and scheduled cleanup. Register independent routers in `app.ts`. Only request metadata, safe logging, error mapping and basic response hardening are global. The two Manager route groups share origin, CORS and no-store policies. The 8192-byte default has two exceptions, bounded media upload and the 128 KiB menu order PATCH. The administrative group and logout require a verified session. Resolve services from request bindings. Never cache an actor, secret or database handle across installations.
 
 Use the public access factory and shared session guard for protected routes. Keep transport validation and DTOs in presentation, use cases and ports in application, rules in domain and provider or database details in infrastructure. Operator actions enter through a separate module entry point. Relative TypeScript imports work across the Worker, Vitest and Node scripts without runtime aliases.
 
@@ -52,11 +52,13 @@ The [Categories](documents/API-Contract.md#categories) and [Products](documents/
 
 A handled sign-in failure never forwards a cookie. After confirmed issuance, a failed lookup or response preparation triggers best-effort removal of that single session. The login timestamp can already have committed. See [session delivery, diagnostics and security risks](documents/003-session-delivery.md).
 
+[Menu](documents/API-Contract.md#menu) provides the full staff snapshot, a keyed owner/admin order replacement and a credentialless public projection. Configure the nonsecret `CURRENCY` in each installation manifest. The supported codes are `PYG` (demo and staging example) and `USD`. Leave it out of `.dev.vars`. Prices remain integer minor units. No conversion or settings API is provided. Check the [technical envelope](documents/004-catalog-persistence.md#menu-snapshots-and-query-plans) before large imports.
+
 [Media](documents/API-Contract.md#media) uses a single private `MEDIA` R2 binding alongside `DB`. Local Wrangler emulates `orient-demo-local-media` and stores development data separately from the ephemeral test bindings. No R2 token or remote bucket is needed locally. Apply migrations through `0008_media_verification` before running this revision. Use only synthetic images locally and keep the development server on loopback. See [recovery](documents/006-media-recovery.md) before changing either resource.
 
 Use the session returned by sign-in immediately. GET `/api/v1/admin/session` restores or revalidates an existing session. Both operations return the same `data` shape. The host-only cookie is Secure, HttpOnly and SameSite=Lax.
 
-Run `pnpm --silent openapi` to emit OpenAPI 3.1 JSON for the nineteen Access, category, product and media operations, including cookies, headers, rate limits and error shapes. The two authentication operations use Better Auth's server API. Its token and technical identity stay out of the JSON response. Wrong passwords, stale login writes, missing accounts, inactive accounts and missing profiles return the same native `INVALID_EMAIL_OR_PASSWORD` response. No catch-all auth handler, signup, password change, public recovery, user listing or test actor is exposed.
+Run `pnpm --silent openapi` to emit OpenAPI 3.1 JSON for the 22 Access, category, product, media and menu operations, including cookies, headers, rate limits and error shapes. The two authentication operations use Better Auth's server API. Its token and technical identity stay out of the JSON response. Wrong passwords, stale login writes, missing accounts, inactive accounts and missing profiles return the same native `INVALID_EMAIL_OR_PASSWORD` response. No catch-all auth handler, signup, password change, public recovery, user listing or test actor is exposed.
 
 ## Consistency and security decisions
 

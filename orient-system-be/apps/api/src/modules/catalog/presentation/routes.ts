@@ -1,8 +1,20 @@
+import {
+  currencies,
+  maxMenuEntities,
+  maxMultipartBytes,
+  maxReorderBytes,
+} from "../../../../../../packages/catalog/values.ts";
+import type { Menu } from "../application/menu.ts";
+import { boundedBytes } from "./body.ts";
+import { OperationFailure } from "../../../shared/failure.ts";
 import { multipart } from "./multipart.ts";
 import type { Media } from "../application/media.ts";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
+  adminMenuResponse,
+  publicMenuResponse,
+  reorderMenuInput,
   imageKey,
   createProductInput,
   updateProductInput,
@@ -38,12 +50,27 @@ import type { Products } from "../application/products.ts";
 import { productData } from "./product.ts";
 import { categoryData } from "./category.ts";
 
-export const mediaUploadPath = "/api/v1/admin/media";
+const adminMenu = "/api/v1/admin/menu";
+const reorder = adminMenu + "/order";
+const publicMenu = "/api/v1/public/menu";
+const mediaUploadPath = "/api/v1/admin/media";
 const categories = "/api/v1/admin/categories";
 const products = "/api/v1/admin/products";
 const empty = z.strictObject({});
 
+export function catalogStreamLimit(path: string, method: string) {
+  if (method === "POST" && path === mediaUploadPath) return maxMultipartBytes;
+  if (method === "PATCH" && path === reorder) return maxReorderBytes;
+  if (
+    (method === "GET" && path === adminMenu) ||
+    ((method === "DELETE" || method === "GET") &&
+      path.slice(0, path.lastIndexOf("/")) === mediaUploadPath)
+  )
+    return maxManagerBodyBytes;
+}
+
 export function catalogPreflight(path: string, method: string) {
+  if (method === "PATCH" && path === reorder) return true;
   if (method === "POST" && path === mediaUploadPath) return true;
   if (method === "DELETE" && path.startsWith(mediaUploadPath + "/"))
     return imageKey.safeParse(path.slice(mediaUploadPath.length + 1)).success;
@@ -71,12 +98,16 @@ function mutation(c: Context<AppEnv>) {
 
 // Hono's json() parses the cached original text. Scan that same text since
 // reserializing would lose duplicate keys, including escaped equivalents.
-// The 8192-byte limit bounds the stack. Match whole JSON strings so escaped
+// Route-specific byte limits bound the stack. Match whole JSON strings so escaped
 // quotes, braces and colons inside values never become structural tokens.
-async function catalogBody<T>(c: Context<AppEnv>, schema: z.ZodType<T>) {
-  const body = await parseJson(c, schema);
+async function catalogBody<T>(
+  c: Context<AppEnv>,
+  schema: z.ZodType<T>,
+  text?: string,
+) {
+  const body = await parseJson(c, schema, text);
   const objects: Set<string>[] = [];
-  for (const match of (await c.req.text()).matchAll(
+  for (const match of (text ?? (await c.req.text())).matchAll(
     /[{}]|("(?:[^"\\]|\\.)*")\s*(:)?/g,
   )) {
     if (match[0] === "{") objects.push(new Set());
@@ -199,7 +230,7 @@ export function productRoutes(resolve: (env: Bindings) => Products) {
 
 // Wrangler can supply a stream even for a bodyless DELETE. Only EOF proves
 // emptiness, including when Content-Length is zero or the first chunk is empty.
-async function requireEmptyMediaBody(request: Request) {
+async function requireEmptyBody(request: Request) {
   const reader = request.body?.getReader();
   try {
     if (Number(request.headers.get("Content-Length")) > 0)
@@ -226,7 +257,7 @@ export function mediaRoutes(resolve: (env: Bindings) => Media) {
   const detail = mediaUploadPath + "/:key";
   async function key(c: Context<AppEnv>) {
     validate(empty, writeQuery(c));
-    await requireEmptyMediaBody(c.req.raw);
+    await requireEmptyBody(c.req.raw);
     const raw = new URL(c.req.url).pathname;
     return validate(imageKey, raw.slice(raw.lastIndexOf("/") + 1));
   }
@@ -254,6 +285,81 @@ export function mediaRoutes(resolve: (env: Bindings) => Media) {
     const context = mutation(c);
     const mediaKey = await key(c);
     return writeResponse(c, await resolve(c.env).remove(context, mediaKey));
+  });
+  return router;
+}
+
+// Bound even malformed arrays before Zod builds a separate issue per item.
+// A complete order above the technical envelope cannot be saved in parts.
+const boundedOrder = z.preprocess((input) => {
+  if (
+    input &&
+    typeof input === "object" &&
+    "categories" in input &&
+    Array.isArray(input.categories)
+  ) {
+    if (input.categories.length > maxMenuEntities)
+      throw new HttpError("SERVICE_UNAVAILABLE");
+    let size = 0;
+    for (const group of input.categories) {
+      if (group?.categoryId !== null) size++;
+      if (Array.isArray(group?.productIds)) size += group.productIds.length;
+      if (size > maxMenuEntities) throw new HttpError("SERVICE_UNAVAILABLE");
+    }
+  }
+  return input;
+}, reorderMenuInput);
+
+export function menuRoutes(resolve: (env: Bindings) => Menu) {
+  const router = new Hono<AppEnv>();
+  async function read(c: Context<AppEnv>, path: string) {
+    const url = new URL(c.req.url);
+    if (c.req.method !== "GET" || url.pathname !== path)
+      throw new HttpError("NOT_FOUND");
+    if (
+      url.origin !== c.env.API_ORIGIN ||
+      url.protocol !== "https:" ||
+      !c.env.DB
+    )
+      throw new OperationFailure("configuration");
+    c.header("Cache-Control", "no-store");
+    if (path === publicMenu) c.header("Access-Control-Allow-Origin", "*");
+    validate(empty, writeQuery(c));
+    await requireEmptyBody(c.req.raw);
+  }
+  router.get(adminMenu, async (c) => {
+    await read(c, adminMenu);
+    const { orderVersion, categories, products } = await resolve(c.env).admin();
+    return c.json(
+      adminMenuResponse.parse({
+        data: {
+          orderVersion,
+          categories: categories.map(categoryData),
+          products: products.map(productData),
+        },
+      }),
+    );
+  });
+  router.get(publicMenu, async (c) => {
+    await read(c, publicMenu);
+    const currency = c.env.CURRENCY;
+    if (!currencies.some((code) => code === currency))
+      throw new OperationFailure("configuration");
+    const { categories, products } = await resolve(c.env).published();
+    return c.json(
+      publicMenuResponse.parse({ data: { currency, categories, products } }),
+    );
+  });
+  router.patch(reorder, async (c) => {
+    if (new URL(c.req.url).pathname !== reorder)
+      throw new HttpError("NOT_FOUND");
+    const context = mutation(c);
+    validate(empty, writeQuery(c));
+    const text = c.req.raw.body
+      ? new TextDecoder().decode(await boundedBytes(c.req.raw, maxReorderBytes))
+      : "";
+    const body = await catalogBody(c, boundedOrder, text);
+    return writeResponse(c, await resolve(c.env).reorder(context, body));
   });
   return router;
 }

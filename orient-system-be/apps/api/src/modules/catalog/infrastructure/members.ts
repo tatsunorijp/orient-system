@@ -1,3 +1,4 @@
+import { tupleChunks } from "./tuples.ts";
 import { sql } from "drizzle-orm";
 import type { Assertion, WriteStep } from "../../idempotency/index.ts";
 import { OperationFailure } from "../../../shared/failure.ts";
@@ -35,34 +36,14 @@ function tuples(
   position: (member: Member) => number,
   after: boolean,
 ) {
-  const chunks: string[] = [];
-  let current = "[",
-    bytes = 2;
-  for (const member of rows) {
-    const tuple = JSON.stringify([
-      member.id,
-      after ? advance(member.version) : member.version,
-      position(member),
-      member.is_enabled,
-      member.is_available,
-      ...(after ? [] : [member.last_updated_at]),
-    ]);
-    const size = encoder.encode(tuple).length;
-    if (size + 2 > 65536) throw new OperationFailure("database");
-    if (bytes + size + 1 > 65536) {
-      chunks.push(current + "]");
-      current = "[";
-      bytes = 2;
-    }
-    if (bytes > 2) {
-      current += ",";
-      bytes++;
-    }
-    current += tuple;
-    bytes += size;
-  }
-  if (bytes > 2) chunks.push(current + "]");
-  return chunks;
+  return tupleChunks(rows, (member) => [
+    member.id,
+    after ? advance(member.version) : member.version,
+    position(member),
+    member.is_enabled,
+    member.is_available,
+    ...(after ? [] : [member.last_updated_at]),
+  ]).map((chunk) => chunk.json);
 }
 
 export function unlinkMembers(

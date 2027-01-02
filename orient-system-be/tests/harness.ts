@@ -36,6 +36,7 @@ const server = createTestHarness({
           MANAGER_ORIGIN: origin,
           BETTER_AUTH_SECRET: secret(),
           INSTANCE: "other",
+          CURRENCY: "USD",
           ENVIRONMENT: "local",
         },
       },

@@ -1,3 +1,4 @@
+import { boundedBytes } from "./body.ts";
 import {
   maxMediaBytes,
   maxMultipartBytes,
@@ -10,30 +11,6 @@ function invalid(): never {
 }
 function oversized(): never {
   throw new HttpError("FILE_TOO_LARGE");
-}
-
-async function bounded(request: Request) {
-  if (!request.body) return invalid();
-  const reader = request.body.getReader();
-  const bytes = new Uint8Array(maxMultipartBytes);
-  let length = 0;
-  try {
-    if (Number(request.headers.get("Content-Length")) > maxMultipartBytes)
-      oversized();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return bytes.subarray(0, length);
-      if (length + value.length > maxMultipartBytes) oversized();
-      bytes.set(value, length);
-      length += value.length;
-    }
-  } catch (error) {
-    void reader.cancel().catch(() => {});
-    if (error instanceof HttpError) throw error;
-    return invalid();
-  } finally {
-    reader.releaseLock();
-  }
 }
 
 // Exactly one part. Scan only CR candidates, with a maximum 70-byte boundary.
@@ -61,7 +38,7 @@ export async function multipart(request: Request) {
   if (!match) invalid();
   const boundary = match[1] ?? match[2];
   if (boundary.endsWith(" ")) invalid();
-  const bytes = await bounded(request);
+  const bytes = await boundedBytes(request, maxMultipartBytes);
   const opening = encode("--" + boundary + "\r\n");
   if (!opening.every((v, i) => bytes[i] === v)) invalid();
   const end = find(

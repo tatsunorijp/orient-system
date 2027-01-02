@@ -61,7 +61,7 @@ async function destination(
   const query = productTail(categoryId, enabled, id);
   const last = await drizzle(db).get<{ id: string; sort_order: number }>(query);
   return {
-    position: advance(last?.sort_order ?? 0, positionStep),
+    position: last?.sort_order ?? 0,
     condition: last
       ? sql`EXISTS(SELECT 1 FROM (${query}) WHERE id=${last.id} AND sort_order=${last.sort_order})`
       : sql`NOT EXISTS(${query})`,
@@ -128,12 +128,18 @@ export function productWrites(
         });
       }
     }
-    const { append, enabled, structural } = productOrder(current, fields);
+    const { append, enabled, structural, addsMember } = productOrder(
+      current,
+      fields,
+    );
     const [tail, order] = await Promise.all([
       append ? destination(db, categoryId, enabled, id) : null,
-      structural ? readOrder(db) : null,
+      structural ? readOrder(db, { addsMember }) : null,
     ]);
-    const sortOrder = tail?.position ?? current?.sortOrder;
+    if (order && !order.hasRoom) return rejected("VALIDATION_ERROR");
+    const sortOrder = tail
+      ? advance(tail.position, positionStep)
+      : current?.sortOrder;
     if (sortOrder === undefined)
       throw new RangeError("Missing product position");
     const date = changeTime(

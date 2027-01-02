@@ -4,6 +4,7 @@ export interface Bindings {
   API_ORIGIN: string;
   MANAGER_ORIGIN: string;
   BETTER_AUTH_SECRET: string;
+  CURRENCY: string;
   INSTANCE: string;
   ENVIRONMENT: string;
 }

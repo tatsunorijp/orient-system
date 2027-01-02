@@ -18,6 +18,7 @@ const select = (instance: string, env = "staging") =>
   selection(["--instance", instance, "--env", env]);
 const target = select("sample");
 const pins = stagingInventory({
+  ORIENT_STAGING_CURRENCY: "USD",
   ORIENT_STAGING_MEDIA_BUCKET: "orient-sample-staging-media",
   ORIENT_STAGING_MEDIA_CREATED: "2026-12-10T12:00:00Z",
   ORIENT_STAGING_MEDIA_JURISDICTION: "default",
@@ -29,6 +30,7 @@ function manifest() {
   return JSON.parse(
     readFileSync("infrastructure/cloudflare/staging.example.json", "utf8")
       .replaceAll("<instance>", target.instance)
+      .replaceAll("<currency>", pins.currency)
       .replaceAll("<zone>", pins.zone)
       .replaceAll("<account-id>", pins.account)
       .replaceAll("<database-id>", pins.database),
@@ -47,6 +49,8 @@ test("requires a private, exact staging manifest bound to an independent install
   );
   expect(staging.db.remote).toBe(true);
   for (const override of [
+    { vars: { ...config.vars, CURRENCY: "PYG" } },
+    { vars: { ...config.vars, CURRENCY: undefined } },
     { name: "production" },
     { account_id: "b".repeat(32) },
     { routes: [{ pattern: "api.sample.example.org", custom_domain: true }] },
@@ -80,6 +84,7 @@ test("requires a private, exact staging manifest bound to an independent install
   ])
     expect(() => stagingTarget(wrong, pins, config)).toThrow();
   for (const change of [
+    { currency: "ZZZ" as typeof pins.currency },
     { account: example.account },
     { database: example.database },
     { database: "11111111-1111-4111-8111-111111111111" },
@@ -103,6 +108,7 @@ const stagingEnv = {
 test("allows the example only for local validation and refuses remote execution in CI or without a terminal", () => {
   const preview = stagingTarget(select("example"), example);
   expect(preview.preview).toBe(true);
+  expect(preview.config).toMatchObject({ vars: { CURRENCY: "PYG" } });
   expect(() => stagingTarget(select("example"), pins)).toThrow();
   expect(() => stagingTarget(select("example"), example, manifest())).toThrow();
   expect(() => requireRemoteStaging(true, false, true, stagingEnv)).toThrow();

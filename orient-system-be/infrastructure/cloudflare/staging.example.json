@@ -15,6 +15,7 @@
   "secrets": { "required": ["BETTER_AUTH_SECRET"] },
   "vars": {
     "INSTANCE": "<instance>",
+    "CURRENCY": "<currency>",
     "ENVIRONMENT": "staging",
     "API_ORIGIN": "https://api-staging.<zone>",
     "MANAGER_ORIGIN": "https://manager-staging.<zone>"

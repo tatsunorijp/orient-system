@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import { currencies } from "../../packages/catalog/values.ts";
 import { checkTarget, remoteCredentials, type selection } from "./target.ts";
 
 type Target = ReturnType<typeof selection>;
@@ -9,6 +10,7 @@ const template = readFileSync(
   "utf8",
 );
 const inventory = z.strictObject({
+  currency: z.enum(currencies),
   bucket: z
     .string()
     .max(63)
@@ -24,6 +26,7 @@ const inventory = z.strictObject({
 });
 
 export const example = {
+  currency: "PYG" as const,
   bucket: "orient-example-staging-media",
   jurisdiction: "default" as const,
   created: "2000-01-01T00:00:00Z",
@@ -34,6 +37,7 @@ export const example = {
 
 export function stagingInventory(env: NodeJS.ProcessEnv) {
   return inventory.parse({
+    currency: env.ORIENT_STAGING_CURRENCY,
     bucket: env.ORIENT_STAGING_MEDIA_BUCKET,
     jurisdiction: env.ORIENT_STAGING_MEDIA_JURISDICTION,
     created: env.ORIENT_STAGING_MEDIA_CREATED,
@@ -49,7 +53,7 @@ export function stagingTarget(
   raw?: unknown,
 ) {
   const { instance, env } = target;
-  const { account, database, zone, bucket, jurisdiction, created } =
+  const { account, database, zone, bucket, jurisdiction, created, currency } =
     inventory.parse(pins);
   const preview = instance === "example";
   if (
@@ -72,6 +76,7 @@ export function stagingTarget(
       .replaceAll("<instance>", instance)
       .replaceAll("<account-id>", account)
       .replaceAll("<database-id>", database)
+      .replaceAll("<currency>", currency)
       .replaceAll("<zone>", zone);
   }
   const config: unknown = JSON.parse(render(template));

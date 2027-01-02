@@ -1,4 +1,6 @@
 import {
+  maxMenuEntities,
+  maxReorderBytes,
   maxMediaBytes,
   maxImageSide,
   maxImagePixels,
@@ -7,6 +9,10 @@ import {
 } from "../catalog/values.ts";
 import { z } from "zod";
 import {
+  adminMenuResponse,
+  publicMenuResponse,
+  reorderMenuInput,
+  reorderMenuResponse,
   imageKey,
   mediaUploadResponse,
   productsQuery,
@@ -265,6 +271,7 @@ const catalogJson = [
   "UNSUPPORTED_MEDIA_TYPE",
 ] as const;
 const categoryJson = [...catalogJson, "CATEGORY_NAME_CONFLICT"] as const;
+const menuAdmission = `The complete menu supports ${maxMenuEntities} active categories (including empty ones) and enabled active products combined, regardless of stock or availability. Uncategorized products count without an extra group. A full menu gives 422 VALIDATION_ERROR. A lost admission race gives 409 CATALOG_CONFLICT. Authorized replay precedes this check.`;
 const categoryBody = (input: z.ZodType, minProperties: number) => ({
   required: true,
   description:
@@ -321,9 +328,9 @@ export const openapi = {
   openapi: "3.1.0",
   info: {
     title: "Orient Manager API",
-    version: "1.4.0",
+    version: "1.5.0",
     description:
-      "Send credentials with administrative requests. Only the exact Manager origin may use credentialed CORS and read X-Request-Id and Retry-After when present. OPTIONS preflight returns 204. Only category, product and media mutations allow Idempotency-Key alongside Content-Type. Category and product operations reject repeated and unknown query fields. VERSION_CONFLICT means the resource has changed. Refresh and try again. Non-local HTTPS responses also include Strict-Transport-Security. The session expires seven days after login without refresh. Error envelopes include the response request ID except for native login denial.",
+      "Send credentials with administrative requests. Only the exact Manager origin may use credentialed CORS and read X-Request-Id and Retry-After when present. OPTIONS preflight returns 204. Only category, product, menu order and media mutations allow Idempotency-Key alongside Content-Type. Category and product operations reject repeated and unknown query fields. VERSION_CONFLICT means the resource has changed. Refresh and try again. Non-local HTTPS responses also include Strict-Transport-Security. The session expires seven days after login without refresh. Error envelopes include the response request ID except for native login denial.",
   },
   components: {
     securitySchemes: {
@@ -332,6 +339,58 @@ export const openapi = {
   },
   security: [{ session: [] }],
   paths: {
+    "/api/v1/admin/menu": {
+      get: {
+        operationId: "getAdminMenu",
+        description: `Owner, admin or user. No body or query. One snapshot of all active categories including empty groups, full counts, enabled members including unavailable and out-of-stock products, and orderVersion. Order by sortOrder then ID within each sequence, uncategorized last. Above ${maxMenuEntities} categories and products combined, fail with 503.`,
+        parameters: [{ ...origin, required: false }],
+        responses: {
+          ...failures([...catalogRead, "FILE_TOO_LARGE"]),
+          200: success(adminMenuResponse),
+        },
+      },
+    },
+    "/api/v1/admin/menu/order": {
+      patch: {
+        operationId: "reorderMenu",
+        description:
+          "Owner or admin only. No query. Replace the full order at expectedOrderVersion. Logical no-ops preserve sparse or tied positions and revision. A replay returns the original receipt. Refresh the full menu after success.",
+        parameters: [origin, key],
+        requestBody: {
+          required: true,
+          description: `JSON up to ${maxReorderBytes} UTF-8 bytes. No duplicate keys. Each active category exactly once including empty groups. Each enabled active product exactly once in its current group. IDs are case-insensitive. Include a final null group only for nonempty uncategorized membership. Array order matters. At most ${maxMenuEntities} real categories plus products combined, otherwise 503. Invalid structure gives 422. Stale revision and membership mismatch give 409.`,
+          content: json(schema(reorderMenuInput, "input")),
+        },
+        responses: {
+          ...failures([...catalogJson, "VERSION_CONFLICT"]),
+          200: success(reorderMenuResponse),
+        },
+      },
+    },
+    "/api/v1/public/menu": {
+      get: {
+        operationId: "getPublicMenu",
+        security: [],
+        description: `Credentialless GET with wildcard CORS. No body or query. Visible products only, with a sale price in installation currency minor units, enabled and available menu and no enabled zero-stock inventory. Only referenced active categories. Same order as admin. Above ${maxMenuEntities} returned categories plus products, fail with 503.`,
+        responses: {
+          ...failures([
+            "VALIDATION_ERROR",
+            "FILE_TOO_LARGE",
+            "SERVICE_UNAVAILABLE",
+          ]),
+          200: {
+            ...success(publicMenuResponse),
+            headers: {
+              ...headers,
+              "Access-Control-Allow-Origin": {
+                required: true,
+                schema: { type: "string", const: "*" },
+              },
+            },
+          },
+        },
+      },
+    },
     "/api/v1/admin/media": {
       post: {
         operationId: "uploadMedia",
@@ -440,8 +499,7 @@ export const openapi = {
       },
       post: {
         operationId: "createCategory",
-        description:
-          "Owner or admin only. Append a category with a unique active normalized name. Description defaults to null. No query fields.",
+        description: `Owner or admin only. Append a category with a unique active normalized name. Description defaults to null. No query fields. Each new category needs one menu slot. ${menuAdmission}`,
         parameters: [origin, key],
         requestBody: categoryBody(createCategoryInput, 1),
         responses: {
@@ -529,8 +587,7 @@ export const openapi = {
       },
       post: {
         operationId: "createProduct",
-        description:
-          "Owner or admin only. No query fields. Repeated names allowed. Omitted nullable fields and configurations default to null. First menu availability defaults to true and minimum stock to null.",
+        description: `Owner or admin only. No query fields. Repeated names allowed. Omitted nullable fields and configurations default to null. First menu availability defaults to true and minimum stock to null. Only creation with menu.isEnabled true needs a menu slot. ${menuAdmission}`,
         parameters: [origin, key],
         requestBody: productBody(createProductInput),
         responses: { ...failures(catalogJson), 201: success(productResponse) },
@@ -549,8 +606,7 @@ export const openapi = {
       },
       patch: {
         operationId: "updateProduct",
-        description:
-          "Owner or admin only. No query fields. Require expectedVersion and at least one change. Nested changes must be nonempty. Omission preserves values. Disable to retain configuration, null cannot remove it. First configuration requires isEnabled and, for inventory, unit and stockQuantity. Availability defaults to true and minimum to null. Changing unit requires explicit stockQuantity and minimumStock, plus purchasePrice if previously set. Unchanged values preserve version and time.",
+        description: `Owner or admin only. No query fields. Require expectedVersion and at least one change. Nested changes must be nonempty. Omission preserves values. Disable to retain configuration, null cannot remove it. First configuration requires isEnabled and, for inventory, unit and stockQuantity. Availability defaults to true and minimum to null. Changing unit requires explicit stockQuantity and minimumStock, plus purchasePrice if previously set. Unchanged values preserve version and time. Only enabling absent or disabled menu membership needs a menu slot. Edits, moves of enabled members and disabling remain possible even above capacity. ${menuAdmission}`,
         parameters: [origin, resourceId, key],
         requestBody: productBody(updateProductInput),
         responses: {

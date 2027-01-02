@@ -31,66 +31,64 @@ function filterByStatus(status: ProductPage["status"]) {
   }
 }
 
+// D1 batch rows are keyed by SQL column name. Alias overlapping joins
+// before Drizzle reconstructs the positional projection.
+export const productProjection = (store: ReturnType<typeof drizzle>) =>
+  store
+    .select({
+      id: p.id,
+      name: p.name,
+      subtitle: p.subtitle,
+      description: p.description,
+      categoryId: p.categoryId,
+      categoryName: sql<string | null>`${c.name}`.as("category_name"),
+      imageKey: p.imageKey,
+      imageUrl: p.imageUrl,
+      purchasePrice: p.purchasePrice,
+      salePrice: p.salePrice,
+      sortOrder: p.sortOrder,
+      version: p.version,
+      createdAt: p.createdAt,
+      lastUpdatedAt: p.lastUpdatedAt,
+      deletedAt: p.deletedAt,
+      menu: {
+        isAvailable: m.isAvailable,
+        isEnabled: sql`${m.isEnabled}`.mapWith(m.isEnabled).as("menu_enabled"),
+      },
+      inventory: {
+        isEnabled: i.isEnabled,
+        unit: i.unit,
+        stockQuantityScaled: i.stockQuantityScaled,
+        minimumStockScaled: i.minimumStockScaled,
+      },
+    })
+    .from(p)
+    .leftJoin(c, and(eq(c.id, p.categoryId), isNull(c.deletedAt)))
+    .leftJoin(m, eq(m.productId, p.id))
+    .leftJoin(i, eq(i.productId, p.id));
+
+export function decodeProduct({
+  inventory,
+  ...row
+}: Awaited<ReturnType<typeof productProjection>>[number]): NamedProduct {
+  if ((row.categoryId === null) !== (row.categoryName === null))
+    throw new RangeError("Invalid product category");
+  return {
+    ...row,
+    inventory: inventory && {
+      isEnabled: inventory.isEnabled,
+      unit: inventory.unit,
+      stockQuantity: unscaleStock(inventory.stockQuantityScaled),
+      minimumStock:
+        inventory.minimumStockScaled === null
+          ? null
+          : unscaleStock(inventory.minimumStockScaled),
+    },
+  };
+}
+
 export function productReads(db: D1Database): ProductReads {
   const store = drizzle(db);
-  // D1 batch rows are keyed by SQL column name. Alias overlapping joins
-  // before Drizzle reconstructs the positional projection.
-  const projection = () =>
-    store
-      .select({
-        id: p.id,
-        name: p.name,
-        subtitle: p.subtitle,
-        description: p.description,
-        categoryId: p.categoryId,
-        categoryName: sql<string | null>`${c.name}`.as("category_name"),
-        imageKey: p.imageKey,
-        imageUrl: p.imageUrl,
-        purchasePrice: p.purchasePrice,
-        salePrice: p.salePrice,
-        sortOrder: p.sortOrder,
-        version: p.version,
-        createdAt: p.createdAt,
-        lastUpdatedAt: p.lastUpdatedAt,
-        deletedAt: p.deletedAt,
-        menu: {
-          isAvailable: m.isAvailable,
-          isEnabled: sql`${m.isEnabled}`
-            .mapWith(m.isEnabled)
-            .as("menu_enabled"),
-        },
-        inventory: {
-          isEnabled: i.isEnabled,
-          unit: i.unit,
-          stockQuantityScaled: i.stockQuantityScaled,
-          minimumStockScaled: i.minimumStockScaled,
-        },
-      })
-      .from(p)
-      .leftJoin(c, and(eq(c.id, p.categoryId), isNull(c.deletedAt)))
-      .leftJoin(m, eq(m.productId, p.id))
-      .leftJoin(i, eq(i.productId, p.id));
-
-  function decode({
-    inventory,
-    ...row
-  }: Awaited<ReturnType<typeof projection>>[number]): NamedProduct {
-    if ((row.categoryId === null) !== (row.categoryName === null))
-      throw new RangeError("Invalid product category");
-    return {
-      ...row,
-      inventory: inventory && {
-        isEnabled: inventory.isEnabled,
-        unit: inventory.unit,
-        stockQuantity: unscaleStock(inventory.stockQuantityScaled),
-        minimumStock:
-          inventory.minimumStockScaled === null
-            ? null
-            : unscaleStock(inventory.minimumStockScaled),
-      },
-    };
-  }
-
   return {
     list({ q, status, categoryId, limit, offset }) {
       const filter = and(
@@ -109,22 +107,22 @@ export function productReads(db: D1Database): ProductReads {
       else if (status) total.leftJoin(i, eq(i.productId, p.id));
       return runOperation("database", async () => {
         const [rows, [summary]] = await store.batch([
-          projection()
+          productProjection(store)
             .where(filter)
             .orderBy(p.normalizedName, p.id)
             .limit(limit)
             .offset(offset),
           total.where(filter),
         ]);
-        return { products: rows.map(decode), total: summary.total };
+        return { products: rows.map(decodeProduct), total: summary.total };
       });
     },
     find(id) {
       return runOperation("database", async () => {
-        const row = await projection()
+        const row = await productProjection(store)
           .where(and(eq(p.id, id), isNull(p.deletedAt)))
           .get();
-        return row ? decode(row) : null;
+        return row ? decodeProduct(row) : null;
       });
     },
     async categoryName(id) {

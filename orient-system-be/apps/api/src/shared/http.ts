@@ -86,7 +86,11 @@ export function errorResponse(
   );
 }
 
-export async function parseJson<T>(c: Context<AppEnv>, schema: z.ZodType<T>) {
+export async function parseJson<T>(
+  c: Context<AppEnv>,
+  schema: z.ZodType<T>,
+  text?: string,
+) {
   if (
     c.req.header("Content-Type")?.split(";")[0].trim().toLowerCase() !==
     "application/json"
@@ -94,7 +98,7 @@ export async function parseJson<T>(c: Context<AppEnv>, schema: z.ZodType<T>) {
     throw new HttpError("UNSUPPORTED_MEDIA_TYPE");
   let body: unknown;
   try {
-    body = await c.req.json();
+    body = text === undefined ? await c.req.json() : JSON.parse(text);
   } catch {
     throw new HttpError("INVALID_JSON");
   }

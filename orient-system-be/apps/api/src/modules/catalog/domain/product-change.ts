@@ -66,11 +66,13 @@ export function productOrder(
 ) {
   const wasEnabled = current?.menu?.isEnabled === true;
   const enabled = next?.menu?.isEnabled === true;
+  const addsMember = enabled && !wasEnabled;
   const moved =
     current !== null && next !== null && current.categoryId !== next.categoryId;
   return {
     enabled,
-    append: next !== null && (!current || moved || (enabled && !wasEnabled)),
+    addsMember,
+    append: next !== null && (!current || moved || addsMember),
     structural: wasEnabled !== enabled || (enabled && moved),
   };
 }

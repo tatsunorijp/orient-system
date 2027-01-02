@@ -562,7 +562,7 @@ test("the public allowlist excludes every private Manager field and uses salePri
 test("menu ordering rejects duplicates globally and only allows a trailing null group", () => {
   const group = { categoryId, productIds: [id] },
     other = { categoryId: crypto.randomUUID(), productIds: [] };
-  const last = { categoryId: null, productIds: [] };
+  const last = { categoryId: null, productIds: [crypto.randomUUID()] };
   const reorder = (categories: unknown[]) => ({
     expectedOrderVersion: 1,
     categories,
@@ -571,6 +571,7 @@ test("menu ordering rejects duplicates globally and only allows a trailing null 
     expect(catalog.reorderMenuInput.parse(input)).toEqual(input);
   rejects(
     catalog.reorderMenuInput,
+    reorder([{ categoryId: null, productIds: [] }]),
     reorder([last, group]),
     reorder([last, last]),
     reorder([group, { ...group, productIds: [] }]),
