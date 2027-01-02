@@ -21,6 +21,7 @@ export const productCopy = {
   both: "Producto del menú · Stock",
   sale: "Precio de venta",
   stock: "Stock",
+  untracked: "Sin control de stock",
   availability: "Disponibilidad en menú",
   available: "Disponible",
   unavailable: "No disponible",

@@ -344,3 +344,33 @@ for (const theme of ["light", "dark"]) {
     },
   );
 }
+
+for (const theme of ["light", "dark"]) {
+  test("image states share stable geometry in " + theme, async ({ page }) => {
+    await page.setViewportSize({
+      width: theme === "light" ? 1280 : 320,
+      height: 700,
+    });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await story(page, "image--states", theme);
+    const tiles = page.locator('[data-ui="image"]');
+    await expect(tiles).toHaveCount(4);
+    for (const tile of await tiles.all()) {
+      await expect(tile).toHaveCSS("width", "40px");
+      await expect(tile).toHaveCSS("height", "40px");
+      await expect(tile).toHaveCSS("border-radius", "8px");
+      await expect(tile).toHaveCSS(
+        "background-color",
+        theme === "light" ? "rgb(241, 243, 241)" : "rgb(38, 50, 48)",
+      );
+    }
+    const photo = page.getByRole("img", { name: "Sun over the hills" });
+    await expect(photo).toHaveCSS("object-fit", "cover");
+    await expect(photo).toHaveJSProperty("naturalWidth", 120);
+    await expect(tiles.last().locator("svg")).toHaveCSS("width", "20px");
+    const spinner = tiles.first().locator("svg");
+    await expect(spinner).toHaveCSS("animation-name", "spin");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(spinner).toHaveCSS("animation-name", "none");
+  });
+}

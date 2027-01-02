@@ -1,5 +1,8 @@
 import {
   catalogId,
+  orderPath,
+  validMenuOrder,
+  type MenuOrder,
   categoriesPath,
   productsPath,
   mediaPath,
@@ -27,6 +30,7 @@ export type JsonWrite<T> = Options & {
   query?: never;
   file?: never;
 } & (
+    | { method: "PATCH"; path: typeof orderPath; json: MenuOrder }
     | { method: "POST"; path: Collection; json: Record<string, unknown> }
     | {
         method: "PATCH";
@@ -54,7 +58,7 @@ export type DeleteWrite = Options & {
 export type KeyedWrite<T> = JsonWrite<T> | UploadWrite<T> | DeleteWrite;
 export interface PreparedWrite<T> {
   readonly method: KeyedWrite<T>["method"];
-  readonly resource: "category" | "product" | "media";
+  readonly resource: "category" | "product" | "media" | "menu";
   readonly send: (signal: AbortSignal) => Promise<T>;
 }
 
@@ -98,8 +102,11 @@ export function successStatus<T>(write: KeyedWrite<T>) {
         (path === categoriesPath || path === productsPath)
       )
         return 201;
+      if (method === "PATCH" && path === orderPath && validMenuOrder(json))
+        return 200;
       if (
         method === "PATCH" &&
+        path !== orderPath &&
         item(path) &&
         Number.isSafeInteger(json.expectedVersion) &&
         json.expectedVersion > 0

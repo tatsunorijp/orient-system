@@ -27,7 +27,7 @@ The IDs below refer to the [Components page](https://www.figma.com/design/iEUU5U
 
 | API                      | Figma nodes               | Behavior                                                                                                                                                                                                                                                                               |
 | ------------------------ | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Icon, Button, IconButton | 21:42, 21:502, 21:593     | 34 named Lucide glyphs with a 24 px default and 1.8 stroke, except the solid dots of GripVertical (69:73686). Icons inherit currentColor. Name icon-only buttons with aria-label. Buttons default to type button. The outlined danger variant uses error for its border and label.     |
+| Icon, Button, IconButton | 21:42, 21:502, 21:593     | 35 named Lucide glyphs with a 24 px default and 1.8 stroke, except the solid dots of GripVertical (69:73686). Icons inherit currentColor. Name icon-only buttons with aria-label. Buttons default to type button. The outlined danger variant uses error for its border and label.     |
 | Avatar                   | 53:8393                   | Decorative initials from a name. Choose small, medium (default) or large. See [Avatar](#avatar).                                                                                                                                                                                       |
 | SidebarItem, Tabs        | 21:717, 21:1242, 21:1321  | Links preserve current-page and collapsed names. Controlled tabs use unique IDs and automatic activation with arrows, Home and End. Navigation skips disabled items. An unavailable value displays the first enabled tab without firing onChange. Overflow scrolls inside the tablist. |
 | TextField                | 21:889, 51:3856           | Pass `value` and `onChange` or `defaultValue`. The React 19 `ref` targets the native input. Error text replaces the hint and preserves external descriptions. See [password fields](#password-fields).                                                                                 |
@@ -37,6 +37,7 @@ The IDs below refer to the [Components page](https://www.figma.com/design/iEUU5U
 | Separator, Card, Toast   | 21:1395, 21:1492, 21:1543 | Cards compose optional icons, menu actions and content. Pass heading="h2" or "h3" for a section title. The default remains strong. Success uses status and error uses alert. The caller owns [placement and dismissal](#floating-success-toast).                                       |
 | Modal, Alert             | 39:3424, 39:3401          | Native dialog in a body portal. Focuses Close and restores an available opener. Escape and Close call onClose. Backdrop clicks leave it open. Alert adds optional details and actions. Only the explicit action calls its callback. Callers control completion and closing.            |
 | TextArea                 | 21:889                    | Native multiline field with a textarea ref. TextField also accepts numeric keyboard hints. See [fields](#text-and-image-fields).                                                                                                                                                       |
+| [Image](#image)          | 69:81846 / 69:82543       | Fixed thumbnail with loading, ready, error and noImage states.                                                                                                                                                                                                                         |
 | ImageUploadField         | 76:15443 / 76:15501       | Native file selection with a caller-owned preview. See [fields](#text-and-image-fields).                                                                                                                                                                                               |
 | InlineAlert, EmptyState  | 61:44557, 75:13984        | Static messages with optional live announcements for InlineAlert. See [feedback](#inline-feedback-and-empty-content).                                                                                                                                                                  |
 | ExpandableSection        | 69:81834 / 69:82531       | Controlled native button with a separate trailing slot. See [disclosure](#disclosure-and-tables).                                                                                                                                                                                      |
@@ -108,6 +109,27 @@ Use [Inline alerts and Empty states](../../src/design-system/Feedback.stories.ts
 
 - Inline alert 61:44557 uses a 16 px icon, an 8 px gap and centered Caption strong (12/18). Info 61:44515 / 61:44536 and Error 61:44522 / 61:44543 both bind to `error` (Red800 / Red300), with Info and CircleAlert respectively. Warning 61:44529 / 61:44550 uses the warning foreground roles above. Screen instances 76:15984 / 76:16150 confirm Warning. The export has no active Info instance.
 - Empty state 75:13984 uses 16 px padding, an 8 px gap, a 24 px optional icon and Body small in `textMuted` (Teal700 / Slate200). Horizontal 75:13950 / 75:13968 starts at 56 px, also seen in 75:14731 / 75:14768. Vertical 75:13958 / 75:13976 starts at 104 px and has master evidence only. Both grow with wrapped text.
+
+## Image
+
+Import `Image` and `ImageProps` from the [public entry point](../../src/design-system/index.ts). The [States story](../../src/design-system/Image.stories.tsx) follows the theme toolbar. The caller supplies the state and owns all data access and object URLs.
+
+| State | Props and rendering |
+| --- | --- |
+| `loading` | Optional `label`. The 20 px ring shares the LoadingModal spinner and stops for reduced motion. |
+| `ready` | Required `src` and `alt`, optional `errorLabel`. Crop with object-fit cover. A browser image error shows ImageOff until the source or state changes. |
+| `error` | Optional `label`. ImageOff indicates unavailable bytes. |
+| `noImage` | Optional `label`. The standard Image glyph indicates no association. |
+
+Use descriptive alt text for informative images and `alt=""` beside an equivalent product name. Supply a localized label when a placeholder conveys information. None of the states opens a live region. Keep the 40 × 40 px muted surface, Radius/8 and 20 px muted glyph across themes. The separate 64 px ImageUploadField keeps its picker and removal contract.
+
+## Menu layout
+
+The supplied December 28 Figma export pairs normal sections 69:81669 / 69:82366 and ordering frames 69:73924 / 69:77914. Use a 20 px panel inset, 16 px group gaps, 56 px muted disclosure headers, 44 px column headings and 64 px minimum product rows. The 40 px tiles at 69:81846 / 69:82543 and 69:74089 / 69:78079 use a 20 px Image glyph. Use [Image](#image) in both modes. The export and V14 prototype show a 10 px radius. The approved Manager refinement retains the existing 8 px radius.
+
+Group the row under its product name. Keep localized price, stock and availability labels immediately before their values. At 740 px of container width and above, visually clip the labels while preserving them in the accessibility tree. Below that width show the same text. Hide the untracked dash from assistive technology and provide its meaning. Preserve quantity, unit and warning text. For repeated names, include the subtitle when present, category and original row number in switch, action and ordering names. Derive these from the full snapshot so filtering and local moves keep controls identifiable.
+
+Keep the full count beside the disclosure and the named grip and move buttons outside it. Use the V14 stacked labels on narrow screens and let the page scroll vertically. Keep counts visible at 320 px. The ordering toolbar includes explicit local cancellation. Render the capacity Alert above its mounted editor with a single action and no cancel label. Use the existing native dialog and floating Toast focus rules.
 
 ## Disclosure and tables
 

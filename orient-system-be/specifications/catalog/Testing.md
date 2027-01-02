@@ -4,7 +4,7 @@
 - [Production category suites](../../documents/testing.md#production-categories-api) cover the implemented routes, contract compatibility, D1 query plans and deletion proof boundaries.
 - [Production product suites](../../documents/testing.md#production-products-api) cover full CRUD, nested input, configuration changes, order guards, real D1 concurrency, replay and query plans.
 - [Production media and recovery suites](../../documents/testing.md#production-media-and-recovery) cover local D1/R2, bounded multipart validation, durable recovery, reference and publication races, migration and target isolation.
-- [BE-06 acceptance matrix](Testing-BE-06.md) covers coherent administrative and public reads, publication parity, complete membership, atomic ordering, authorization, replay and bounded plans.
+- [Production menu suites](../../documents/testing.md#menu-api-and-ordering) covers coherent administrative and public reads, publication parity, complete membership, atomic ordering, authorization, replay and bounded plans.
 - The models, persistence and contract regression matrix below remains applicable to all later Catalog phases.
 
 ## Models, persistence and contracts

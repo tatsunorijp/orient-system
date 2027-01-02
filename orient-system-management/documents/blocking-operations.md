@@ -21,9 +21,11 @@ The [Catalog workflow](../src/features/catalog/hooks/useCatalogWorkflow.ts) keep
 | Visible list      | While fetching the initial page, applied search or clear, page or size change, corrected page, retry or refresh. Include focus and reconnect refetches even with cached rows or an editor open.                                                                                |
 | Open detail       | While fetching an edit or view, retrying, or rechecking the current target, including behind delete confirmation. Include the handoff to a visible list refresh for a newly missing detail.                                                                                    |
 | Write and refresh | From the admitted pending attempt, including an explicit replay, through successful handoff to the [authoritative reads](state-management.md#session-scoped-refresh). Keep the same modal open until the last relevant fetch settles or pauses, including any page correction. |
-| Category choices  | While fetching the complete options for the active product panel. A private image preview never blocks the editor.                                                                                                                                                             |
+| Category choices  | While fetching the complete options for the active product panel.                                                                                                                                                                                                              |
 | Product image     | During local preparation and during admitted upload, save and eligible cleanup. Each stage has a deadline. A recovery decision replaces the loader.                                                                                                                            |
 | Confirmed repair  | During explicit verification and the successful transition back to the refreshed view. An unsuccessful verification returns to a protected, retryable repair state.                                                                                                            |
+
+Menu thumbnails and editor previews never contribute to the blocking decision. Keep search, disclosure, availability, inspection and local ordering usable during a slow download. Finish a confirmed write as soon as its required business reads settle. A thumbnail failure changes only its tile. It cannot open feedback, clear an association or start a mutation. Image preparation and admitted uploads retain their normal blocking rules.
 
 Bridge the render between synchronous success and observer updates, including retirement of the old form and bounded cancellation. A fast detail and slow list, or the reverse, must never expose a gap, a second loading dialog or an early Toast. Keep the editor shell under loading when already mounted. Defer a newly needed shell until it can open without covering loading. Guard open, close and submit callbacks throughout the transition.
 
@@ -56,9 +58,27 @@ For repair, cancel the exact verification query with a separate deadline and che
 2. While rechecking, keep the confirmation under loading and withdraw its destructive action. A recoverable idle error or invalidation offers GET retry in the confirmation. A pause shows offline feedback. Re-enable Delete only after the same target and version verify again. A changed version or trusted absence keeps the stale protection.
 3. On confirm, dismiss only if `submit` admits the action. A refused submission leaves the confirmation open. Ignore callbacks from a dismissed, replaced or temporarily unavailable action. Send one keyed DELETE with the original `expectedVersion` and no body. Admission closes the confirmation. Only successful deletion takes the editor back to the list.
 
+## Menu ordering
+
+An owner or admin can start [ordering](../src/features/catalog/components/MenuOrder.tsx) from a verified, idle snapshot with the shared gate free. Keep the original full ID arrays and revision immutable. Hide filters, preserve the normal view and expand the draft independently. Move whole real sections or products within their original section, including the fixed last unassigned section. Drag from a grip, use its arrow keys or use the adjacent move buttons. Return focus to the moved grip and announce the new position. Competing edits, availability, creation and tab changes are blocked at admission as well as in the UI.
+
+Moves, local cancellation and finishing an unchanged draft send no order request. Newly visible thumbnails can start private GETs. Cancel or confirmed completion restores the previous filters and disclosures against surviving IDs. Dirty drafts prompt on ordinary in-app links and browser document exits. BrowserRouter history traversal and Auth retirement can unmount the page without prompting. Never store the draft or intercept logout.
+
+Before dispatch, check the current session, revision and original ordered membership against the live query, and verify that the proposed arrays preserve group membership. Unrelated stock or display edits can leave the order valid. A verified structural change or a definitive version or catalog conflict keeps the draft for review and applies the sticky stale warning. Cancel and deliberately reload before starting again.
+
+Submit one keyed PATCH with `expectedOrderVersion` and complete `categories` entries containing only `categoryId` and `productIds`. Include empty categories. A null ID is permitted only on a populated last entry. The reorder limit is 131,072 UTF-8 bytes. Ordinary keyed JSON remains bounded at 8,192 bytes. Reject unsafe revision increments before generating a key. The [decoder](../src/features/catalog/api/menu.ts) requires exactly the original revision plus one for an effective reorder. A mismatched receipt enters normal uncertainty recovery. Explicit retry uses the same bytes and key within the shared 23 h 59 min window. Cancel after ambiguity retains the cross-tab write restriction.
+
+Keep the blocker through cancellation and the authoritative menu GET. A replay can return an older receipt. Show one floating success Toast after the read settles or pauses, even if the view needs a GET-only retry. A failed local commit uses the same verified repair path with the menu key.
+
+## Menu capacity
+
+Only a trusted first 422 `MENU_CAPACITY_EXCEEDED` for category creation, enabled product creation or enabling an existing product opens the [capacity Alert](../src/features/catalog/pages/CatalogPage.tsx). Close loading and keep the original editor underneath. Select the localized explanation from the captured resource. Supply only **OK** in the footer. Close and Escape also dismiss it. Preserve focus, draft, version and any confirmed upload key. Do not add an inline error, error Toast or automatic retry. A corrected save uses a fresh action key and reuses the confirmed image for the unchanged file.
+
+A rejection after an ambiguous attempt still requires reconciliation. Keep possible image references protected. A concurrent 409 follows conflict handling. A 503 alone establishes no capacity diagnosis.
+
 ## Product and media outcomes
 
-Apply the same admission, sticky conflict, uncertainty, GET-only repair and Toast rules to both tabs. Check the latest confirmed idle list row and its manual flag for inline availability. Use the default product list for a confirmed local repair of that action. A successful switch refreshes the list without opening an editor. A rejected edit keeps the draft and its original version. Duplicate product names are allowed.
+Apply the same admission, sticky conflict, uncertainty, GET-only repair and Toast rules across Catalog. Check the latest confirmed idle list row and its manual flag for inline availability. For a confirmed local repair of that action, verify the complete menu from Menú or the default product list from Todos. A successful switch refreshes the list without opening an editor. A rejected edit keeps the draft and its original version. Duplicate product names are allowed.
 
 [ProductImage](../src/features/catalog/components/ProductImage.tsx) keeps the stored association while its private preview loads or fails. Retry only reads and decodes the preview. An authorized editor can still select a replacement or explicitly remove the image. Both actions change the draft. Removing a local replacement or restoring a cleared image returns to the original association. Cancel discards unsaved changes. Unrelated edits omit `imageKey`. Preview failure alone never authorizes cleanup.
 
@@ -90,13 +110,14 @@ Use optional localized loading `title` and `description` on OperationFeedback. W
 
 The [API client's](../src/shared/api/client.ts) opt-in `prepareWrite` validates the [keyed contracts](../src/shared/api/keyed.ts). It serializes once and returns a frozen method and `send(signal)` with a private URL, body, decoder, timeout, fixed success status and one Web Crypto UUID v4. The hook handles preparation and dispatch. Feature code should not keep a separate sender. Never put credentials or session data in a draft. The browser supplies cookies and Origin. Callers cannot supply headers or keys.
 
-| Method | Path and input                                                        | Required success                                      |
-| ------ | --------------------------------------------------------------------- | ----------------------------------------------------- |
-| POST   | `/api/v1/admin/categories` or `/api/v1/admin/products` with JSON only | 201 and a valid JSON document                         |
-| PATCH  | Same collection plus `/{id}` with JSON including `expectedVersion`    | 200 and a valid JSON document                         |
-| DELETE | Same item path with one `expectedVersion` query value and no body     | 204 with empty content, declared by `decode: "empty"` |
-| POST   | `/api/v1/admin/media` with one optimized multipart file               | 201 and a correlated upload document                  |
-| DELETE | `/api/v1/admin/media/{key}` without body or query                     | 204 with empty content                                |
+| Method | Path and input                                                             | Required success                                      |
+| ------ | -------------------------------------------------------------------------- | ----------------------------------------------------- |
+| POST   | `/api/v1/admin/categories` or `/api/v1/admin/products` with JSON only      | 201 and a valid JSON document                         |
+| PATCH  | Same collection plus `/{id}` with JSON including `expectedVersion`         | 200 and a valid JSON document                         |
+| DELETE | Same item path with one `expectedVersion` query value and no body          | 204 with empty content, declared by `decode: "empty"` |
+| PATCH  | `/api/v1/admin/menu/order` with the full ordered IDs and original revision | 200 with correlated `data.orderVersion` only          |
+| POST   | `/api/v1/admin/media` with one optimized multipart file                    | 201 and a correlated upload document                  |
+| DELETE | `/api/v1/admin/media/{key}` without body or query                          | 204 with empty content                                |
 
 The transport allowlist checks the method, exact path, resource ID, body and query placement, version and success contract before generating a key or fetching. Item paths must match [category preflight](../../orient-system-be/apps/api/src/modules/catalog/presentation/routes.ts) for the browser to send `Idempotency-Key`. The [Catalog ID schema](../../orient-system-be/packages/contracts/catalog.ts) validates before lowercasing. Zod 4.6.7 accepts versions 1–8 with variant digit 8, 9, A or B in either case, Nil and lowercase Max. Access accepts Max in either case. Generated keys always require UUID v4.
 

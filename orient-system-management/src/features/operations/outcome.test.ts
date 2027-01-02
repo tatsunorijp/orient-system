@@ -130,3 +130,50 @@ test("limits media conflicts to that resource and never settles earlier uncertai
     failedAttempt("DELETE", error("VERSION_CONFLICT"), false, "media").phase,
   ).toBe("recovery");
 });
+
+test("capacity is definitive only on the first trusted category create or product POST/PATCH", () => {
+  const error = new ApiError(
+    "http",
+    422,
+    "MENU_CAPACITY_EXCEEDED",
+    "request",
+    undefined,
+    "application",
+  );
+  for (const resource of ["category", "product", "menu", "media"] as const)
+    for (const method of ["POST", "PATCH", "DELETE"] as const) {
+      const valid =
+        resource === "category"
+          ? method === "POST"
+          : resource === "product" && method !== "DELETE";
+      expect(failedAttempt(method, error, false, resource).phase).toBe(
+        valid ? "rejected" : "recovery",
+      );
+      expect(failedAttempt(method, error, true, resource).phase).toBe(
+        valid ? "needsReconciliation" : "recovery",
+      );
+    }
+  expect(
+    failedAttempt(
+      "POST",
+      new ApiError("http", 422, error.code, "request", undefined, "native"),
+      false,
+      "product",
+    ).phase,
+  ).toBe("recovery");
+  expect(
+    failedAttempt(
+      "PATCH",
+      new ApiError(
+        "http",
+        404,
+        "NOT_FOUND",
+        "request",
+        undefined,
+        "application",
+      ),
+      false,
+      "menu",
+    ).phase,
+  ).toBe("recovery");
+});

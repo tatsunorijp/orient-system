@@ -1,3 +1,4 @@
+import { Spinner } from "./Spinner";
 import {
   useLayoutEffect,
   useRef,
@@ -161,21 +162,7 @@ export function LoadingModal({
       aria-describedby={description ? id + "-description" : undefined}
       onCancel={(event) => event.preventDefault()}
     >
-      <svg
-        aria-hidden="true"
-        width="40"
-        height="40"
-        viewBox="0 0 40 40"
-        fill="none"
-        strokeWidth="3"
-      >
-        <circle cx="20" cy="20" r="18.5" stroke="var(--border)" />
-        <path
-          d="M20 1.5 A18.5 18.5 0 0 1 38.5 20"
-          stroke="var(--focus)"
-          strokeLinecap="round"
-        />
-      </svg>
+      <Spinner size={40} />
       <div role="status" className="mt-4 grid gap-2">
         <h2 ref={heading} id={id} className="text-heading-3" tabIndex={-1}>
           {title}

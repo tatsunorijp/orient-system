@@ -10,6 +10,7 @@ const categoryDetails = [...categories, "detail"] as const;
 
 export const catalogKeys = {
   root,
+  menu: [...root, "menu"] as const,
   products,
   productLists: [...products, "list"] as const,
   productList: (query: ProductQuery) =>

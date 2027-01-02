@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Tabs } from "../../../design-system";
+import { MenuPanel } from "../components/MenuPanel";
+import { menuCopy } from "../menuCopy";
+import { Alert, Tabs } from "../../../design-system";
 import { useApiClient } from "../../../shared/api/context";
 import { usePrivateGeneration, type roles } from "../../auth";
 import { OperationFeedback } from "../../operations";
@@ -12,11 +14,20 @@ import { CatalogToast } from "../components/CatalogToast";
 import { CategoriesPanel } from "../components/CategoryList";
 import { productCopy } from "../productCopy";
 import { catalogCopy as copy } from "../copy";
-import { useCatalogWorkflow } from "../hooks/useCatalogWorkflow";
+import {
+  useCatalogWorkflow,
+  type CatalogTab,
+} from "../hooks/useCatalogWorkflow";
+import { PreviewProvider } from "../hooks/previews";
 import "./catalog.css";
 
+const tabs = [
+  ["menu", copy.menu],
+  ["products", copy.allProducts],
+  ["categories", copy.categories],
+] as const;
 export function CatalogPage({ role }: { role: keyof typeof roles }) {
-  const [selected, setSelected] = useState("products");
+  const [selected, setSelected] = useState<CatalogTab>("menu");
   const api = useApiClient();
   const client = useQueryClient();
   const generation = usePrivateGeneration(client);
@@ -25,12 +36,13 @@ export function CatalogPage({ role }: { role: keyof typeof roles }) {
     setInstallation({ api, client, epoch: installation.epoch + 1 });
   if (generation === undefined) return null;
   return (
-    <Catalog
-      key={[installation.epoch, generation, role].join(":")}
-      selected={selected}
-      setSelected={setSelected}
-      canWrite={role === "admin" || role === "owner"}
-    />
+    <PreviewProvider key={[installation.epoch, generation, role].join(":")}>
+      <Catalog
+        selected={selected}
+        setSelected={setSelected}
+        canWrite={role === "admin" || role === "owner"}
+      />
+    </PreviewProvider>
   );
 }
 
@@ -40,10 +52,10 @@ function Catalog({
   setSelected,
 }: {
   canWrite: boolean;
-  selected: string;
-  setSelected: (id: string) => void;
+  selected: CatalogTab;
+  setSelected: (id: CatalogTab) => void;
 }) {
-  const workflow = useCatalogWorkflow(canWrite, selected === "categories");
+  const workflow = useCatalogWorkflow(canWrite, selected);
   return (
     <div className="catalog-page grid min-w-0 gap-4">
       <h1 className="text-heading-1">{copy.products}</h1>
@@ -51,7 +63,10 @@ function Catalog({
         label={copy.sections}
         value={selected}
         onChange={(value) => {
+          const tab = tabs.find(([id]) => id === value);
           if (
+            tab &&
+            !workflow.draft &&
             !workflow.editor &&
             !workflow.busy &&
             !workflow.repair &&
@@ -59,43 +74,33 @@ function Catalog({
           ) {
             workflow.dismiss();
             workflow.clearError();
-            setSelected(value);
+            setSelected(tab[0]);
           }
         }}
-        tabs={[
-          { id: "menu", label: copy.menu, disabled: true, panel: null },
-          {
-            id: "products",
-            label: copy.allProducts,
-            panel: selected === "products" && (
-              <>
-                {(workflow.warning || workflow.cleanupWarning) && (
-                  <div className="mt-4">
-                    <CatalogNotice workflow={workflow} />
-                  </div>
-                )}
+        tabs={tabs.map(([id, label]) => ({
+          id,
+          label,
+          disabled: !!workflow.draft && id !== "menu",
+          panel: selected === id && (
+            <>
+              {(workflow.warning || workflow.cleanupWarning) && (
+                <div className="mt-4">
+                  <CatalogNotice workflow={workflow} />
+                </div>
+              )}
+              {id === "menu" ? (
+                <MenuPanel workflow={workflow} canWrite={canWrite} />
+              ) : id === "products" ? (
                 <ProductsPanel workflow={workflow} canWrite={canWrite} />
-              </>
-            ),
-          },
-          {
-            id: "categories",
-            label: copy.categories,
-            panel: selected === "categories" && (
-              <>
-                {workflow.warning && (
-                  <div className="mt-4">
-                    <CatalogNotice workflow={workflow} />
-                  </div>
-                )}
+              ) : (
                 <CategoriesPanel workflow={workflow} canWrite={canWrite} />
-              </>
-            ),
-          },
-        ]}
+              )}
+            </>
+          ),
+        }))}
       />
       {workflow.editor ? (
-        selected === "products" ? (
+        workflow.editor.resource === "product" ? (
           <ProductEditor workflow={workflow} />
         ) : (
           <CategoryEditor workflow={workflow} />
@@ -108,6 +113,16 @@ function Catalog({
             dismiss={workflow.dismiss}
           />
         )
+      )}
+      {workflow.capacity && !workflow.loading && (
+        <Alert
+          open
+          title={menuCopy.capacity}
+          description={workflow.capacity}
+          closeLabel={copy.close}
+          onClose={workflow.dismissCapacity}
+          action={{ label: menuCopy.ok, onClick: workflow.dismissCapacity }}
+        />
       )}
       <OperationFeedback
         {...workflow.operation}

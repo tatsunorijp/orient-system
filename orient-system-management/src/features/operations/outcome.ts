@@ -23,7 +23,8 @@ function rejection(
       if (code === "FORBIDDEN" || code === "CSRF_INVALID") return code;
       break;
     case 404:
-      if (method !== "POST" && code === "NOT_FOUND") return code;
+      if (resource !== "menu" && method !== "POST" && code === "NOT_FOUND")
+        return code;
       break;
     case 409:
       if (
@@ -51,6 +52,12 @@ function rejection(
       if (method !== "DELETE" && code === "UNSUPPORTED_MEDIA_TYPE") return code;
       break;
     case 422:
+      if (
+        code === "MENU_CAPACITY_EXCEEDED" &&
+        ((resource === "category" && method === "POST") ||
+          (resource === "product" && method !== "DELETE"))
+      )
+        return code;
       if (code === "VALIDATION_ERROR") return code;
   }
 }

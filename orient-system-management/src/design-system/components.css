@@ -476,7 +476,7 @@
     margin-inline: auto;
   }
   @media (prefers-reduced-motion: no-preference) {
-    [data-ui="loading-modal"] svg {
+    [data-ui="spinner"] {
       animation: var(--animate-spin);
     }
   }

@@ -14,7 +14,7 @@ import {
 export interface CategoryDTO extends CatalogItem {
   productCount: number;
 }
-function isCategory(value: unknown): value is CategoryDTO {
+export function isCategory(value: unknown): value is CategoryDTO {
   if (
     !hasFields(value, [
       "id",
