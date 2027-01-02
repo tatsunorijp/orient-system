@@ -102,6 +102,7 @@ function ProductRow({ row, workflow }: { row: ProductDTO } & Props) {
                 method: "PATCH",
                 id: row.id,
                 expectedVersion: row.version,
+                oldKey: row.imageKey,
                 changes: { menu: { isAvailable: !manual } },
               })
             }

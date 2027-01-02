@@ -46,6 +46,7 @@ export const productCopy = {
   select: "Cargar imagen",
   remove: "Quitar imagen",
   restore: "Restaurar imagen original",
+  previewLoading: "Cargando imagen…",
   previewError: "No se pudo cargar la imagen.",
   invalidImage:
     "Elegí una imagen fija JPEG, PNG o WebP de hasta 20 MiB, 8192 px por lado y 32 megapíxeles.",

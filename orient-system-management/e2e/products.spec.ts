@@ -117,6 +117,80 @@ async function start(page: Page) {
 }
 for (const theme of ["light", "dark"] as const) {
   test(
+    "repairs an undecodable private preview locally in " + theme,
+    async ({ page }, info) => {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.setViewportSize({ width: 320, height: 720 });
+      const { calls } = await start(page);
+      const media: Route[] = [];
+      await page.route(base + "media**", (route) => {
+        media.push(route);
+      });
+      await button(page, "Editar Green tea").click();
+      await expect.poll(() => calls.length).toBe(1);
+      const detail = calls[0];
+      if (!detail) throw Error();
+      await reply(detail, 200, {
+        data: {
+          ...product,
+          imageKey: key,
+          imageUrl: apiBaseUrl + "/api/v1/public/media/" + key,
+        },
+      });
+      const picker = page.locator("input[type=file]");
+      const remove = button(page, "Quitar imagen");
+      await expect(page.getByText("Cargando imagen…")).toBeVisible();
+      await idle(page);
+      await expect(picker).toBeEnabled();
+      await expect(remove).toBeEnabled();
+      await expect.poll(() => media.length).toBe(1);
+      const preview = media[0];
+      if (!preview) throw Error();
+      await preview.fulfill({
+        status: 200,
+        headers: {
+          "Access-Control-Allow-Origin": new URL(page.url()).origin,
+          "Access-Control-Allow-Credentials": "true",
+        },
+        contentType: "image/png",
+        body: "invalid image",
+      });
+      const error = page.getByText("No se pudo cargar la imagen.");
+      await expect(error).toBeVisible();
+      await expect(button(page, "Guardar cambios")).toBeDisabled();
+      await error.evaluate((node) => node.scrollIntoView({ block: "center" }));
+      await expect(button(page, "Reintentar")).toBeInViewport();
+      await expect(remove).toBeInViewport();
+      await remove.focus();
+      await page.screenshot({
+        path: info.outputPath("preview-" + theme + ".png"),
+      });
+      await remove.press("Space");
+      await expect(picker).toBeFocused();
+      await expect(button(page, "Guardar cambios")).toBeEnabled();
+      await button(page, "Restaurar imagen original").click();
+      await expect.poll(() => media.length).toBe(2);
+      const restored = media[1];
+      if (!restored) throw Error();
+      await reply(restored, 503, {
+        error: {
+          code: "SERVICE_UNAVAILABLE",
+          requestId: id,
+          message: "Unavailable",
+        },
+      });
+      await expect(error).toBeVisible();
+      await choose(page, "image/png", 64, 32);
+      expect(await inspect(page)).toMatchObject({ width: 64, height: 32 });
+      await expect(error).toHaveCount(0);
+      await button(page, "Cancelar").click();
+      expect(
+        [...calls, ...media].map((route) => route.request().method()),
+      ).toEqual(["GET", "GET", "GET"]);
+    },
+  );
+
+  test(
     "product rows, responsive overflow, detail controls and stock validation in " +
       theme,
     async ({ page }, info) => {

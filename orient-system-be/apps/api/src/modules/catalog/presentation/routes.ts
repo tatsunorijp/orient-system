@@ -18,6 +18,7 @@ import {
   updateCategoryInput,
 } from "../../../../../../packages/contracts/catalog.ts";
 import type { Bindings } from "../../../env.ts";
+import { maxManagerBodyBytes } from "../../../shared/manager.ts";
 import {
   HttpError,
   parseJson,
@@ -196,13 +197,36 @@ export function productRoutes(resolve: (env: Bindings) => Products) {
   return router;
 }
 
+// Wrangler can supply a stream even for a bodyless DELETE. Only EOF proves
+// emptiness, including when Content-Length is zero or the first chunk is empty.
+async function requireEmptyMediaBody(request: Request) {
+  const reader = request.body?.getReader();
+  try {
+    if (Number(request.headers.get("Content-Length")) > 0)
+      throw new HttpError("VALIDATION_ERROR");
+    if (!reader) return;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      if (value.byteLength > maxManagerBodyBytes)
+        throw new HttpError("FILE_TOO_LARGE");
+      if (value.byteLength) throw new HttpError("VALIDATION_ERROR");
+    }
+  } catch (error) {
+    void reader?.cancel().catch(() => {});
+    if (error instanceof HttpError) throw error;
+    throw new HttpError("VALIDATION_ERROR");
+  } finally {
+    reader?.releaseLock();
+  }
+}
+
 export function mediaRoutes(resolve: (env: Bindings) => Media) {
   const router = new Hono<AppEnv>();
   const detail = mediaUploadPath + "/:key";
-  function key(c: Context<AppEnv>) {
+  async function key(c: Context<AppEnv>) {
     validate(empty, writeQuery(c));
-    if (c.req.raw.body || Number(c.req.header("Content-Length")) > 0)
-      throw new HttpError("VALIDATION_ERROR");
+    await requireEmptyMediaBody(c.req.raw);
     const raw = new URL(c.req.url).pathname;
     return validate(imageKey, raw.slice(raw.lastIndexOf("/") + 1));
   }
@@ -210,7 +234,8 @@ export function mediaRoutes(resolve: (env: Bindings) => Media) {
     if (c.req.method !== "GET") throw new HttpError("NOT_FOUND");
     if (new URL(c.req.url).origin !== c.env.API_ORIGIN)
       throw new HttpError("SERVICE_UNAVAILABLE");
-    const image = await resolve(c.env).read(key(c), published);
+    const mediaKey = await key(c);
+    const image = await resolve(c.env).read(mediaKey, published);
     c.header("Cache-Control", "no-store");
     c.header("Content-Type", image.contentType);
     c.header("Content-Length", String(image.sizeBytes));
@@ -227,7 +252,8 @@ export function mediaRoutes(resolve: (env: Bindings) => Media) {
   });
   router.delete(detail, async (c) => {
     const context = mutation(c);
-    return writeResponse(c, await resolve(c.env).remove(context, key(c)));
+    const mediaKey = await key(c);
+    return writeResponse(c, await resolve(c.env).remove(context, mediaKey));
   });
   return router;
 }

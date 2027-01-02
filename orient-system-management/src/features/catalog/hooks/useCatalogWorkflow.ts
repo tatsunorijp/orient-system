@@ -383,6 +383,7 @@ export function useCatalogWorkflow(
           (row) =>
             row.id === intent.id &&
             row.version === intent.expectedVersion &&
+            row.imageKey === intent.oldKey &&
             row.menu?.isEnabled &&
             !row.menu.isAvailable === intent.changes.menu?.isAvailable,
         )
@@ -417,8 +418,7 @@ export function useCatalogWorkflow(
       live.fetchStatus === "idle" &&
       !live.isInvalidated &&
       live.data?.version === intent.expectedVersion &&
-      (intent.method === "DELETE" ||
-        live.data.imageKey === (intent.oldKey ?? null))
+      (intent.method === "DELETE" || live.data.imageKey === intent.oldKey)
     );
   }
 

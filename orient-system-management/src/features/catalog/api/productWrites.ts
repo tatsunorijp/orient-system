@@ -48,19 +48,17 @@ type Target = { id: string; expectedVersion: number };
 type FormChange = {
   changes: Changes;
   photo?: Blob;
-  oldKey?: string | null;
   inline?: never;
 };
+type ProductEdit = Target & { method: "PATCH"; oldKey: string | null };
 export type ProductIntent =
   | ({ method: "POST" } & FormChange)
-  | ({ method: "PATCH" } & Target & FormChange)
+  | (ProductEdit & FormChange)
   | ({
-      method: "PATCH";
       inline: true;
       changes: { menu: { isAvailable: boolean } };
       photo?: never;
-      oldKey?: never;
-    } & Target)
+    } & ProductEdit)
   | ({ method: "DELETE"; inline?: never; photo?: never } & Target);
 
 function price(text: string) {
@@ -143,12 +141,17 @@ export function validateProduct(
   const target = {
     changes,
     photo: d.photo ?? undefined,
-    oldKey: p?.imageKey,
   };
   const intent: ProductIntent | undefined =
     valid && changed
       ? p
-        ? { ...target, method: "PATCH", id: p.id, expectedVersion: p.version }
+        ? {
+            ...target,
+            method: "PATCH",
+            id: p.id,
+            expectedVersion: p.version,
+            oldKey: p.imageKey,
+          }
         : { ...target, method: "POST" }
       : undefined;
   return { errors, intent, unitChanged, stockQuantity, minimumStock };
@@ -169,6 +172,12 @@ export function productWrite(
       commit: () => commit(),
     };
   const json = { ...intent.changes, ...(imageKey && { imageKey }) };
+  // Capture the association once. An explicit null clears it, while omission
+  // on an edit preserves the verified detail or list row, even on replay.
+  const expectedImage =
+    json.imageKey === undefined && intent.method === "PATCH"
+      ? intent.oldKey
+      : (json.imageKey ?? null);
   if (intent.method === "POST")
     return {
       method: "POST",
@@ -177,7 +186,8 @@ export function productWrite(
       commit,
       decode(body) {
         const product = decodeProduct(body, origin);
-        if (product?.version === 1) return product;
+        if (product?.version === 1 && product.imageKey === expectedImage)
+          return product;
       },
     };
   const { id, expectedVersion } = intent;
@@ -188,7 +198,8 @@ export function productWrite(
     commit,
     decode(body) {
       const product = decodeProduct(body, origin);
-      if (product?.id === id) return product;
+      if (product?.id === id && product.imageKey === expectedImage)
+        return product;
     },
   };
 }

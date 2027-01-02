@@ -5,12 +5,18 @@ import {
   decodeProduct,
   getProduct,
   listProducts,
+  mediaUrl,
   productParams,
   quantity,
   stockStatus,
   type ProductDTO,
 } from "./products";
-import { draftFor, productWrite, validateProduct } from "./productWrites";
+import {
+  draftFor,
+  productWrite,
+  validateProduct,
+  type ProductIntent,
+} from "./productWrites";
 import { uploadImage } from "./media";
 const origin = "https://api.example.com";
 const api = createApiClient({ apiBaseUrl: origin });
@@ -148,6 +154,7 @@ test("correlates the product query, response status, list window and detail or p
       method: "PATCH",
       id: other,
       expectedVersion: 2,
+      oldKey: null,
       changes: { salePrice: 0 },
     },
     origin,
@@ -157,6 +164,67 @@ test("correlates the product query, response status, list window and detail or p
   if (write.method === "DELETE") throw Error();
   expect(write.decode({ data: product })).toBeUndefined();
 });
+test("correlates canonical product receipts with the captured image, including omission and explicit removal", () => {
+  const receipt = (imageKey: string | null, version = 1) => ({
+    data: {
+      ...product,
+      version,
+      imageKey,
+      imageUrl: imageKey && mediaUrl(origin, imageKey),
+    },
+  });
+  function decoder(intent: ProductIntent, uploaded?: string) {
+    const action = productWrite(intent, origin, uploaded, () => undefined);
+    if (action.method === "DELETE") throw Error();
+    return action.decode;
+  }
+  const create = { method: "POST", changes: { name: product.name } } as const;
+  for (const changes of [
+    create.changes,
+    { ...create.changes, imageKey: null },
+  ]) {
+    const decode = decoder({ ...create, changes });
+    expect(decode(receipt(null))).toEqual(receipt(null).data);
+    expect(decode(receipt(id))).toBeUndefined();
+  }
+  const post = decoder(create, other);
+  expect(post(receipt(other))).toEqual(receipt(other).data);
+  expect(post(receipt(other, 2))).toBeUndefined();
+  expect(post(receipt(id))).toBeUndefined();
+  expect(post(receipt(null))).toBeUndefined();
+
+  const edit: ProductIntent = {
+    method: "PATCH",
+    id,
+    expectedVersion: 2,
+    oldKey: id,
+    changes: { salePrice: 0 },
+  };
+  const replace = decoder(edit, other);
+  const clear = decoder({ ...edit, changes: { imageKey: null } });
+  const unchanged = decoder(edit);
+  edit.oldKey = null;
+  edit.changes.imageKey = null;
+  expect(replace(receipt(other, 3))).toEqual(receipt(other, 3).data);
+  expect(replace(receipt(id, 3))).toBeUndefined();
+  expect(replace(receipt(null, 3))).toBeUndefined();
+  expect(clear(receipt(null, 3))).toEqual(receipt(null, 3).data);
+  expect(clear(receipt(id, 3))).toBeUndefined();
+  expect(unchanged(receipt(id, 3))).toEqual(receipt(id, 3).data);
+  expect(unchanged(receipt(other, 3))).toBeUndefined();
+  expect(unchanged(receipt(null, 3))).toBeUndefined();
+  const inline = decoder({
+    method: "PATCH",
+    inline: true,
+    id,
+    expectedVersion: 2,
+    oldKey: null,
+    changes: { menu: { isAvailable: false } },
+  });
+  expect(inline(receipt(null, 3))).toEqual(receipt(null, 3).data);
+  expect(inline(receipt(other, 3))).toBeUndefined();
+});
+
 test("traverses all category pages once without q, refuses drift, duplicates, runaway totals and cancellation", async () => {
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);

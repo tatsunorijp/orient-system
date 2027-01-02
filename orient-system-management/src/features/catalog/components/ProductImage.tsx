@@ -99,7 +99,9 @@ export function ProductImage({
         selectLabel={copy.select}
         removeLabel={copy.remove}
         accept="image/jpeg,image/png,image/webp"
-        disabled={disabled || !!(key && !src)}
+        disabled={disabled}
+        hasImage={!!key}
+        hint={key && query.isFetching ? copy.previewLoading : undefined}
         error={
           error ? copy.invalidImage : failed ? copy.previewError : undefined
         }

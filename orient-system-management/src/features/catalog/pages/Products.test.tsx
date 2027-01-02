@@ -49,6 +49,11 @@ const product: ProductDTO = {
   imageUrl: null,
 };
 const imageUrl = origin + "/api/v1/public/media/" + key;
+const original = {
+  ...product,
+  imageKey: "original.png",
+  imageUrl: origin + "/api/v1/public/media/original.png",
+};
 const photo = new Blob(["image"], { type: "image/webp" });
 const upload = () =>
   Response.json(
@@ -72,6 +77,7 @@ const detail = (data: ProductDTO, status = 200) =>
 const btn = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => fireEvent.click(btn(name));
 const input = () => screen.getByRole("textbox", { name: common.name });
+const picker = () => screen.getByLabelText(copy.image);
 const fill = (value: string) =>
   fireEvent.change(input(), { target: { value } });
 const idle = () =>
@@ -85,9 +91,9 @@ function select() {
     target: { files: [new File(["sample"], "sample.png")] },
   });
 }
-function deferred() {
-  let resolve: (response: Response) => void = () => undefined;
-  const promise = new Promise<Response>((done) => {
+function deferred<T = Response>() {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((done) => {
     resolve = done;
   });
   return { promise, resolve };
@@ -173,7 +179,7 @@ async function create() {
 }
 test("user inspects the fresh full product and disabled stock configuration without a submit path", async () => {
   const { writes, editor, reads } = start("user", {
-    ...product,
+    ...original,
     inventory: {
       isEnabled: false,
       unit: "kg",
@@ -182,6 +188,7 @@ test("user inspects the fresh full product and disabled stock configuration with
     },
     stockStatus: "not_tracked",
   });
+  vi.mocked(images.verifyPreview).mockRejectedValueOnce(Error());
   await screen.findByText("Tea");
   await idle();
   expect(screen.getByRole("switch")).toBeDisabled();
@@ -193,6 +200,12 @@ test("user inspects the fresh full product and disabled stock configuration with
   expect(screen.getByDisplayValue("1.001")).toHaveAttribute("readonly");
   expect(screen.getByDisplayValue("30")).toHaveAttribute("readonly");
   expect(document.querySelector("form")).toBeNull();
+  await screen.findByText(copy.previewError);
+  expect(picker()).toBeDisabled();
+  expect(btn(copy.remove)).toBeDisabled();
+  select();
+  click(copy.remove);
+  expect(images.optimizeImage).not.toHaveBeenCalled();
   expect(
     editor.mock.lastCall?.[0].workflow.admitProduct({
       method: "DELETE",
@@ -203,7 +216,7 @@ test("user inspects the fresh full product and disabled stock configuration with
   expect(writes).not.toHaveBeenCalled();
 });
 test("pins the original version, requires real changes, keeps the draft after a conflict and blocks both tabs", async () => {
-  const { writes, payload, reads } = start();
+  const { writes, payload, reads } = start("admin", original);
   await screen.findByText("Tea");
   await idle();
   click("Editar Tea");
@@ -219,6 +232,8 @@ test("pins the original version, requires real changes, keeps the draft after a 
   await idle();
   expect(input()).toHaveValue("Tea break");
   expect(btn(common.remove)).toBeDisabled();
+  expect(picker()).toBeDisabled();
+  expect(btn(copy.remove)).toBeDisabled();
   expect(payload(0)).toEqual({ expectedVersion: 1, name: "Tea break" });
   click(common.cancel);
   fireEvent.click(screen.getByRole("tab", { name: common.categories }));
@@ -251,7 +266,7 @@ test("debounces product search for 500ms, clears immediately and never requests 
   expect(reads).toHaveLength(4);
 });
 test("only availability invalidates products alone, without optimistic state or a detail GET", async () => {
-  const { client, reads, writes, payload, state } = start();
+  const { client, reads, writes, payload, state } = start("admin", original);
   await screen.findByText("Tea");
   await idle();
   const delay = deferred();
@@ -264,7 +279,7 @@ test("only availability invalidates products alone, without optimistic state or 
     menu: { isAvailable: false },
   });
   state.row = {
-    ...product,
+    ...original,
     version: 2,
     menu: { isEnabled: true, isAvailable: false },
   };
@@ -317,7 +332,7 @@ test("retries the upload then the product independently and repairs a failed pos
 test.each(["reuse", "discard", "unknown"])(
   "retains a staged upload through rejection and permits only safe %s",
   async (mode) => {
-    const { writes, paths, keys, payload } = start();
+    const { writes, paths, keys, payload, state } = start();
     writes
       .mockResolvedValueOnce(upload())
       .mockResolvedValueOnce(failure(422, "VALIDATION_ERROR"));
@@ -332,7 +347,10 @@ test.each(["reuse", "discard", "unknown"])(
     } else {
       fill("Retry");
       if (mode === "unknown") writes.mockRejectedValueOnce(Error());
-      else writes.mockResolvedValueOnce(detail(product, 201));
+      else {
+        state.row = { ...product, name: "Retry", imageKey: key, imageUrl };
+        writes.mockResolvedValueOnce(detail(state.row, 201));
+      }
       click(common.submit);
       if (mode === "unknown") {
         await screen.findByText("Intentar de nuevo");
@@ -436,7 +454,9 @@ test("failed private preview only retries its GET and leaves the persisted key o
   await idle();
   click("Editar Tea");
   await screen.findByText(copy.previewError);
-  expect(screen.queryByText(copy.remove)).toBeNull();
+  expect(picker()).toBeEnabled();
+  expect(btn(copy.remove)).toBeEnabled();
+  expect(btn(common.save)).toBeDisabled();
   const before = reads.length;
   click(common.retry);
   await screen.findByRole("img");
@@ -449,6 +469,137 @@ test("failed private preview only retries its GET and leaves the persisted key o
   await screen.findByText(copy.success.PATCH);
   expect(paths()).toEqual(["products/" + id]);
   expect(payload(0)).toEqual({ name: "New", expectedVersion: 1 });
+});
+test.each(["replace", "clear"])(
+  "an unavailable preview allows a deliberate draft %s and retires only the verified displaced image",
+  async (mode) => {
+    const { writes, paths, payload, state, keys } = start("admin", original);
+    vi.mocked(images.verifyPreview).mockRejectedValueOnce(Error());
+    await screen.findByText("Tea");
+    await idle();
+    click("Editar Tea");
+    await screen.findByText(copy.previewError);
+    const replace = mode === "replace";
+    if (replace) {
+      select();
+      await screen.findByRole("img");
+      await idle();
+      writes.mockResolvedValueOnce(upload());
+    } else {
+      click(copy.remove);
+      expect(btn(copy.restore)).toBeEnabled();
+    }
+    expect(screen.queryByText(copy.previewError)).toBeNull();
+    expect(writes).not.toHaveBeenCalled();
+    const save = deferred();
+    writes
+      .mockReturnValueOnce(save.promise)
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    click(common.save);
+    const requests = [...(replace ? ["media"] : []), "products/" + id];
+    await waitFor(() => expect(paths()).toEqual(requests));
+    expect(payload(requests.length - 1)).toEqual({
+      expectedVersion: 1,
+      imageKey: replace ? key : null,
+    });
+    state.row = {
+      ...product,
+      version: 2,
+      ...(replace && { imageKey: key, imageUrl }),
+    };
+    save.resolve(detail(state.row));
+    await screen.findByText(copy.success.PATCH);
+    await idle();
+    expect(paths()).toEqual([...requests, "media/" + original.imageKey]);
+    expect(writes.mock.lastCall?.[1].method).toBe("DELETE");
+    expect(new Set(keys()).size).toBe(requests.length + 1);
+    expect(btn(common.save)).toBeDisabled();
+  },
+);
+
+test("a pending preview never blocks clearing, restoration or cancelling the draft", async () => {
+  const { reads, writes } = start("admin", original);
+  const pending = deferred<Blob>();
+  vi.mocked(images.verifyPreview)
+    .mockReturnValueOnce(pending.promise)
+    .mockRejectedValueOnce(Error());
+  await screen.findByText("Tea");
+  await idle();
+  click("Editar Tea");
+  await screen.findByText(copy.previewLoading);
+  await idle();
+  expect(picker()).toBeEnabled();
+  click(copy.remove);
+  expect(btn(common.save)).toBeEnabled();
+  click(copy.restore);
+  await screen.findByText(copy.previewError);
+  await act(async () => pending.resolve(photo));
+  expect(screen.queryByRole("img")).toBeNull();
+  expect(screen.getByText(copy.previewError)).toBeVisible();
+  expect(btn(common.save)).toBeDisabled();
+  click(copy.remove);
+  click(common.cancel);
+  click("Editar Tea");
+  await screen.findByRole("img");
+  expect(btn(common.save)).toBeDisabled();
+  expect(reads.filter((path) => path.startsWith("media/"))).toEqual(
+    Array(3).fill("media/" + original.imageKey),
+  );
+  expect(writes).not.toHaveBeenCalled();
+});
+
+test("a mismatched PATCH receipt retries only the exact product request and opens fresh detail after historical replay", async () => {
+  const { writes, paths, payload, keys, state } = start("admin", original);
+  await screen.findByText("Tea");
+  await idle();
+  click("Editar Tea");
+  await screen.findByRole("img");
+  select();
+  await idle();
+  await waitFor(() => expect(btn(common.save)).toBeEnabled());
+  writes
+    .mockResolvedValueOnce(upload())
+    .mockResolvedValueOnce(detail({ ...original, version: 2 }))
+    .mockResolvedValueOnce(
+      detail({ ...product, version: 2, imageKey: key, imageUrl }),
+    );
+  click(common.save);
+  await screen.findByText("Intentar de nuevo");
+  expect(screen.queryByText(copy.success.PATCH)).toBeNull();
+  expect(paths()).toEqual(["media", "products/" + id]);
+  expect(payload(1)).toEqual({ expectedVersion: 1, imageKey: key });
+  expect(picker()).toBeDisabled();
+  expect(btn(copy.remove)).toBeDisabled();
+  state.row = { ...original, version: 3, name: "Latest" };
+  click("Intentar de nuevo");
+  await screen.findByDisplayValue("Latest");
+  await screen.findByText(copy.success.PATCH);
+  await idle();
+  expect(paths()).toEqual(["media", "products/" + id, "products/" + id]);
+  expect(keys()[1]).not.toBe(keys()[0]);
+  expect(keys()[2]).toBe(keys()[1]);
+  expect(writes.mock.calls[2]?.[1].body).toBe(writes.mock.calls[1]?.[1].body);
+  expect(btn(common.save)).toBeDisabled();
+});
+
+test("cancelling recovery after a mismatched POST never abandons the possibly associated upload", async () => {
+  const { writes, paths } = start();
+  writes
+    .mockResolvedValueOnce(upload())
+    .mockResolvedValueOnce(detail(product, 201));
+  await create();
+  const retry = await screen.findByText("Intentar de nuevo");
+  const dialog = retry.closest("dialog");
+  if (!dialog) throw Error();
+  fireEvent.click(within(dialog).getByText(common.cancel));
+  await screen.findAllByText(common.uncertain);
+  await idle();
+  expect(screen.queryByText(copy.success.POST)).toBeNull();
+  expect(picker()).toBeDisabled();
+  expect(btn(copy.remove)).toBeDisabled();
+  click(common.cancel);
+  expect(btn(copy.create)).toBeDisabled();
+  expect(paths()).toEqual(["media", "products"]);
 });
 test("confirms the persisted name and version, cancels both prefixes before invalidating, and never deletes historical media", async () => {
   const { reads, paths, writes, client } = start("admin", {

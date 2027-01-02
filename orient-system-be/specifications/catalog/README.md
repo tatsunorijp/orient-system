@@ -6,11 +6,11 @@ Catalog supports independent restaurant installations: one product can be a menu
 
 ## Read by task
 
-| File                                          | Use                                                     |
-| --------------------------------------------- | ------------------------------------------------------- |
-| [Models](Models.md)                           | Shared domain objects, persistence and invariants       |
-| [Contracts](Contracts.md)                     | Shared boundary contracts and planned endpoint map      |
-| [Testing](Testing.md)                         | Catalog regression index                                |
+| File                      | Use                                                |
+| ------------------------- | -------------------------------------------------- |
+| [Models](Models.md)       | Shared domain objects, persistence and invariants  |
+| [Contracts](Contracts.md) | Shared boundary contracts and planned endpoint map |
+| [Testing](Testing.md)     | Catalog regression index                           |
 
 Read the root and backend AGENTS.md first. Consult the backend README and permanent documents only as relevant. Use [decision 004](../../documents/004-catalog-persistence.md) for persistence, [decision 005](../../documents/005-idempotency.md) for durable idempotency, the [API contract](../../documents/API-Contract.md) for exposed operations and the [testing guide](../../documents/testing.md) for verification. Do not expand AGENTS.md into a second feature specification or inspect unrelated Manager references.
 

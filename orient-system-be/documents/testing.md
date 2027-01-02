@@ -93,6 +93,12 @@ Run `pnpm test tests/media- tests/catalog-migrations.test.ts tests/staging.test.
 
 These tests verify local behavior, including R2 conditional creation and provider checksums in the emulator. They cannot establish remote timing, retention cost, effective Access policies, bucket privacy or production capacity. Repeat the [release checks](staging.md) under separate authorization.
 
+### Bodyless media requests over HTTPS
+
+Run `pnpm test tests/media-http.test.ts tests/media-products.test.ts` for the direct regression. The shared GET and DELETE validator accepts a missing stream or EOF after zero bytes, including empty chunks. A zero length header does not prove emptiness. Check cancellation on the first nonempty chunk, interrupted input, the 8192-byte Manager limit, strict keys and queries, and identical authorization on replay. The direct D1/R2 tests check historical references, one deletion audit and empty completion, zero storage access on DELETE and replay, and separate scheduled removal.
+
+Also repeat the [Manager HTTPS exercise](../../orient-system-management/documents/testing.md#local-product-acceptance) with `./dev --servers` in an isolated checkout. Direct Worker calls can omit the empty stream supplied by Wrangler's HTTP transport. On the FE-05 correction to `97e694b`, a referenced DELETE returned 409 and unreferenced requests and matching replays returned 204. Across two HTTP client runs and two Chromium runs, disposable D1 held 12 distinct retirements, 12 deletion audits and 12 empty 204 completions. Six matching HTTP client replays added no audits or completions. This is local transport evidence only.
+
 ### BE-05 local verification
 
 On 2027-01-01 the final focused run passed **106 tests in nine files**. The first default-parallel coverage run timed out in a combined MIME case and the existing PROD-16 rollback case. After separating unsupported bytes from misleading MIME, `pnpm coverage` passed 402 of 403 tests with only PROD-16 timing out at five seconds. The full `pnpm coverage --maxWorkers=4` run passed **403 tests in 37 files** with the original timeouts and coverage floors.
