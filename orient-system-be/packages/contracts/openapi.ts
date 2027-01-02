@@ -271,6 +271,7 @@ const catalogJson = [
   "UNSUPPORTED_MEDIA_TYPE",
 ] as const;
 const categoryJson = [...catalogJson, "CATEGORY_NAME_CONFLICT"] as const;
+const menuAdmission = `The complete menu supports ${maxMenuEntities} active categories (including empty ones) and enabled active products combined, regardless of stock or availability. Uncategorized products count without an extra group. A full menu gives 422 VALIDATION_ERROR. A lost admission race gives 409 CATALOG_CONFLICT. Authorized replay precedes this check.`;
 const categoryBody = (input: z.ZodType, minProperties: number) => ({
   required: true,
   description:
@@ -498,8 +499,7 @@ export const openapi = {
       },
       post: {
         operationId: "createCategory",
-        description:
-          "Owner or admin only. Append a category with a unique active normalized name. Description defaults to null. No query fields.",
+        description: `Owner or admin only. Append a category with a unique active normalized name. Description defaults to null. No query fields. Each new category needs one menu slot. ${menuAdmission}`,
         parameters: [origin, key],
         requestBody: categoryBody(createCategoryInput, 1),
         responses: {
@@ -587,8 +587,7 @@ export const openapi = {
       },
       post: {
         operationId: "createProduct",
-        description:
-          "Owner or admin only. No query fields. Repeated names allowed. Omitted nullable fields and configurations default to null. First menu availability defaults to true and minimum stock to null.",
+        description: `Owner or admin only. No query fields. Repeated names allowed. Omitted nullable fields and configurations default to null. First menu availability defaults to true and minimum stock to null. Only creation with menu.isEnabled true needs a menu slot. ${menuAdmission}`,
         parameters: [origin, key],
         requestBody: productBody(createProductInput),
         responses: { ...failures(catalogJson), 201: success(productResponse) },
@@ -607,8 +606,7 @@ export const openapi = {
       },
       patch: {
         operationId: "updateProduct",
-        description:
-          "Owner or admin only. No query fields. Require expectedVersion and at least one change. Nested changes must be nonempty. Omission preserves values. Disable to retain configuration, null cannot remove it. First configuration requires isEnabled and, for inventory, unit and stockQuantity. Availability defaults to true and minimum to null. Changing unit requires explicit stockQuantity and minimumStock, plus purchasePrice if previously set. Unchanged values preserve version and time.",
+        description: `Owner or admin only. No query fields. Require expectedVersion and at least one change. Nested changes must be nonempty. Omission preserves values. Disable to retain configuration, null cannot remove it. First configuration requires isEnabled and, for inventory, unit and stockQuantity. Availability defaults to true and minimum to null. Changing unit requires explicit stockQuantity and minimumStock, plus purchasePrice if previously set. Unchanged values preserve version and time. Only enabling absent or disabled menu membership needs a menu slot. Edits, moves of enabled members and disabling remain possible even above capacity. ${menuAdmission}`,
         parameters: [origin, resourceId, key],
         requestBody: productBody(updateProductInput),
         responses: {

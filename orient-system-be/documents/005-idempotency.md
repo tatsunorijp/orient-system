@@ -53,6 +53,10 @@ All generated statements count, including authorization, expiry, assertions, aud
 
 [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) include 100 parameters, 100,000 SQL bytes, a 2,000,000-byte string or row and a 30-second query duration. D1 counts a batch as one invocation query and applies statement limits individually. The stricter local budgets bound compilation, payload and serialized work while leaving room for the maximum snapshot and several set predicates. Separate local D1 tests exercise the 64-statement boundary and a single batch of two 10,000-row inserts. These are technical ceilings, independent of restaurant policy. They do not predict remote latency, scans, indexes, trigger work or wire encoding. Review query plans, input cardinality and operational cost for each adapter. Reject oversized plans without partial commits.
 
+## Menu admission on category and product writes
+
+Authorized replay precedes [menu admission](004-catalog-persistence.md#menu-admission). Category creation, enabled product creation and first enable or re-enable require space. A known full menu is a rejected plan with `VALIDATION_ERROR`. The atomic order assertion repeats the space check under `MEMBERSHIP_CHANGED`. Reconcile any matching completion before reporting validation failure or a guarded `CATALOG_CONFLICT`. Neither rejection records a success. The existing fingerprints, status codes, retention and acknowledgement recovery apply unchanged.
+
 ## Production category adapter
 
 The [category writes](../apps/api/src/modules/catalog/infrastructure/writes.ts) use `createD1Write` for owner and admin sessions. Each request uses the current installation binding. The [HTTP contract](API-Contract.md#idempotent-requests) defines the keyed routes, preflight and retry behavior. Planning begins only after an authorized replay miss.

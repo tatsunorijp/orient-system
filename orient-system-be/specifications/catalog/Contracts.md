@@ -54,6 +54,8 @@ Create omitted nullable fields/configs default to null, except nested defaults d
 
 `CreateCategoryInput`: name required; description optional/nullable. `UpdateCategoryInput`: expectedVersion required; name and description optional (at least one present). Validate shape, normalize names, and leave active-name uniqueness to the database and guarded category use cases. Category and product deletion input: `expectedVersion` positive integer from query string; no body.
 
+Category creation, enabled product creation and enabling previously absent or disabled membership are subject to [complete-menu capacity](Menu-API.md#complete-menu-capacity). This depends on persisted state. Keep the existing input schemas, replay snapshots and validation and conflict envelopes.
+
 ## Query contracts
 
 Administrative products: `q?` (name substring, trim/case/accent-insensitive), `categoryId?` (UUID or literal `uncategorized`), `status?` (`menu`, `not_menu`, `low_stock`, `out_of_stock`), `offset?` (nonnegative safe integer, default 0), `limit?` (10, 25, 50; default 25). Omitted status means all. All supplied filters combine with AND. Product list order normalized name then ID. Categories: `q?` (name substring only, trim/case/accent-insensitive; description is not searched), offset/limit same as products; normalized name then ID as the default administrative list order. Keep menu sorting separate. Limit query text using existing name/description bounds or a documented shared conservative cap; no coercion of invalid or duplicate query fields. The BE-03/04 implementations own SQL filtering and counts. Category selectors must receive all active category choices, either via complete admin menu (once available) or reading all pages, never only the first page.

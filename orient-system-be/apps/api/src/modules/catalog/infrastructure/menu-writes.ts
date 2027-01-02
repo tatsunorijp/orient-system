@@ -9,10 +9,8 @@ import type { Replacement } from "../application/menu.ts";
 import { CatalogRequestError } from "../application/execute.ts";
 import { planOrder, type MenuState, type Position } from "../domain/menu.ts";
 import { readPositions } from "./menu-reads.ts";
+import { activeCategories, enabledMembers } from "./menu-membership.ts";
 import { tupleChunks } from "./tuples.ts";
-
-const members = sql`FROM products p JOIN product_menu m ON m.product_id=p.id
-  WHERE p.deleted_at IS NULL AND m.is_enabled=1`;
 
 function proof(state: MenuState): [SQL, ...SQL[]] {
   // Counts exclude additional identities. Every expected tuple must match
@@ -32,8 +30,8 @@ function proof(state: MenuState): [SQL, ...SQL[]] {
   return [
     sql`EXISTS(SELECT 1 FROM menu_order WHERE id=1 AND order_version=${state.orderVersion}
       AND last_updated_at=${state.lastUpdatedAt.getTime()})
-      AND (SELECT count(*) FROM categories WHERE deleted_at IS NULL)=${state.categories.length}
-      AND (SELECT count(*) ${members})=${state.products.length}`,
+      AND (SELECT count(*) ${activeCategories})=${state.categories.length}
+      AND (SELECT count(*) ${enabledMembers})=${state.products.length}`,
     ...categories.map(
       ({ json }) => sql`NOT EXISTS(
       SELECT 1 FROM json_each(${json}) t WHERE NOT EXISTS(
@@ -44,7 +42,7 @@ function proof(state: MenuState): [SQL, ...SQL[]] {
     ...products.map(
       ({ json }) => sql`NOT EXISTS(
       SELECT 1 FROM json_each(${json}) t WHERE NOT EXISTS(
-        SELECT 1 ${members} AND p.id=(t.value ->> 0)
+        SELECT 1 ${enabledMembers} AND p.id=(t.value ->> 0)
           AND p.sort_order=(t.value ->> 1) AND p.version=(t.value ->> 2)
           AND p.last_updated_at=(t.value ->> 3) AND p.category_id IS (t.value ->> 4)
           AND m.is_available=(t.value ->> 5)))`,

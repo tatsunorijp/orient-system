@@ -56,6 +56,12 @@ Use a small set-based SQL strategy with parameterized JSON tuples/chunks and ind
 
 Concurrent category create/delete, product create/delete, enable/disable or group move bumps the singleton through existing paths. They must invalidate stale order plans, even if the membership returns to the same count. A price/name/image/stock/manual availability change alone does not bump orderVersion. Reorder must preserve such fields. A race changing a guarded entity can cause safe CATALOG_CONFLICT, without pretending that an unrelated edit changed the menu revision. A concurrent identical-key winner replays once, not a second effect. No new order lock, durable object, queue, transaction framework, client-calculated sortOrder or optimistic update.
 
+## Membership admission
+
+Use the [complete-menu count](Menu-API.md#complete-menu-capacity) only for a net addition. A group move can change `orderVersion` without adding a member. After authorized replay lookup and any required entity version check, test for space in the existing order read. A known full menu gives `422 VALIDATION_ERROR`. Repeat the same bounded predicate with the singleton and tail guards inside the business batch. Even a change that fills the menu without advancing the revision must fail the guard.
+
+Two distinct additions competing for the last place can commit at most one effect. Reconcile a recorded winner before returning `409 CATALOG_CONFLICT` for lost admission. Rejection leaves entity state, configurations, singleton, audit and completions unchanged. A successful addition advances the singleton exactly once. Reorder itself retains the complete membership proofs and its existing 503 limits.
+
 ## Bounds and scalability
 
 The existing normal JSON body limit is 8192 bytes; a complete reorder can exceed that even in a moderately sized restaurant. Do not increase the global cap. Proposed engineering starting point: a route-specific **128 KiB (131,072 UTF-8 bytes)** maximum only for PATCH /admin/menu/order, checked against actual stream length including absent or false Content-Length. Preserve JSON media type checks, duplicate-key scanning and bounded parsing. Reject oversized input with 413 before plan/effects. Inspect the current managerPolicy and multipart exceptions and avoid permissive path-prefix bypasses. Test unrelated routes still cap at 8192 bytes, media limits remain unchanged, and wrong methods/paths do not receive the reorder allowance. Document the actual chosen limit with measured representative and maximum plans, not a new unapproved restaurant product limit.

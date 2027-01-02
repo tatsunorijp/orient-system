@@ -248,7 +248,7 @@ Well-formed requests keep their existing fingerprints and replay behavior. A ret
 
 ### Create category
 
-`POST /api/v1/admin/categories` · `createCategory` · Send a required `name` and optional `description`.
+`POST /api/v1/admin/categories` · `createCategory` · Send a required `name` and optional `description`. Even an empty category needs one place in the [complete menu](#menu-capacity).
 
 ```json
 { "name": "Café", "description": "Hot drinks" }
@@ -375,12 +375,14 @@ The [Catalog text rules](#catalog-text) apply to product writes and name searche
 - Trim text before measuring UTF-16 code units. Name must have a nonempty normalized key and at most 100 units. Subtitle allows 150 and description 1000. Name and subtitle must be single-line. Blank subtitle or description becomes null.
 - Supply an active `categoryId` or null. An invalid assignment gives `422 VALIDATION_ERROR`. A concurrent change to a guarded reference or order dependency can give `409 CATALOG_CONFLICT`.
 - `purchasePrice` and `salePrice` are nullable nonnegative safe integers in installation currency minor units. Zero is a price. Purchase price is a reference cost per inventory unit when configured, otherwise per product. Sale price applies to the offered product. Enabling menu membership requires a sale price even when unavailable.
-- `menu` and `inventory` are independent. Each first configuration requires a boolean `isEnabled`. Manual `menu.isAvailable` defaults to true. Inventory also requires `unit` and `stockQuantity`. `minimumStock` defaults to null. Quantities are nonnegative JSON numbers through 8,796,093,022,208. Use whole numbers for `unit` and `pair`, and up to three decimal places for `kg`, `g`, `l` and `ml`.
+- `menu` and `inventory` are independent. Each first configuration requires a boolean `isEnabled`. Only an enabled menu configuration needs [menu capacity](#menu-capacity). Manual `menu.isAvailable` defaults to true. Inventory also requires `unit` and `stockQuantity`. `minimumStock` defaults to null. Quantities are nonnegative JSON numbers through 8,796,093,022,208. Use whole numbers for `unit` and `pair`, and up to three decimal places for `kg`, `g`, `l` and `ml`.
 - Supply a ready installation `imageKey` to attach or replace an image. The server sets `imageUrl` and rejects it as input. Omission or null on creation leaves both fields null. On PATCH omit the key to preserve the pair or send null to clear both. A matching pair and version is a no-op. An image edit advances the product once, even with other changes. It leaves the menu revision alone unless the same request changes membership or group. Invalid assignments return 422. A lost readiness race returns 409 `CATALOG_CONFLICT`. Old assets remain available for explicit removal.
 
 ### Edit product
 
 `PATCH /api/v1/admin/products/{id}` · `updateProduct` · **200** returns the merged product. Send a positive safe integer `expectedVersion` and at least one writable field. Nested patches must be nonempty. Omission preserves data at each level. Null clears nullable scalar fields subject to the price and image rules. A null configuration can only leave an absent configuration absent. Disable with `isEnabled: false` to retain saved settings.
+
+First enabling or re-enabling the product requires [menu capacity](#menu-capacity). Moving an already enabled product between groups consumes no additional space.
 
 Changing the unit requires explicit stock and minimum, including a null minimum if applicable. Also supply `purchasePrice` if a price was already set. The server does no automatic conversion.
 
@@ -469,9 +471,19 @@ Use a simple GET with `credentials: "omit"`. Only this exact GET advertises `Acc
 
 A visible product is active, enabled, manually available and priced, with no enabled zero-stock tracking. Zero price and positive low stock qualify. Only referenced active categories appear, in the same relative order as admin. A null assignment stays last. The optional image URL points to [published media](#publication-and-deletion). Each subsequent image GET independently checks current publication and ready bytes. These reads do not guarantee later availability.
 
+### Menu capacity
+
+The complete menu can contain **1,500 entities**. Each active category counts once, even if empty. Each active product with `menu.isEnabled` set to true counts once, including uncategorized, unavailable and zero-stock items. The virtual group adds nothing. Deleted rows and disabled or absent memberships are excluded. Products outside the menu can still be stored.
+
+Category creation, enabled product creation and enabling previously absent or disabled membership each require one free place. Authorized completed requests replay first. For a fresh addition at or above 1,500, expect **422 VALIDATION_ERROR**. If the admission guard fails after planning, expect **409 CATALOG_CONFLICT**. Neither rejection changes the entity, configuration or revision, writes a business audit or records a success. A stale product version still gives **409 VERSION_CONFLICT**.
+
+For an oversized import, use the paginated category list and `products?status=menu` to inspect the two totals. Owners and admins can disable membership, delete enabled products or delete categories. Deleting a category releases one place and leaves enabled products uncategorized. Non-menu creation, category and product field edits, image changes and moves remain available. Resume full reads and reorder at 1,500 or below. Allow room for the next addition.
+
 ### FE-06 handoff
 
 Keep one cancelable complete draft and disable competing mutations while reordering. After success or replay, read the menu again under the original authentication scope. The receipt can be historical. Cancel affected reads before targeted invalidation.
+
+For a capacity hint, add the two full admin array lengths. A filtered view, public projection or sum of `productCount` values is unreliable. The shared 422 code is definitive and does not identify capacity by itself. Refresh on a conflict and submit any deliberate new action with a fresh key after freeing space. Preserve the original request and key for uncertain outcomes, including 503. Keep ordinary category and product actions accessible if the complete menu cannot load.
 
 | Change                          | Refresh                                                                                |
 | ------------------------------- | -------------------------------------------------------------------------------------- |

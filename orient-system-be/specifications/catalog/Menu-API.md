@@ -33,6 +33,14 @@ interface AdminMenuData {
 
 Use a consistent D1 read boundary (prefer one local D1 batch for revision, categories/counts and ordered joined products, or one bounded SQL snapshot if more suitable). Separate independent reads can otherwise return mismatched orderVersion and membership. Reuse the existing category and product projection/decoding logic, with explicit SQL aliases where Drizzle reconstructs joined batch rows. No N+1 queries, no per-category GET, no per-product R2 HEAD. Use indexed predicates and deterministic order; measure real query plans. Return the complete menu; do not silently truncate or paginate. Bound response work and memory with an explicitly justified technical envelope consistent with reorder feasibility and Worker constraints. A limit or integrity failure must fail closed with a documented sanitized 503, not an incomplete 200. Measure representative catalogs, empty data and the chosen boundary.
 
+## Complete-menu capacity
+
+The administrative snapshot and full reorder support **1,500 entities combined**. Count every active category, including empty ones, plus each active product with `menu.isEnabled` true. Stock, manual availability and assignment do not affect this count. An uncategorized member counts once. The virtual group contributes zero. Deleted rows and products with absent or disabled menu configuration contribute zero. Products outside the menu can still be stored.
+
+Category creation, enabled product creation and the first enable or re-enable of an existing product each add one. After an authorized replay miss, reject a known full or oversized menu with **422 VALIDATION_ERROR**. A planned addition that loses the [transactional admission check](Menu-Ordering.md#membership-admission) returns **409 CATALOG_CONFLICT** after winner reconciliation. Preserve existing version and authorization checks.
+
+Keep non-menu creation, field edits, enabled transfers, disabling and deletion available even on an oversized import. Use ordinary category and product lists and mutations to reduce membership until a complete menu fits again. Reads and reorder planning still fail closed with **503 SERVICE_UNAVAILABLE** on excess, broken integrity or execution failure. The public read applies its own bound to visible products and their real categories only.
+
 ## Public menu
 
 Use the existing independent `publicMenuResponse` allowlist:
@@ -72,5 +80,7 @@ Existing public schema accepts a three-uppercase-letter currency and product pri
 If a binding is introduced, update Bindings, local Wrangler, test fixtures, credential-free example, strict staging manifest/inventory/render validation and operator guidance together. Preserve existing target/resource identity checks and do not silently accept missing or unexpected configuration. Private existing release inventories will require operator review before a later real deployment. No actual remote changes.
 
 ## Handoff
+
+FE-06 can estimate occupancy from both full admin array lengths. Filters and category product counts cannot establish available space. Keep the existing definitive validation and conflict classifications. After a rejection, refresh relevant data and use a new key for a deliberate action once space is available. Preserve same-key recovery for uncertain delivery.
 
 Report exact request/response schemas and status/code pairs, configuration requirements, publication/CORS policy, measured supported menu size and snapshot limitations for FE-06. The Manager will use the admin menu for the default Menu tab and the existing product editors/actions; FE-06 handles layout, filters, local reorder draft and cache integration. Do not implement those in BE-06.

@@ -16,6 +16,7 @@ import {
 } from "./categories-fixture.ts";
 import {
   menu,
+  onCommit,
   publicPath,
   group,
   request,
@@ -23,6 +24,7 @@ import {
   receipt,
   snapshot,
 } from "./menu-fixture.ts";
+import { both, create } from "./products-fixture.ts";
 
 const bytes = (text: string) => Buffer.byteLength(text);
 async function explain({ sql, values }: BoundQuery) {
@@ -164,6 +166,59 @@ test.each([
     }
   },
 );
+
+test("MENU-13 admission uses two bounded probes within the order read and assertion", async () => {
+  await categories(60);
+  await products(null, maxMenuEntities - 61);
+  await query("INSERT INTO product_menu SELECT id,1,1 FROM products").run();
+  let results!: D1Result[];
+  const trace = traceDatabase(
+    onCommit(async (statements) => {
+      results = await db.batch(statements);
+      return results;
+    }),
+  );
+  await create(both, trace);
+  const [batch] = trace.batches;
+  const checks = trace.queries.filter((q) => q.sql.includes("UNION ALL"));
+  expect(checks).toHaveLength(2);
+  const [read, guard] = checks;
+  expect(read.sql).toMatch(/^SELECT .*order_version/);
+  expect(guard.values).toContain("MEMBERSHIP_CHANGED");
+  for (const statement of checks) {
+    expect(statement.values).toContain(maxMenuEntities - 1);
+    const plan = await explain(statement);
+    expect(plan).toMatch(/active_category_(order|name)/);
+    expect(plan).toMatch(/SCAN m\b/);
+    expect(plan).toMatch(/SEARCH p USING INDEX .*\(id=\?\)/);
+    expect(plan).not.toMatch(/TEMP B-TREE/);
+    console.log(plan);
+  }
+  const guardMeta = results[batch.indexOf(guard)].meta;
+  expect(guardMeta.rows_written).toBe(0);
+  // Repeat only the captured read. More trailing members must not require
+  // a full count of an oversized import.
+  const probe = () =>
+    query(read.sql, ...read.values).all<{ hasRoom: number }>();
+  const full = await probe();
+  expect(full.results[0].hasRoom).toBe(0);
+  await products(null, 1000);
+  await query(
+    "INSERT INTO product_menu SELECT id,1,1 FROM products WHERE id NOT IN (SELECT product_id FROM product_menu)",
+  ).run();
+  const excess = await probe();
+  expect(excess.meta.rows_read).toBe(full.meta.rows_read);
+  console.log({
+    ...metrics(batch),
+    guardRowsRead: guardMeta.rows_read,
+    fullRowsRead: full.meta.rows_read,
+    excessRowsRead: excess.meta.rows_read,
+    probes: checks.map((q) => ({
+      sqlBytes: bytes(q.sql),
+      binds: q.values.length,
+    })),
+  });
+});
 
 test("MENU-10 reads and input reject excess without dispatching business statements", async () => {
   const ids = await products(null, maxMenuEntities + 1);

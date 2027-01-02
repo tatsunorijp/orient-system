@@ -148,6 +148,18 @@ One isolated local run on Node 26.13.0, pnpm 10.34.10 and Wrangler 4.177.0 produ
 
 The fixtures reverse the category order and the first group's products. The 1,499-product case uses 16-digit prior positions and versions and 15-digit timestamps. It exercises multiple update and proof chunks and 1,500 direct business rows including the singleton. A change can affect at most 1,501 direct rows. The empty-category case demonstrates why a 64 KiB wire limit would be insufficient. The [compact fingerprint](005-idempotency.md#production-menu-adapter) fits separately. The 1,501-member case fails both complete reads and fresh planning. An oversized submitted array fails before planning. These measurements use short display fields. Longer names, descriptions and URLs increase response sizes. The [observed plans](004-catalog-persistence.md#menu-snapshots-and-query-plans) include scans and temporary sorts. Requalify actual target sizes, limits and latency before release.
 
+### Menu admission
+
+Run `pnpm test tests/menu-capacity.test.ts tests/menu-plans.test.ts -t MENU-13 --silent=false --reporter=verbose` to exercise [boundary writes](../tests/menu-capacity.test.ts) and print [bound plan measurements](../tests/menu-plans.test.ts). The production handlers run against the harness's isolated migrated D1 and R2 bindings. Interleavings, failure injection and acknowledgement loss are local test controls.
+
+On 2027-01-02, category creation, enabled product creation, first enable and re-enable each took the last place, followed by a complete GET, effective full reorder and verified GET at 1,500. Authorized replay returned the original bytes without probing capacity or dispatching another write. The four fresh requests against a full menu all returned 422 without a business batch. D1 comparisons covered categories, products, both configurations, revision and time, audits, completions and assertion rows.
+
+Five races for the final slot interleaved category creation with another category, product creation or enabling. Each produced one audit and one completion and advanced the revision from 1 to 2. Each losing request returned 409 and left the winner's state unchanged. In three further tests, direct changes filled the menu without moving the observed tail or revision. The guard still rejected the planned addition. A completion trigger fault restored the entire prior state. Losing the acknowledgement after a real commit recovered the stored 200 with one audit and one completion.
+
+At capacity, image publication and public menu membership changed together as tracked stock and manual availability changed. Ordinary edits, group moves and non-menu creation made zero admission probes. A 1,502-entity import allowed edits and a move, then disabling and category deletion restored the complete read at 1,500. Product deletion allowed a previously rejected category creation under a new key. The original key had no completion.
+
+With 60 empty categories and 1,439 enabled products, an enabled product creation with inventory used a 20-statement business batch (4,392 SQL bytes and 95 bindings). The existing order read and guard measured 352 and 389 SQL bytes with one and four binds respectively. The guard reported 2,940 rows read and zero written. Repeating the captured advisory SELECT at 1,500 and 2,500 combined entities read 2,941 rows each time. These counts include the singleton. Both plans used the partial active category index, scanned menu configurations, probed products by primary key and needed no temporary sort. See [scan limitations](004-catalog-persistence.md#menu-admission). These local measurements do not predict remote D1 cost or latency.
+
 ### Local menu HTTPS verification
 
 For MENU-12 use a disposable checkout with fresh local secrets, synthetic owner, admin and user accounts, migrations through 0008 and empty emulated D1/R2 state. Start `./dev --servers` and trust its temporary certificate for localhost only. Never reuse the operator database or remote bindings.
@@ -168,3 +180,16 @@ On 2027-01-02 the focused run passed 197 tests in 17 files. The full default-par
 | Lines      |   1,726 / 1,753 |   98.45% |
 
 Static checks, OpenAPI 3.1 generation with 22 unique operations, Worker dry-run bundling (395.21 KiB gzip) and credential-free example staging dry-run (395.29 KiB gzip API, 13 Manager asset files) passed. This used the same Node, pnpm and Wrangler versions as the capacity run. No CI changes, remote checks, migrations or deployments were part of the gate.
+
+### BE-06 MEDIUM-01 local gate
+
+On 2027-01-02 the [admission regressions](#menu-admission) passed alongside menu HTTP, plans and concurrency, category writes and product concurrency. The focused run passed **131 tests in six files**. Default `pnpm coverage` passed 487 of 488 tests. The existing PROD-16 ignored writes and trigger drift test exceeded its five-second timeout (5,425 ms) and passed alone with one worker in 1,418 ms. The full `pnpm coverage --maxWorkers=4` run passed **488 tests in 44 files** in 59.88 seconds with unchanged timeouts, thresholds and CI configuration.
+
+| V8 measure | Covered / total | Coverage |
+| ---------- | --------------: | -------: |
+| Statements |   1,933 / 1,981 |   97.57% |
+| Branches   |   1,315 / 1,376 |   95.56% |
+| Functions  |       421 / 422 |   99.76% |
+| Lines      |   1,732 / 1,759 |   98.46% |
+
+Static checks, OpenAPI 3.1 generation (22 unique operations), Worker bundling (395.41 KiB gzip) and the credential-free example staging dry-run (395.49 KiB gzip API and 13 Manager assets) passed. The same local toolchain and nine migrations were used. No remote services were provisioned, migrated or deployed.

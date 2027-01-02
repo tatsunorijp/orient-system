@@ -321,6 +321,19 @@ test("MENU-11 generated 3.1 contracts match bundled Worker JSON and errors", asy
     "Idempotency-Key",
   ]);
   expect(patch.requestBody.description).toContain("131072");
+  for (const op of [
+    paths[collection].post,
+    paths["/api/v1/admin/products"].post,
+    paths["/api/v1/admin/products/{id}"].patch,
+  ]) {
+    expect(op.description).toContain(String(maxMenuEntities));
+    expect(op.description).toContain("422 VALIDATION_ERROR");
+    expect(op.description).toContain("409 CATALOG_CONFLICT");
+    expect(op.responses).toMatchObject({
+      422: { description: "VALIDATION_ERROR" },
+      409: { description: expect.stringContaining("CATALOG_CONFLICT") },
+    });
+  }
   expect(patch.responses).toMatchObject({
     409: { description: expect.stringContaining("VERSION_CONFLICT") },
   });

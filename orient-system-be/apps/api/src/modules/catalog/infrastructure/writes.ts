@@ -74,7 +74,11 @@ export function categoryWrites(
       accepts,
     },
     async ({ body }) => {
-      const order = await readOrder(db, categoryTail);
+      const order = await readOrder(db, {
+        tailQuery: categoryTail,
+        addsMember: true,
+      });
+      if (!order.hasRoom) return rejected("VALIDATION_ERROR");
       const date = changeTime(Date.now(), order.updated);
       const time = date.getTime();
       const row = newCategory(crypto.randomUUID(), body, order.tail, date);
@@ -159,7 +163,10 @@ export function categoryWrites(
         return rejected("VERSION_CONFLICT");
       const members = await loadMembers(db, id, current.productCount);
       if (!members) return rejected("CATALOG_CONFLICT");
-      const order = await readOrder(db, menuTail);
+      const order = await readOrder(db, {
+        tailQuery: menuTail,
+        addsMember: false,
+      });
       const latest = members.reduce(
         (max, p) => Math.max(max, p.last_updated_at),
         order.updated,
