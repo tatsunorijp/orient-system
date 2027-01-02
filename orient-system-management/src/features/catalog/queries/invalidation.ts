@@ -24,16 +24,21 @@ export function cancelReads(
 // replacement generation, even for a new login by the same staff member.
 export function catalogImpact(
   client: QueryClient,
-  change: "categories" | "products" | "availability" | QueryKey,
+  change: "categories" | "products" | "availability" | "order" | QueryKey,
 ) {
   const scope = capturePrivateScope(client);
   const prefixes =
     change === "categories"
-      ? [catalogKeys.categories, catalogKeys.options, catalogKeys.products]
-      : change === "products"
-        ? [catalogKeys.products, catalogKeys.categories]
+      ? [
+          catalogKeys.categories,
+          catalogKeys.options,
+          catalogKeys.products,
+          catalogKeys.menu,
+        ]
+      : change === "products" || change === "order"
+        ? [catalogKeys.products, catalogKeys.categories, catalogKeys.menu]
         : change === "availability"
-          ? [catalogKeys.products]
+          ? [catalogKeys.products, catalogKeys.menu]
           : [change];
   const targets = prefixes.map((prefix) => ({
     queryKey: privateKey(client, prefix),
@@ -69,7 +74,7 @@ export function catalogImpact(
 export function useMissingRefresh(
   missing: boolean,
   enabled: boolean,
-  products: boolean,
+  source: string,
 ) {
   const client = useQueryClient();
 
@@ -81,7 +86,11 @@ export function useMissingRefresh(
     let disposed = false;
     const lists = catalogImpact(
       client,
-      products ? catalogKeys.productLists : catalogKeys.categoryLists,
+      source === "menu"
+        ? catalogKeys.menu
+        : source === "products"
+          ? catalogKeys.productLists
+          : catalogKeys.categoryLists,
     );
     void lists.refresh().then(() => {
       if (!disposed && lists.scope.isCurrent()) setHandoff("started");
@@ -89,6 +98,6 @@ export function useMissingRefresh(
     return () => {
       disposed = true;
     };
-  }, [handoff, products, client]);
+  }, [handoff, source, client]);
   return handoff === "starting";
 }

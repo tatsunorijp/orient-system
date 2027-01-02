@@ -15,6 +15,7 @@ import {
 import { useBlockingOperation, type OperationState } from "../../operations";
 import { useApiClient } from "../../../shared/api/context";
 import {
+  menuSnapshot,
   categoryDetail,
   categoryList,
   useCategoryList,
@@ -37,18 +38,46 @@ import { productCopy } from "../productCopy";
 import { productWrite, type ProductIntent } from "../api/productWrites";
 import { deleteImage, uploadImage } from "../api/media";
 import type { ProductDTO } from "../api/products";
+import { menuCopy } from "../menuCopy";
+import {
+  useMenuView,
+  useOrderExitWarning,
+  type OrderDraft,
+} from "./useMenuView";
+import { moveItem, preservesMembership, type Move } from "../menu";
+import { reorderMenu } from "../api/menu";
+
+export type CatalogTab = "menu" | "products" | "categories";
 
 type Editor = {
+  resource: "category" | "product";
+  menuDefaults?: { menu: true; categoryId: string };
   id?: string;
   view: boolean;
 };
 type Action = {
-  resource: "category" | "product" | "availability";
+  resource: "category" | "product" | "availability" | "order";
+  enabling?: boolean;
   method: ProductIntent["method"];
   impact: ReturnType<typeof catalogImpact>;
 };
 
+function successMessage({ resource, method }: Action) {
+  switch (resource) {
+    case "order":
+      return menuCopy.success;
+    case "availability":
+      return productCopy.toggled;
+    case "product":
+      return productCopy.success[method];
+    case "category":
+      return copy.success[method];
+  }
+}
+
 function rejectionMessage(
+  action: Action,
+  stage: "upload" | "save" | "cleanup",
   code: Extract<OperationState, { phase: "rejected" }>["code"],
 ) {
   switch (code) {
@@ -61,16 +90,17 @@ function rejectionMessage(
     case "FILE_TOO_LARGE":
       return copy.tooLarge;
     case "VALIDATION_ERROR":
-      return copy.validation;
+      if (action.resource === "category") return copy.validation;
+      if (action.resource === "order") return copy.rejected;
+      return stage === "upload"
+        ? productCopy.uploadError
+        : productCopy.validation;
     default:
       return copy.rejected;
   }
 }
 
-export function useCatalogWorkflow(
-  canWrite: boolean,
-  categoriesActive: boolean,
-) {
+export function useCatalogWorkflow(canWrite: boolean, selected: CatalogTab) {
   const client = useQueryClient();
   const api = useApiClient();
   const [scope] = useState(() => capturePrivateScope(client));
@@ -80,15 +110,32 @@ export function useCatalogWorkflow(
   const [action, setAction] = useState<Action>();
   const [transition, setTransition] = useState<{
     action: Action;
-    id: string;
+    id?: string;
     cancelled: Promise<void>;
   }>();
-  const list = useCategoryList(categoriesActive);
-  const products = useProductList(!categoriesActive);
-  const options = useOptions(!categoriesActive);
+  const [draft, setDraft] = useState<OrderDraft>();
+  const menuActive = selected === "menu";
+  const menu = useMenuView(menuActive, draft);
+  useOrderExitWarning(menu.dirty && state.phase !== "pending", menuCopy.leave);
+  const list = useCategoryList(selected === "categories");
+  const products = useProductList(selected === "products");
+  const productOptions = useOptions(selected === "products");
+  const options = menuActive
+    ? {
+        query: menu.query,
+        choices: menu.choices,
+        current: menu.current ? menu.choices : undefined,
+      }
+    : productOptions;
   const id = transition ? undefined : editor?.id;
-  const detail = useDetail(categoryDetail, categoriesActive ? id : undefined);
-  const product = useDetail(productDetail, categoriesActive ? undefined : id);
+  const detail = useDetail(
+    categoryDetail,
+    editor?.resource === "category" ? id : undefined,
+  );
+  const product = useDetail(
+    productDetail,
+    editor?.resource === "product" ? id : undefined,
+  );
   const [staged, setStaged] = useState<{ file: Blob; key: string }>();
   const [stage, setStage] = useState<"upload" | "save" | "cleanup">("save");
   const [prepareError, setPrepareError] = useState<string>();
@@ -98,12 +145,17 @@ export function useCatalogWorkflow(
     result: ProductDTO;
   }>();
   const [preparing, setPreparing] = useState(false);
-  const visibleList = categoriesActive ? list : products;
-  const currentDetail = categoriesActive ? detail : product;
+  const visibleList = menuActive
+    ? menu
+    : selected === "categories"
+      ? list
+      : products;
+  const currentDetail = editor?.resource === "category" ? detail : product;
   const [stale, setStale] = useState(false);
+  if (menu.drift && !stale) setStale(true);
   const [repairing, setRepairing] = useState(false);
   const [repairError, setRepairError] = useState(false);
-  const confirmed = useRef<{ action: Action; id: string } | undefined>(
+  const confirmed = useRef<{ action: Action; id?: string } | undefined>(
     undefined,
   );
   const verifying = useRef(false);
@@ -123,6 +175,18 @@ export function useCatalogWorkflow(
     stage === "save" &&
     state.phase === "rejected" &&
     ["VERSION_CONFLICT", "CATALOG_CONFLICT", "NOT_FOUND"].includes(state.code);
+  const capacity =
+    editor &&
+    action &&
+    stage === "save" &&
+    state.phase === "rejected" &&
+    state.code === "MENU_CAPACITY_EXCEEDED"
+      ? action.resource === "category"
+        ? menuCopy.categoryLimit
+        : action.enabling
+          ? menuCopy.productLimit
+          : undefined
+      : undefined;
   const warning = uncertain
     ? copy.uncertain
     : repair
@@ -140,30 +204,37 @@ export function useCatalogWorkflow(
   const refreshingMissing = useMissingRefresh(
     !!currentDetail?.missing,
     !warning && !busy,
-    !categoriesActive,
+    selected,
   );
   // Operations publishes synchronously. Keep ownership through the React
   // commit that retires the old detail, then hand off to the live observers.
+  const [refreshedConflict, setRefreshedConflict] = useState<Action>();
   const loading =
+    (conflict && !!action && refreshedConflict !== action) ||
     state.phase === "pending" ||
     (!!action && state.phase === "succeeded" && !repair) ||
     !!transition ||
     repairing ||
     preparing ||
     (!!displaced && !repair) ||
-    (!categoriesActive && options.query.isFetching) ||
+    (selected === "products" && options.query.isFetching) ||
     (visibleList.visible &&
       (refreshingMissing || visibleList.query.isFetching)) ||
     !!currentDetail?.query.isFetching;
   const checking = !!action && forbidden && !checked;
   const viewOnly = !canWrite || !!warning || checking;
-  const blocked = viewOnly || busy;
+  const blocked = viewOnly || busy || !!draft || !!capacity;
   const canRepair = repair && !loading;
 
   // Hold the current dialog identity across native events and stale callbacks.
   const active = useRef<
     | {
-        categoriesActive: boolean;
+        selected: CatalogTab;
+        draft?: OrderDraft;
+        menuFilters: typeof menu.filters;
+        expansion: typeof menu.expansion;
+        viewOnly: boolean;
+        menuSearch: string;
         productFilters: typeof products.filters;
         productSearch: string;
         editor?: Editor;
@@ -175,7 +246,12 @@ export function useCatalogWorkflow(
   >(undefined);
   useLayoutEffect(() => {
     active.current = {
-      categoriesActive,
+      selected,
+      draft,
+      menuFilters: menu.filters,
+      expansion: menu.expansion,
+      viewOnly,
+      menuSearch: menu.input,
       editor,
       action,
       blocked,
@@ -187,7 +263,12 @@ export function useCatalogWorkflow(
       active.current = undefined;
     };
   }, [
-    categoriesActive,
+    selected,
+    draft,
+    menu.filters,
+    menu.expansion,
+    viewOnly,
+    menu.input,
     editor,
     action,
     blocked,
@@ -212,7 +293,7 @@ export function useCatalogWorkflow(
   useEffect(() => {
     if (!transition) return;
     const { action, cancelled } = transition;
-    const { impact, resource, method } = action;
+    const { impact } = action;
     let disposed = false;
     const current = () =>
       !disposed &&
@@ -224,14 +305,7 @@ export function useCatalogWorkflow(
         impact.invalidate();
         setTransition(undefined);
         setAction(undefined);
-        setToast({
-          title:
-            resource === "availability"
-              ? productCopy.toggled
-              : resource === "product"
-                ? productCopy.success[method]
-                : copy.success[method],
-        });
+        setToast({ title: successMessage(action) });
       })
       .catch(() => {
         if (!current()) return;
@@ -262,7 +336,14 @@ export function useCatalogWorkflow(
       repair ||
       (state.phase === "rejected" && state.code === "CATEGORY_NAME_CONFLICT")
     )
-      void admitted.impact.refresh();
+      void admitted.impact.refresh().then(() => {
+        if (
+          conflict &&
+          active.current?.action === admitted &&
+          admitted.impact.scope.isCurrent()
+        )
+          setRefreshedConflict(admitted);
+      });
     if (forbidden) {
       void client
         .refetchQueries(
@@ -282,14 +363,18 @@ export function useCatalogWorkflow(
     }
   }, [action, client, forbidden, conflict, uncertain, repair, state, stage]);
 
-  function finish(action: Action, id: string) {
+  function finish(action: Action, id?: string) {
     const cancelled = action.impact.cancel();
     confirmed.current = undefined;
     setTransition({ action, id, cancelled });
-    const inline = action.resource === "availability";
+    if (action.resource === "order") setDraft(undefined);
     if (action.method === "DELETE") opener.current = search.current;
     setEditor(
-      action.method === "DELETE" || inline ? undefined : { id, view: false },
+      action.method === "DELETE" ||
+        action.resource === "availability" ||
+        action.resource === "order"
+        ? undefined
+        : { id, view: false, resource: action.resource },
     );
     setRepairError(false);
     pending.current = undefined;
@@ -308,8 +393,8 @@ export function useCatalogWorkflow(
 
   function submit(intent: CategoryIntent) {
     if (
-      !categoriesActive ||
-      !active.current?.categoriesActive ||
+      editor?.resource !== "category" ||
+      active.current?.selected !== "categories" ||
       blocked ||
       !editor ||
       editor.view ||
@@ -357,16 +442,42 @@ export function useCatalogWorkflow(
     return admitted;
   }
 
+  function liveMenu(id?: string) {
+    return (
+      active.current?.menuFilters === menu.filters &&
+      active.current.menuSearch === menu.input &&
+      menu.stillCurrent() &&
+      (!id ||
+        (active.current.expansion === menu.expansion && menu.visibleRow(id)))
+    );
+  }
+
   function liveProduct(intent: ProductIntent) {
     if (
       !scope.isCurrent() ||
       !canWrite ||
       capturePrivateScope(client).role === "user" ||
-      active.current?.categoriesActive !== false ||
+      selected === "categories" ||
+      active.current?.selected !== selected ||
+      active.current.draft ||
       active.current.editor !== editor
     )
       return false;
     if (intent.inline) {
+      if (menuActive)
+        return (
+          !editor && liveMenu(intent.id) && menu.current?.products.some(matches)
+        );
+      function matches(row: ProductDTO) {
+        return (
+          intent.inline &&
+          row.id === intent.id &&
+          row.version === intent.expectedVersion &&
+          row.imageKey === intent.oldKey &&
+          row.menu?.isEnabled &&
+          !row.menu.isAvailable === intent.changes.menu.isAvailable
+        );
+      }
       const live = client.getQueryState(products.key);
       return (
         intent.method === "PATCH" &&
@@ -379,33 +490,34 @@ export function useCatalogWorkflow(
         live.fetchStatus === "idle" &&
         !live.isInvalidated &&
         live.data === products.query.data &&
-        live.data?.data.some(
-          (row) =>
-            row.id === intent.id &&
-            row.version === intent.expectedVersion &&
-            row.imageKey === intent.oldKey &&
-            row.menu?.isEnabled &&
-            !row.menu.isAvailable === intent.changes.menu?.isAvailable,
-        )
+        live.data?.data.some(matches)
       );
     }
-    if (!editor || editor.view) return false;
+    if (editor?.resource !== "product" || editor.view) return false;
     if (intent.method !== "DELETE") {
       const selected =
         intent.changes.categoryId === undefined && intent.method === "PATCH"
           ? product?.current?.categoryId
           : intent.changes.categoryId;
-      const choices = client.getQueryState<{ value: string }[]>(
-        privateKey(client, catalogKeys.options),
-      );
-      if (
-        choices?.status !== "success" ||
-        choices.fetchStatus !== "idle" ||
-        choices.isInvalidated ||
-        !choices.data ||
-        (selected && !choices.data.some((item) => item.value === selected))
-      )
-        return false;
+      if (menuActive) {
+        if (
+          !menu.stillCurrent() ||
+          (selected && !menu.current?.categories.some((c) => c.id === selected))
+        )
+          return false;
+      } else {
+        const choices = client.getQueryState<{ value: string }[]>(
+          privateKey(client, catalogKeys.options),
+        );
+        if (
+          choices?.status !== "success" ||
+          choices.fetchStatus !== "idle" ||
+          choices.isInvalidated ||
+          !choices.data ||
+          (selected && !choices.data.some((item) => item.value === selected))
+        )
+          return false;
+      }
     }
     if (intent.method === "POST") return !editor.id;
     const live = client.getQueryState<ProductDTO>(
@@ -440,6 +552,10 @@ export function useCatalogWorkflow(
       return false;
     const next: Action = {
       resource: intent.inline ? "availability" : "product",
+      enabling:
+        intent.method !== "DELETE" &&
+        !intent.inline &&
+        intent.changes.menu?.isEnabled === true,
       method: intent.method,
       impact,
     };
@@ -591,6 +707,7 @@ export function useCatalogWorkflow(
     )
       return;
     const { id } = confirmed.current;
+    if (!id && action.resource !== "order") return;
     verifying.current = true;
     const current = () =>
       active.current?.action === action &&
@@ -616,13 +733,18 @@ export function useCatalogWorkflow(
     setRepairError(false);
     try {
       const verified =
-        action.resource !== "category"
-          ? action.method === "DELETE" || action.resource === "availability"
-            ? await verify(productList(client, api, {}))
-            : await verify(productDetail(client, api, id))
-          : action.method === "DELETE"
-            ? await verify(categoryList(client, api, {}))
-            : await verify(categoryDetail(client, api, id));
+        !id ||
+        action.resource === "order" ||
+        (menuActive &&
+          (action.resource === "availability" || action.method === "DELETE"))
+          ? await verify(menuSnapshot(client, api))
+          : action.resource !== "category"
+            ? action.method === "DELETE" || action.resource === "availability"
+              ? await verify(productList(client, api, {}))
+              : await verify(productDetail(client, api, id))
+            : action.method === "DELETE"
+              ? await verify(categoryList(client, api, {}))
+              : await verify(categoryDetail(client, api, id));
       if (!current()) return;
       if (!verified) {
         setRepairError(true);
@@ -638,7 +760,98 @@ export function useCatalogWorkflow(
     }
   }
 
+  function orderAllowed() {
+    return (
+      menuActive &&
+      active.current?.selected === selected &&
+      active.current.draft === draft &&
+      !active.current.editor &&
+      !active.current.viewOnly &&
+      !active.current.loading &&
+      active.current.action === action &&
+      !pending.current &&
+      scope.isCurrent() &&
+      !busy &&
+      !viewOnly &&
+      !loading &&
+      menu.stillCurrent() &&
+      capturePrivateScope(client).role !== "user"
+    );
+  }
+  function cancelOrder() {
+    if (
+      !draft ||
+      active.current?.draft !== draft ||
+      active.current.action !== action ||
+      busy ||
+      loading ||
+      repair ||
+      !scope.isCurrent()
+    )
+      return;
+    if (conflict) setStale(true);
+    if (!uncertain) setAction(undefined);
+    active.current.draft = undefined;
+    setDraft(undefined);
+  }
   return {
+    menu,
+    draft,
+    capacity,
+    dismissCapacity() {
+      if (
+        capacity &&
+        active.current?.action === action &&
+        active.current?.editor === editor &&
+        scope.isCurrent()
+      )
+        setAction(undefined);
+    },
+    startOrder() {
+      if (
+        draft ||
+        !menu.order ||
+        !menu.groups.length ||
+        !orderAllowed() ||
+        !active.current
+      )
+        return;
+      setAction(undefined);
+      setToast(undefined);
+      const next = { original: menu.order, groups: menu.groups };
+      // Reserve immediately, before a competing callback can observe the old render.
+      active.current.draft = next;
+      setDraft(next);
+    },
+    cancelOrder,
+    move(move: Move) {
+      if (!draft || !orderAllowed() || !active.current) return false;
+      const next = { ...draft, groups: moveItem(draft.groups, move) };
+      active.current.draft = next;
+      setDraft(next);
+      return true;
+    },
+    saveOrder() {
+      if (!draft || !menu.proposed || !orderAllowed()) return;
+      if (!menu.dirty) return cancelOrder();
+      if (!preservesMembership(draft.original, menu.proposed))
+        return setStale(true);
+      const next: Action = {
+        resource: "order",
+        method: "PATCH",
+        impact: catalogImpact(client, "order"),
+      };
+      if (
+        operation.submit(
+          reorderMenu(menu.proposed, () => {
+            confirmed.current = { action: next };
+            finish(next);
+            return undefined;
+          }),
+        )
+      )
+        record(next, "save");
+    },
     operation,
     preparing,
     list,
@@ -680,12 +893,8 @@ export function useCatalogWorkflow(
     markStale: useCallback(() => setStale(true), []),
     error:
       prepareError ??
-      (action && !warning && state.phase === "rejected"
-        ? state.code === "VALIDATION_ERROR" && action.resource !== "category"
-          ? stage === "upload"
-            ? productCopy.uploadError
-            : productCopy.validation
-          : rejectionMessage(state.code)
+      (action && !warning && !capacity && state.phase === "rejected"
+        ? rejectionMessage(action, stage, state.code)
         : undefined),
     clearError() {
       setPrepareError(undefined);
@@ -702,11 +911,15 @@ export function useCatalogWorkflow(
       if (
         busy ||
         loading ||
-        active.current?.categoriesActive !== categoriesActive ||
+        active.current?.selected !== selected ||
+        active.current.draft ||
+        draft ||
+        (menuActive && !liveMenu(id)) ||
         active.current.loading ||
+        active.current.viewOnly !== viewOnly ||
         active.current.editor ||
         editor ||
-        (!id && blocked) ||
+        (!id && (blocked || active.current.blocked)) ||
         !scope.isCurrent()
       )
         return;
@@ -714,11 +927,25 @@ export function useCatalogWorkflow(
       setPrepareError(undefined);
       setToast(undefined);
       if (!blocked) setAction(undefined);
-      setEditor({ id, view: viewOnly });
+      setEditor({
+        id,
+        view: viewOnly,
+        resource: selected === "categories" ? "category" : "product",
+        menuDefaults:
+          menuActive && !id
+            ? {
+                menu: true,
+                categoryId:
+                  menu.choices.find((c) => c.value === menu.filters.category)
+                    ?.value ?? "",
+              }
+            : undefined,
+      });
     },
     close() {
       if (
         busy ||
+        capacity ||
         loading ||
         active.current?.loading ||
         active.current?.editor !== editor

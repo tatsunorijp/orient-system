@@ -27,7 +27,10 @@ function ProductForm({
   confirm,
   remove,
 }: Props & { snapshot?: ProductDTO; confirm?: boolean; remove?: () => void }) {
-  const [draft, setDraft] = useState(() => draftFor(snapshot));
+  const [draft, setDraft] = useState(() => ({
+    ...draftFor(snapshot),
+    ...(!snapshot && workflow.editor?.menuDefaults),
+  }));
   const [touched, setTouched] = useState<Partial<Record<keyof Draft, boolean>>>(
     {},
   );
@@ -37,7 +40,7 @@ function ProductForm({
     !!snapshot && workflow.product?.current?.version !== snapshot.version;
   const disabled = !!view || unavailable || workflow.blocked || !!confirm;
   const { options } = workflow;
-  const choices = options.query.data ?? [];
+  const choices = options.choices;
   const { intent, errors, stockQuantity, minimumStock, unitChanged } =
     validateProduct(draft, snapshot, choices);
   const out = draft.tracked && stockQuantity === 0;

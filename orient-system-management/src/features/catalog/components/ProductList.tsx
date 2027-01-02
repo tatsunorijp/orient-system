@@ -2,11 +2,9 @@ import {
   Button,
   EmptyState,
   Icon,
-  IconButton,
   InlineAlert,
   Pagination,
   Select,
-  Switch,
   Table,
   TextField,
 } from "../../../design-system";
@@ -15,11 +13,9 @@ import { productCopy as copy } from "../productCopy";
 import { statuses, type ProductDTO } from "../api/products";
 import type { CatalogWorkflow } from "../hooks/useCatalogWorkflow";
 
+import { SalePrice, Stock, Availability, ProductAction } from "./ProductCells";
+
 type Props = { workflow: CatalogWorkflow };
-const number = new Intl.NumberFormat("es-PY", {
-  maximumFractionDigits: 3,
-  useGrouping: "always",
-});
 export function CategoryOptionsError({ workflow }: Props) {
   const { query, current } = workflow.options;
   if (query.isPaused) return <p role="status">{common.offline}</p>;
@@ -34,16 +30,12 @@ export function CategoryOptionsError({ workflow }: Props) {
   );
 }
 function ProductRow({ row, workflow }: { row: ProductDTO } & Props) {
-  const { products, viewOnly, busy } = workflow;
-  const { menu, inventory, stockStatus } = row;
+  const { products, busy } = workflow;
+  const { menu, inventory } = row;
   const tracked = inventory?.isEnabled;
   const active = menu?.isEnabled;
-  const manual = !!menu?.isAvailable;
-  const disabled = !products.current || busy;
-  const warning =
-    stockStatus === "low_stock" || stockStatus === "out_of_stock"
-      ? stockStatus
-      : undefined;
+
+  const props = { row, workflow, disabled: !products.current || busy };
   return (
     <tr>
       <td>
@@ -60,66 +52,16 @@ function ProductRow({ row, workflow }: { row: ProductDTO } & Props) {
       </td>
       <td>{row.categoryName ?? copy.uncategorized}</td>
       <td className="tabular-nums">
-        {row.salePrice !== null ? (
-          "G$ " + number.format(row.salePrice)
-        ) : (
-          <span className="text-text-muted">—</span>
-        )}
+        <SalePrice row={row} />{" "}
       </td>
       <td className="text-center">
-        {tracked ? (
-          <div className="flex flex-col items-center justify-center gap-0.5">
-            <span className="text-label tabular-nums">
-              {number.format(inventory.stockQuantity)}{" "}
-              {copy.units[inventory.unit][1]}
-            </span>
-            {warning && (
-              <span
-                className={
-                  "text-caption-strong " +
-                  (warning === "low_stock" ? "text-warning-text" : "text-error")
-                }
-              >
-                {copy.statuses[warning]}
-              </span>
-            )}
-          </div>
-        ) : (
-          <span className="text-text-muted">—</span>
-        )}
+        <Stock row={row} />{" "}
       </td>
       <td>
-        {active ? (
-          <Switch
-            size="small"
-            label={manual ? copy.available : copy.unavailable}
-            aria-label={copy.toggle(row.name)}
-            disabled={disabled || viewOnly}
-            checked={manual}
-            onChange={() =>
-              workflow.admitProduct({
-                inline: true,
-                method: "PATCH",
-                id: row.id,
-                expectedVersion: row.version,
-                oldKey: row.imageKey,
-                changes: { menu: { isAvailable: !manual } },
-              })
-            }
-          />
-        ) : (
-          <span className="text-text-muted">{copy.statuses.not_menu}</span>
-        )}
+        <Availability {...props} />{" "}
       </td>
       <td className="text-center">
-        <IconButton
-          size="small"
-          aria-label={(viewOnly ? common.view : common.edit) + " " + row.name}
-          disabled={disabled}
-          onClick={(event) => workflow.open(event.currentTarget, row.id)}
-        >
-          <Icon name={viewOnly ? "Eye" : "Pencil"} size={16} />
-        </IconButton>
+        <ProductAction {...props} />{" "}
       </td>
     </tr>
   );
@@ -130,7 +72,7 @@ export function ProductsPanel({
 }: Props & { canWrite: boolean }) {
   const { products: list, options, editor } = workflow;
   const { query, filters, rows, pagination } = list;
-  const choices = options.query.data ?? [];
+  const choices = options.choices;
   const selected = filters.categoryId;
   const missing =
     selected &&

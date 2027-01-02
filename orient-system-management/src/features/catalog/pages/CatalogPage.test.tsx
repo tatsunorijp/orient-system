@@ -144,9 +144,15 @@ function start({
     .fn<typeof globalThis.fetch>()
     .mockImplementationOnce(async () => first)
     .mockImplementation(async () => page());
-  // Keep category call counts independent of the initial product tab.
+  // Keep category call counts independent of the initial menu tab.
   vi.stubGlobal("fetch", (url: URL, init: RequestInit) => {
     const target = new URL(url);
+    if (target.pathname.endsWith("/menu"))
+      return Promise.resolve(
+        Response.json({
+          data: { orderVersion: 1, categories: [], products: [] },
+        }),
+      );
     if (
       target.pathname.endsWith("/products") ||
       (target.searchParams.get("limit") === "50" &&
@@ -640,7 +646,7 @@ test("failed local commit retains the decoded target, retries GET only and consu
   );
   await screen.findAllByText(copy.repairError);
   expect(button(copy.create)).toBeDisabled();
-  expect(invalidate).toHaveBeenCalledTimes(3);
+  expect(invalidate).toHaveBeenCalledTimes(4);
   fireEvent.click(
     dialog(copy.create).getByRole("button", { name: copy.finishRepair }),
   );
@@ -648,7 +654,7 @@ test("failed local commit retains the decoded target, retries GET only and consu
   expect(urls()[3]?.pathname).toBe(base + "/" + id);
   expect(button(copy.create)).toBeEnabled();
   await act(async () => repair());
-  expect(invalidate).toHaveBeenCalledTimes(6);
+  expect(invalidate).toHaveBeenCalledTimes(8);
   expect(writes()).toHaveLength(1);
   expect(fetch).toHaveBeenCalledTimes(7);
 });
@@ -720,7 +726,7 @@ test.each(["cancel", "key conflict", "malformed success"])(
       await screen.findAllByText(copy.uncertain);
       click("Volver");
     } else await cancelRecovery();
-    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(4));
     expect(invalidate.mock.calls[0]?.[0]).toMatchObject({
       queryKey: privateKey(client, catalogKeys.categories),
     });
@@ -740,7 +746,7 @@ test.each(["cancel", "key conflict", "malformed success"])(
     click(copy.close);
     expect(screen.getByText(copy.uncertain)).toBeVisible();
     expect(button(copy.create)).toBeDisabled();
-    expect(invalidate).toHaveBeenCalledTimes(3);
+    expect(invalidate).toHaveBeenCalledTimes(4);
     expect(client.getQueryState(otherKey)?.isInvalidated).toBe(false);
     expect(screen.queryByText(copy.success.POST)).toBeNull();
     expect(writes()).toHaveLength(1);
@@ -791,7 +797,7 @@ test.each(["PATCH", "DELETE"] as const)(
     expect(screen.queryByText(copy.conflict)).toBeNull();
     expect(button(copy.create)).toBeDisabled();
     expect(screen.queryByText(copy.success[method])).toBeNull();
-    expect(invalidate).toHaveBeenCalledTimes(3);
+    expect(invalidate).toHaveBeenCalledTimes(4);
     const requests = writes();
     expect(requests).toHaveLength(2);
     expect(requests[0]?.[0]).toEqual(requests[1]?.[0]);
@@ -1145,7 +1151,7 @@ test("a confirmed delete with a local exception verifies the list without repeat
   click(copy.close);
   click(copy.finishRepair);
   await screen.findByText(copy.success.DELETE);
-  await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(6));
+  await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(8));
   expect(
     urls()
       .slice(5)
@@ -1499,4 +1505,27 @@ test("counts exactly 4500 visible milliseconds after the last read and cleans up
   view.unmount();
   await advance(5000);
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("capacity keeps the original category editor and only acknowledges the definitive rejection", async () => {
+  const { fetch, writes } = start();
+  await screen.findByText(tea.name);
+  await idle();
+  fetch.mockResolvedValueOnce(failure(422, "MENU_CAPACITY_EXCEEDED"));
+  create("Full");
+  const field = input();
+  const alert = within(
+    await screen.findByRole("dialog", { name: "Capacidad máxima del menú" }),
+  );
+  expect(alert.getByText(/Eliminá una categoría/)).toBeVisible();
+  expect(alert.getAllByRole("button").map((b) => b.textContent)).toEqual([
+    "",
+    "OK",
+  ]);
+  expect(blocker()).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  click("OK");
+  expect(input()).toBe(field);
+  expect(input()).toHaveValue("Full");
+  expect(writes()).toHaveLength(1);
 });

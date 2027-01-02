@@ -132,6 +132,10 @@ function start(role: "user" | "admin" = "admin", original = product) {
   vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
     const path = url.pathname.slice("/api/v1/admin/".length);
     if (init.method !== "GET") return writes(path + url.search, init);
+    if (path === "menu")
+      return Response.json({
+        data: { orderVersion: 1, categories: [], products: [] },
+      });
     reads.push(path + url.search);
     if (path === "products/" + id)
       return state.fail
@@ -158,6 +162,7 @@ function start(role: "user" | "admin" = "admin", original = product) {
       </ApiClientContext>
     </QueryClientProvider>,
   );
+  fireEvent.click(screen.getByRole("tab", { name: common.allProducts }));
   const keys = () =>
     writes.mock.calls.map(([, init]) =>
       new Headers(init.headers).get("Idempotency-Key"),
@@ -265,7 +270,7 @@ test("debounces product search for 500ms, clears immediately and never requests 
   await act(() => vi.advanceTimersByTimeAsync(510));
   expect(reads).toHaveLength(4);
 });
-test("only availability invalidates products alone, without optimistic state or a detail GET", async () => {
+test("availability invalidates products and menu only, without optimistic state or a detail GET", async () => {
   const { client, reads, writes, payload, state } = start("admin", original);
   await screen.findByText("Tea");
   await idle();
@@ -288,7 +293,12 @@ test("only availability invalidates products alone, without optimistic state or 
   await idle();
   expect(screen.getByRole("switch")).not.toBeChecked();
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(invalidate).toHaveBeenCalledExactlyOnceWith({
+  expect(invalidate).toHaveBeenCalledTimes(2);
+  expect(invalidate).toHaveBeenCalledWith({
+    queryKey: privateKey(client, catalogKeys.menu),
+    refetchType: "active",
+  });
+  expect(invalidate).toHaveBeenCalledWith({
     queryKey: privateKey(client, catalogKeys.products),
     refetchType: "active",
   });
@@ -636,6 +646,7 @@ test("confirms the persisted name and version, cancels both prefixes before inva
   expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([
     privateKey(client, catalogKeys.products),
     privateKey(client, catalogKeys.categories),
+    privateKey(client, catalogKeys.menu),
   ]);
   expect(screen.getByRole("searchbox")).toHaveFocus();
 });
@@ -724,3 +735,66 @@ test("refuses a rechecked version after upload and cannot delete or save from th
   click(common.cancel);
   expect(paths()).toEqual(["media"]);
 });
+
+test.each(["create", "enable", "ambiguous"])(
+  "capacity during %s preserves the staged key and respects earlier ambiguity",
+  async (mode) => {
+    const { writes, paths, payload, keys, state } = start("admin", {
+      ...product,
+      menu: null,
+    });
+    await screen.findByText("Tea");
+    await idle();
+    const edit = mode === "enable";
+    click(edit ? "Editar Tea" : copy.create);
+    if (edit) await screen.findByDisplayValue("Tea");
+    else fill("New tea");
+    await idle();
+    fireEvent.click(screen.getByRole("switch", { name: copy.statuses.menu }));
+    if (!edit)
+      fireEvent.change(screen.getByRole("textbox", { name: copy.price }), {
+        target: { value: "1200" },
+      });
+    select();
+    await screen.findByRole("img");
+    await idle();
+    const field = input();
+    writes.mockResolvedValueOnce(upload());
+    if (mode === "ambiguous") writes.mockRejectedValueOnce(Error());
+    writes.mockResolvedValueOnce(failure(422, "MENU_CAPACITY_EXCEEDED"));
+    click(edit ? common.save : common.submit);
+    if (mode === "ambiguous") {
+      fireEvent.click(await screen.findByText("Intentar de nuevo"));
+      await screen.findAllByText(common.uncertain);
+      expect(screen.queryByText("Capacidad máxima del menú")).toBeNull();
+      expect(keys()[1]).toBe(keys()[2]);
+      expect(paths()).toEqual(["media", "products", "products"]);
+      return;
+    }
+    const alert = within(
+      await screen.findByRole("dialog", { name: "Capacidad máxima del menú" }),
+    );
+    expect(alert.getByText(/fuera del menú/)).toBeVisible();
+    expect(alert.getAllByRole("button")).toHaveLength(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(copy.validation)).toBeNull();
+    click("OK");
+    expect(input()).toBe(field);
+    expect(input()).toHaveValue(edit ? "Tea" : "New tea");
+    fireEvent.click(screen.getByRole("switch", { name: copy.statuses.menu }));
+    state.row = { ...state.row, imageKey: key, imageUrl };
+    writes.mockResolvedValueOnce(detail(state.row, edit ? 200 : 201));
+    click(edit ? common.save : common.submit);
+    await screen.findByText(edit ? copy.success.PATCH : copy.success.POST);
+    const path = edit ? "products/" + id : "products";
+    expect(paths()).toEqual(["media", path, path]);
+    expect(new Set(keys()).size).toBe(3);
+    expect(payload(1)).toMatchObject({
+      imageKey: key,
+      menu: { isEnabled: true },
+    });
+    expect(payload(2).imageKey).toBe(key);
+    expect(payload(2).menu).toBeUndefined();
+    if (edit) expect(payload(2).expectedVersion).toBe(1);
+  },
+);

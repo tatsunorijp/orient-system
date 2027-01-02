@@ -29,6 +29,7 @@ import {
 } from "../api/products";
 import { withRequestTimeout } from "../../../shared/api/transport";
 
+import { getMenu } from "../api/menu";
 import { catalogKeys } from "./keys";
 
 export function categoryList(
@@ -67,6 +68,52 @@ export function productList(
     listProducts(api, key[3], signal),
   );
 }
+export function menuSnapshot(client: QueryClient, api: ApiClient) {
+  return privateQuery(client, catalogKeys.menu, (signal) =>
+    getMenu(api, signal),
+  );
+}
+
+export function useMenu(active: boolean) {
+  const client = useQueryClient();
+  const options = menuSnapshot(client, useApiClient());
+  const query = useQuery({
+    ...options,
+    enabled: active,
+    subscribed: active,
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+  const invalidated = useInvalidated(
+    client,
+    active ? options.queryKey : undefined,
+  );
+  const current =
+    active &&
+    query.isFetchedAfterMount &&
+    query.isSuccess &&
+    !invalidated &&
+    query.fetchStatus === "idle"
+      ? query.data
+      : undefined;
+  return {
+    query,
+    current,
+    key: options.queryKey,
+    visible: active,
+    stillCurrent() {
+      const state = client.getQueryState(options.queryKey);
+      return (
+        !!current &&
+        state?.status === "success" &&
+        state.fetchStatus === "idle" &&
+        !state.isInvalidated &&
+        state.data === current
+      );
+    },
+  };
+}
+
 export function useOptions(active: boolean) {
   const client = useQueryClient(),
     api = useApiClient();
@@ -86,6 +133,7 @@ export function useOptions(active: boolean) {
   );
   return {
     query,
+    choices: query.data ?? [],
     current:
       active && !invalidated && query.isSuccess && query.fetchStatus === "idle"
         ? query.data

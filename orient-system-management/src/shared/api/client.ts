@@ -1,5 +1,8 @@
 import {
   isMediaKey,
+  menuPath,
+  orderPath,
+  validMenuOrder,
   isMediaPath,
   isMediaType,
   maxMediaBytes,
@@ -139,10 +142,10 @@ function prepare(
   path: string,
   { method, query, json }: Omit<RequestOptions, "signal">,
   file?: Blob,
-  media = false,
+  keyed = false,
 ) {
   try {
-    const url = destination(base, path, query, media);
+    const url = destination(base, path, query, keyed);
     if (
       !["GET", "POST", "PATCH", "PUT", "DELETE"].includes(method) ||
       (json !== undefined &&
@@ -150,13 +153,24 @@ function prepare(
       (json === undefined && ["PATCH", "PUT"].includes(method))
     )
       throw new ApiError("request");
+    if (path === menuPath && (method !== "GET" || query !== undefined))
+      throw new ApiError("request");
     const body = JSON.stringify(json);
+    if (
+      path === orderPath &&
+      (!keyed ||
+        method !== "PATCH" ||
+        !body ||
+        !validMenuOrder(JSON.parse(body)))
+    )
+      throw new ApiError("request");
     if (json !== undefined && !body?.startsWith("{"))
       throw new ApiError("request");
     if (
-      isProductPath(path) &&
+      (keyed || isProductPath(path)) &&
       body &&
-      new TextEncoder().encode(body).length > 8192
+      new TextEncoder().encode(body).length >
+        (path === orderPath ? 131072 : 8192)
     )
       throw new ApiError("request");
     return { href: url.href, method, body, file };
@@ -221,7 +235,8 @@ async function execute<T>(
   if (
     (keyed && response.status !== keyed.status) ||
     (method === "GET" &&
-      isProductPath(new URL(href).pathname) &&
+      (isProductPath(new URL(href).pathname) ||
+        new URL(href).pathname === menuPath) &&
       response.status !== 200)
   )
     throw invalid();
@@ -271,11 +286,14 @@ export function createApiClient({ apiBaseUrl }: RuntimeConfig) {
       const { method, path, timeoutMs, decode } = snapshot;
       validateTimeout(timeoutMs);
       const prepared = prepare(apiBaseUrl, path, snapshot, snapshot.file, true);
-      const resource = path.startsWith(mediaPath)
-        ? "media"
-        : isProductPath(path)
-          ? "product"
-          : "category";
+      const resource =
+        path === orderPath
+          ? "menu"
+          : path.startsWith(mediaPath)
+            ? "media"
+            : isProductPath(path)
+              ? "product"
+              : "category";
       const key = crypto.randomUUID();
       if (
         !/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(

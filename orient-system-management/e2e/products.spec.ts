@@ -109,7 +109,13 @@ async function start(page: Page) {
       return create(source);
     };
   });
+  await page.route(apiBaseUrl + "/api/v1/admin/menu", (route) =>
+    reply(route, 200, {
+      data: { orderVersion: 1, categories: [], products: [] },
+    }),
+  );
   await page.goto("/products");
+  await page.getByRole("tab", { name: "Todos los productos" }).click();
   await page.getByRole("table").waitFor();
   await idle(page);
   await page.evaluate(() => document.fonts.ready);

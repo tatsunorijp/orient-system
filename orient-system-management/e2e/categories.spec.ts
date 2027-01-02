@@ -87,6 +87,11 @@ async function start(page: Page, role = "admin") {
       pagination: { offset: 0, limit: 25, total: 0 },
     }),
   );
+  await page.route(apiBaseUrl + "/api/v1/admin/menu", (route) =>
+    reply(route, 200, {
+      data: { orderVersion: 1, categories: [], products: [] },
+    }),
+  );
   await page.goto("/products");
   await page.getByRole("tab", { name: "Categorías" }).click();
   await page.getByRole("table").waitFor();

@@ -34,6 +34,7 @@ The [Catalog factories](../src/features/catalog/queries/keys.ts) return unscoped
 ["catalog", "categories", "detail", id]
 ["catalog", "products", "list", { categoryId: "uncategorized", status: "menu", offset: 0, limit: 25 }]
 ["catalog", "products", "detail", id]
+["catalog", "menu"]
 ["catalog", "options"]
 ["catalog", "preview", imageKey]
 ```
@@ -42,17 +43,22 @@ Use the same [normalized request](../src/features/catalog/api/categories.ts) for
 
 The [Catalog dependency map](../src/features/catalog/queries/invalidation.ts) captures nonoverlapping private prefixes. Include all searches, pages and details of an affected resource, even where the row was previously absent.
 
-| Change                          | Invalidate                                | Reason                                                                                    |
-| ------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Category create, edit or delete | Categories, complete options and products | Names and assignments can change. Unlinking can advance product versions.                 |
-| Product create, edit or delete  | Products and categories                   | Counts can change independently of category version. Options contain only IDs and labels. |
-| Inline availability             | Products                                  | Only the product changes.                                                                 |
-| Media retirement                | Exact private preview                     | The product mutation owns association changes.                                            |
-| Verified missing detail         | Lists of that resource                    | Refresh the visible result without reissuing the missing detail.                          |
+| Change                          | Invalidate                                      | Reason                                                                                    |
+| ------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Category create, edit or delete | Categories, complete options, products and menu | Names and assignments can change. Unlinking can advance product versions.                 |
+| Product create, edit or delete  | Products, categories and menu                   | Counts can change independently of category version. Options contain only IDs and labels. |
+| Menu order                      | Menu, products and categories                   | Changed positions can advance entity versions. ID and name options stay valid.            |
+| Inline availability             | Products and menu                               | Manual availability appears in both views.                                                |
+| Media retirement                | Exact private preview                           | The product mutation owns association changes.                                            |
+| Verified missing detail         | Visible list prefix or menu snapshot            | Refresh the visible result without reissuing the missing detail.                          |
 
 Keep configuration, Auth and unrelated resources outside these prefixes. The shared options query reads unfiltered 50-row pages in server order, with a 100-page limit and a 30-second traversal deadline. Check the total, exact page lengths and unique IDs before publishing any options. Empty is a valid complete result. Offset reads cannot guarantee snapshot isolation. Detectable drift and exceeded bounds require an explicit GET retry. A missing selection stays in the draft with an error until refreshed or deliberately changed.
 
 ### Catalog observers
+
+Only the selected panel subscribes to its list. The menu has one private key for the complete snapshot. Search, state, category, disclosure and the local [ordering draft](blocking-operations.md#menu-ordering) never change that key. The menu filter and editor reuse the snapshot's complete categories in normalized name order. Todos uses the independent paged options query so menu failure cannot disable ordinary catalog maintenance. Assignment alone changes neither an option ID nor its label, so the Manager keeps those options valid on product changes. This narrows the backend handoff's assignment recommendation to the actual option fields.
+
+Cancel every affected prefix under the captured generation before invalidating any of them. Reorder includes every category and product list and detail variant. Active observers fetch fresh data while inactive variants stay invalidated. Recheck the exact snapshot, visible row, version, image association and manual state before an inline action. A failed or paused menu GET disables menu writes and offers read recovery without changing the result of any confirmed write.
 
 The [list and detail hooks](../src/features/catalog/queries/catalog.ts) use private queries with zero stale time, a fresh read on mount, standard focus and reconnect checks, and no polling or automatic error retries. Pass the query signal through to the client. The applied list can still have an observer while its results are hidden during debounce. Unsubscribe the hidden list and inactive options. Share one complete options result between product filter and editor. Only observe a private preview for a displayed stored key. Its bytes have zero cache retention after the last observer leaves and do not hold the screen blocker.
 

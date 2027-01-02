@@ -19,6 +19,7 @@ Submit once on Finalizar ordenación. Keep one continuous LoadingModal including
 PR #22 already added HTTP 422 MENU_CAPACITY_EXCEEDED. See the [permanent handoff](../../../orient-system-be/documents/API-Contract.md#fe-06-handoff). Recognize it only in the trusted application envelope on category POST and product POST/PATCH. It is definitive only on a first attempt without prior unresolved delivery. A later rejection during retry remains reconciliation/uncertainty; preserve the original key, possible reference and prior protections. 409 CATALOG_CONFLICT remains its existing path. No changes to BE.
 
 For a definitive capacity rejection, close LoadingModal and open the existing error Alert as a sibling modal above the still-mounted editor, with exactly one footer action labeled OK (no Cancelar or Reintentar). Preserve native close/focus conventions as dismissal, no extra action. Do not show this error in the editor InlineAlert, a Toast or a second competing error dialog. Use localized copy based on captured action resource, not tab or raw BE message. Proposed title “Capacidad máxima del menú”; messages:
+
 - Category creation: “El menú alcanzó su capacidad máxima. Eliminá una categoría o quitá un producto del menú para liberar espacio.”
 - Product creation/edit: “El menú alcanzó su capacidad máxima. Liberá espacio o guardá este producto fuera del menú.”
 

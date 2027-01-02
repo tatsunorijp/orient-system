@@ -7,6 +7,12 @@ const categoryListUrl =
 const productListUrl = apiBaseUrl + "/api/v1/admin/products?offset=0&limit=25";
 const optionsUrl = apiBaseUrl + "/api/v1/admin/categories?offset=0&limit=50";
 async function emptyCatalog(page: Page) {
+  await page.route(apiBaseUrl + "/api/v1/admin/menu", (route) =>
+    reply(route, 200, {
+      data: { orderVersion: 1, categories: [], products: [] },
+    }),
+  );
+
   for (const [url, limit] of [
     [productListUrl, 25],
     [optionsUrl, 50],
@@ -330,8 +336,7 @@ for (const theme of ["light", "dark"] as const) {
 
 for (const theme of ["light", "dark"] as const) {
   test(
-    "opens all products with Categories available and Menu disabled in " +
-      theme,
+    "opens Menu with all Catalog tabs enabled in " + theme,
     async ({ page }) => {
       const requests: string[] = [];
       page.on("request", (request) => {
@@ -373,7 +378,7 @@ for (const theme of ["light", "dark"] as const) {
       for (const [index, width] of [116, 184, 132].entries())
         await expect(tabs.nth(index)).toHaveCSS("width", width + "px");
       const selected = list.getByRole("tab", {
-        name: "Todos los productos",
+        name: "Menú",
         selected: true,
       });
       await expect(selected).toBeEnabled();
@@ -382,19 +387,14 @@ for (const theme of ["light", "dark"] as const) {
         theme === "light" ? "rgb(0, 123, 126)" : "rgb(97, 214, 209)",
       );
       await expect(selected).toHaveCSS("font-weight", "600");
-      const panel = page.getByRole("tabpanel", { name: "Todos los productos" });
+      const panel = page.getByRole("tabpanel", { name: "Menú" });
       await expect(panel.getByRole("status")).toHaveText(
-        "Todavía no hay productos.",
+        "Todavía no hay productos ni categorías en el menú.",
       );
       expect(await selected.getAttribute("aria-controls")).toBe(
         await panel.getAttribute("id"),
       );
-      for (const tab of [tabs.first()]) {
-        await expect(tab).toBeDisabled();
-        await tab.click({ force: true });
-        await expect(tab).toHaveAttribute("aria-selected", "false");
-        await expect(selected).toBeVisible();
-      }
+      for (const tab of await tabs.all()) await expect(tab).toBeEnabled();
       await page.getByRole("link", { name: "Inicio" }).click();
       const home = page.getByRole("heading", { name: "Inicio" });
       await expect(home).toBeVisible();
@@ -414,11 +414,12 @@ for (const theme of ["light", "dark"] as const) {
       await expect(selected).toHaveCSS("outline-style", "solid");
       for (const [key, index] of [
         ["ArrowLeft", 2],
+        ["ArrowRight", 0],
         ["ArrowRight", 1],
         ["End", 2],
-        ["Home", 1],
-        ["Enter", 1],
-        ["Space", 1],
+        ["Home", 0],
+        ["Enter", 0],
+        ["Space", 0],
       ] as const) {
         await page.keyboard.press(key);
         await expect(tabs.nth(index)).toHaveAttribute("aria-selected", "true");
@@ -443,9 +444,12 @@ for (const theme of ["light", "dark"] as const) {
       ).toBe(320);
       expect(requests.filter((url) => url === sessionUrl)).toHaveLength(1);
       expect(requests.filter((url) => url === categoryListUrl)).toHaveLength(2);
-      expect(requests.filter((url) => url === productListUrl)).toHaveLength(5);
-      expect(requests.filter((url) => url === optionsUrl)).toHaveLength(5);
-      expect(requests).toHaveLength(13);
+      expect(requests.filter((url) => url === productListUrl)).toHaveLength(1);
+      expect(requests.filter((url) => url === optionsUrl)).toHaveLength(1);
+      expect(
+        requests.filter((url) => url.endsWith("/admin/menu")),
+      ).toHaveLength(5);
+      expect(requests).toHaveLength(10);
     },
   );
 

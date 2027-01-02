@@ -87,7 +87,7 @@ function isInventory(value: unknown): value is Inventory {
 export function mediaUrl(origin: string, key: string) {
   return origin + "/api/v1/public/media/" + key;
 }
-function isProduct(p: unknown, origin: string): p is ProductDTO {
+export function isProduct(p: unknown, origin: string): p is ProductDTO {
   if (
     !hasFields(p, [
       "id",

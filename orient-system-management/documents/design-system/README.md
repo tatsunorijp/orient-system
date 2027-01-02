@@ -109,6 +109,12 @@ Use [Inline alerts and Empty states](../../src/design-system/Feedback.stories.ts
 - Inline alert 61:44557 uses a 16 px icon, an 8 px gap and centered Caption strong (12/18). Info 61:44515 / 61:44536 and Error 61:44522 / 61:44543 both bind to `error` (Red800 / Red300), with Info and CircleAlert respectively. Warning 61:44529 / 61:44550 uses the warning foreground roles above. Screen instances 76:15984 / 76:16150 confirm Warning. The export has no active Info instance.
 - Empty state 75:13984 uses 16 px padding, an 8 px gap, a 24 px optional icon and Body small in `textMuted` (Teal700 / Slate200). Horizontal 75:13950 / 75:13968 starts at 56 px, also seen in 75:14731 / 75:14768. Vertical 75:13958 / 75:13976 starts at 104 px and has master evidence only. Both grow with wrapped text.
 
+## Menu layout
+
+The supplied December 28 Figma export pairs normal sections 69:81669 / 69:82366 and ordering frames 69:73924 / 69:77914. Use a 20 px panel inset, 16 px group gaps, 56 px muted disclosure headers, 44 px column headings and 64 px minimum product rows. The 40 px tiles at 69:81846 / 69:82543 and 69:74089 / 69:78079 use a 20 px Image glyph. Use that placeholder in both modes. Only the editor requests private photo bytes.
+
+Keep the full count beside the disclosure and the named grip and move buttons outside it. Use the V14 stacked labels on narrow screens and let the page scroll vertically. Keep counts visible at 320 px. The ordering toolbar includes explicit local cancellation. Render the capacity Alert above its mounted editor with a single action and no cancel label. Use the existing native dialog and floating Toast focus rules.
+
 ## Disclosure and tables
 
 [ExpandableSection](../../src/design-system/Navigation.stories.tsx) receives `label`, `expanded`, `onChange(next)`, optional `trailing` and children. The button keeps focus on activation. Its hidden panel stays mounted. Put counts and independent actions in the sibling trailing slot. Headers 69:81834 / 69:82531 use a 56 px muted surface, a 16 px chevron, Heading 3 and Caption. The header wraps at constrained widths. [Icons](../../src/design-system/Actions.stories.tsx) includes the existing Package and GripVertical. Masters 69:73668 / 69:73678 have six 3 px dots on a 24 px grid. Instances 69:74053 / 69:78043 scale to 20 px. Supply a named control for any action.
