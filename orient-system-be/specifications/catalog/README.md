@@ -8,10 +8,6 @@ Catalog supports independent restaurant installations: one product can be a menu
 
 | File                                | Use                                               |
 | ----------------------------------- | ------------------------------------------------- |
-| [BE-06 phase](phases/BE-06-Menu.md) | Active implementation sequence and gate           |
-| [Menu API](Menu-API.md)             | Administrative and public menu contracts          |
-| [Menu ordering](Menu-Ordering.md)   | Versioned atomic reorder and bounds               |
-| [BE-06 tests](Testing-BE-06.md)     | Acceptance and regression requirements            |
 | [Models](Models.md)                 | Shared domain objects, persistence and invariants |
 | [Contracts](Contracts.md)           | Shared boundary contracts and endpoint map        |
 | [Testing](Testing.md)               | Catalog regression index                          |
@@ -20,7 +16,7 @@ Read the root and backend AGENTS.md first. Consult the backend README and perman
 
 ## Roadmap
 
-BE-01 and BE-02 are complete. The five [BE-03 operations](../../documents/API-Contract.md#categories) are complete and integrated with the Manager. The five [BE-04 operations](../../documents/API-Contract.md#products) are complete. The FE-04.1 interaction refinements are merged. BE-05 media operations and product image association are complete and merged. FE-05 is complete and merged. The [BE-06 menu operations](../../documents/API-Contract.md#menu) are implemented pending independent review.
+BE-01 and BE-02 are complete. The five [BE-03 operations](../../documents/API-Contract.md#categories) are complete and integrated with the Manager. The five [BE-04 operations](../../documents/API-Contract.md#products) are complete. The FE-04.1 interaction refinements are merged. BE-05 media operations and product image association are complete and merged. FE-05 is complete and merged. The [BE-06 menu operations](../../documents/API-Contract.md#menu) are complete and merged, including the specific capacity error from PR #22. FE-06 is the active Manager phase.
 
 | Phase | Status   | Scope                                                                                     |
 | ----- | -------- | ----------------------------------------------------------------------------------------- |
@@ -29,7 +25,7 @@ BE-01 and BE-02 are complete. The five [BE-03 operations](../../documents/API-Co
 | BE-03 | Complete | Categories API, counts, normalized name-only search, nullable unlinking and soft deletion |
 | BE-04 | Complete | Products API, full administrative DTOs, filters, offset pagination, versioning            |
 | BE-05 | Complete | Media operations, R2 bindings and recovery, product image association                     |
-| BE-06 | Active   | Administrative/public menu, atomic ordering and backend quality review                    |
+| BE-06 | Complete | Administrative/public menu, atomic ordering and backend quality review                    |
 
 Frontend phases proceed separately. Orders, inventory movements, purchasing, financial history, recipe costing, offline storage and dedicated caching are out of scope. Future orders must validate current prices and stock and perform atomic, idempotent decrements.
 
@@ -52,3 +48,5 @@ Retire completed phase-specific specifications only after their lasting decision
 The temporary BE-03 and BE-04 implementation and acceptance files were retired after merge. Their historical versions remain at the [completed Catalog baseline](https://github.com/tatsunorijp/orient-system/tree/a6eba8f61dae5ea3bb9a56dffa5a82dbc722441e/orient-system-be/specifications/catalog). Use the permanent API, persistence, idempotency and testing guides and the production regression suites for implemented behavior. Preserve this shared context for the remaining Catalog phases.
 
 The BE-05 temporary implementation and acceptance files were retired after PR #19 merged. Historical context is available at [the merged baseline](https://github.com/tatsunorijp/orient-system/tree/9f26a772140e40b6d677f94d0adf854a44a70687/orient-system-be/specifications/catalog). Use [Media and FE-05 handoff](../../documents/API-Contract.md#media), [decision 006](../../documents/006-media-recovery.md) and [production media tests](../../documents/testing.md#production-media-and-recovery) for the implemented contract. Remote qualification remains pending.
+
+The temporary BE-06 implementation and acceptance files were retired after PRs #21 and #22 merged. Their [historical context](https://github.com/tatsunorijp/orient-system/tree/0ae314d407f3924543f5c28599897f815b14a4be/orient-system-be/specifications/catalog) remains available in Git. Use the permanent [menu API and FE-06 handoff](../../documents/API-Contract.md#menu), [persistence](../../documents/004-catalog-persistence.md), [idempotency](../../documents/005-idempotency.md) and [menu regression suites](../../documents/testing.md#menu-api-and-ordering). Keep the shared Catalog models, contracts and regression index through the remaining Catalog work.
