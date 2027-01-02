@@ -1,4 +1,10 @@
-import { mediaUploadResponse } from "../../../../../packages/contracts/catalog.ts";
+import { menuOperations } from "./application/menu.ts";
+import { menuReads } from "./infrastructure/menu-reads.ts";
+import { menuWrite } from "./infrastructure/menu-writes.ts";
+import {
+  reorderMenuResponse,
+  mediaUploadResponse,
+} from "../../../../../packages/contracts/catalog.ts";
 import { imageUrl } from "./domain/image.ts";
 import { mediaOperations } from "./application/media.ts";
 import { imageStorage } from "./infrastructure/r2.ts";
@@ -19,7 +25,8 @@ export { CatalogRequestError } from "./application/execute.ts";
 export {
   catalogPreflight,
   mediaRoutes,
-  mediaUploadPath,
+  catalogStreamLimit,
+  menuRoutes,
   categoryRoutes,
   productRoutes,
 } from "./presentation/routes.ts";
@@ -52,5 +59,12 @@ export function createProducts({ DB, API_ORIGIN }: Bindings) {
   return productOperations(
     reads,
     productWrites(DB, reads, productData, acceptsProduct, API_ORIGIN),
+  );
+}
+
+export function createMenu({ DB, API_ORIGIN }: Bindings) {
+  return menuOperations(
+    menuReads(DB, API_ORIGIN),
+    menuWrite(DB, (value) => reorderMenuResponse.safeParse(value).success),
   );
 }

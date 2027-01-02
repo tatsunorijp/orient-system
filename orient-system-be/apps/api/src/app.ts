@@ -1,7 +1,9 @@
 import {
   CatalogRequestError,
   catalogPreflight,
-  mediaUploadPath,
+  catalogStreamLimit,
+  menuRoutes,
+  createMenu,
   createMedia,
   mediaRoutes,
   categoryRoutes,
@@ -45,12 +47,13 @@ export function createApp() {
   app.use("/api/auth/*", ...managerPolicy());
   app.use(
     "/api/v1/admin/*",
-    ...managerPolicy(catalogPreflight, mediaUploadPath),
+    ...managerPolicy(catalogPreflight, catalogStreamLimit),
     protect,
   );
   app.route("/", accessRoutes(createAccess, protect));
   app.route("/", categoryRoutes(createCategories));
   app.route("/", productRoutes(createProducts));
+  app.route("/", menuRoutes(createMenu));
   app.route("/", mediaRoutes(createMedia));
   return app;
 }

@@ -125,3 +125,46 @@ The reviewed revision `e4865259e81d6caa1f1f2fe2b4897aef1fd6fd67` merged in PR #1
 ### FE-05 final backend regression evidence
 
 The scoped media HTTP fix in PR #20 (`6f6fcaaeb7ffcc0b88da536ba50907de9f94dcfb`, merged develop `a7ab60d043bcea6b927c3333ec272426e94e33ee`) passed [Backend CI](https://github.com/tatsunorijp/orient-system/actions/runs/53238676391): 406 tests in 37 files, 155.46 seconds, 97.47% statements, 95.56% branches, 99.46% functions and 98.42% lines. Static checks, OpenAPI generation and Worker bundle passed. [Manager CI](https://github.com/tatsunorijp/orient-system/actions/runs/53238676381) passed 388 Vitest and 92 Playwright cases and both builds; [staging dry-run](https://github.com/tatsunorijp/orient-system/actions/runs/53238676341) passed. No new migration or dependency was added in FE-05. This is verified CI evidence, not a remote deployment or independent local reproduction. Preserve the local HTTPS media evidence above and the remaining release prerequisites.
+
+## Menu API and ordering
+
+Run `pnpm test tests/menu- --maxWorkers=4` for the menu slice. Add `tests/categories-delete.test.ts`, the category and product HTTP and contract suites, product plans, media HTTP, products and maintenance, Access and staging targets when touching shared code. Run `pnpm test tests/menu-plans.test.ts --silent=false --reporter=verbose` to print the measurements and bound plan details without SQL parameter values.
+
+- [HTTP and OpenAPI](../tests/menu-http.test.ts) cover MENU-01, 05, 10 and 11. Verify exact role and origin policies, key preflight, bodyless EOF, query rejection, decoded duplicate fields, the inclusive 128 KiB cap with missing and false lengths, aborted streams and the three generated operations. Compare the bundled Worker with generated schemas.
+- [Reads](../tests/menu-reads.test.ts) cover MENU-02 through 04. Interleave a real append after the snapshot but before projection. Check joined DTOs, full counts, ties, a missing revision, invalid category and image references, no menu storage calls, 128 visibility combinations and publish, unpublish and republish using shared private R2 bytes. Separate Workers verify PYG and USD. [Target tests](../tests/staging.test.ts) check the inventory and manifest.
+- [Domain](../tests/menu-domain.test.ts) and [writes](../tests/menu-writes.test.ts) cover MENU-05 through 07. Verify sparse and tied sequences, preserved rows, effective changes, clock and integer bounds, normal CRUD after reorder, historical receipts, semantic identity, expiry and authorization.
+- [Concurrency and rollback](../tests/menu-concurrency.test.ts) cover MENU-08 and 09. Pause after the planning batch. Interleave category and product writes, another reorder, unauthorized actors, equal-count swaps or late-chunk drift. Fault each write stage and use temporary SQLite triggers after audit. Compare actual rows, singleton, audits and completions. Lose a real commit acknowledgement with available, unavailable and denied recovery.
+- [Capacity and plans](../tests/menu-plans.test.ts) cover MENU-10 on the production handlers. Keep the whole batch within [decision 005](005-idempotency.md#execution-budgets). Measure compiled SQL and bindings, including executor statements. The first oversized fixture must return 503 without partial data or a business batch.
+
+### Menu capacity
+
+One isolated local run on Node 26.13.0, pnpm 10.34.10 and Wrangler 4.177.0 produced the following measurements. All sizes are bytes. The final column gives elapsed milliseconds for admin GET, public GET and PATCH, including local binding overhead. Timings vary with load.
+
+| Real categories / enabled products | Admin / public JSON | PATCH JSON | Statements | SQL total / largest | Binds total / largest count | String bytes total / largest value / largest statement | ms            |
+| ---------------------------------- | ------------------- | ---------: | ---------: | ------------------- | --------------------------- | ------------------------------------------------------ | ------------- |
+| 60 / 300                           | 154,859 / 53,566    |     15,940 |         19 | 5,108 / 656         | 58 / 12                     | 85,293 / 31,093 / 31,106                               | 37 / 11 / 79  |
+| 1 / 1,499                          | 743,798 / 266,988   |     58,571 |         24 | 7,587 / 656         | 68 / 12                     | 502,316 / 65,478 / 65,491                              | 53 / 20 / 108 |
+| 1,500 / 0                          | 357,446 / 57        |    105,041 |         19 | 4,716 / 656         | 58 / 12                     | 252,749 / 65,518 / 65,531                              | 27 / 6 / 80   |
+
+The fixtures reverse the category order and the first group's products. The 1,499-product case uses 16-digit prior positions and versions and 15-digit timestamps. It exercises multiple update and proof chunks and 1,500 direct business rows including the singleton. A change can affect at most 1,501 direct rows. The empty-category case demonstrates why a 64 KiB wire limit would be insufficient. The [compact fingerprint](005-idempotency.md#production-menu-adapter) fits separately. The 1,501-member case fails both complete reads and fresh planning. An oversized submitted array fails before planning. These measurements use short display fields. Longer names, descriptions and URLs increase response sizes. The [observed plans](004-catalog-persistence.md#menu-snapshots-and-query-plans) include scans and temporary sorts. Requalify actual target sizes, limits and latency before release.
+
+### Local menu HTTPS verification
+
+For MENU-12 use a disposable checkout with fresh local secrets, synthetic owner, admin and user accounts, migrations through 0008 and empty emulated D1/R2 state. Start `./dev --servers` and trust its temporary certificate for localhost only. Never reuse the operator database or remote bindings.
+
+On 2027-01-02, actual HTTPS requests through this launcher returned 401 signed out, 200 for the empty PYG public menu, 204 for the exact keyed preflight and 200 for the staff user snapshot. The user PATCH returned 403. An owner replacement of exactly 131,072 bytes advanced revision 4 to 5. An admin reversed it to 6. The original authorized replay returned 5 and the fresh GET returned 6. A 131,073-byte request returned 413. A synthetic private PNG returned 404 before association, then 200 with the original 69 bytes, 404 after unpublishing and 200 after restoring availability. Public menu membership followed each change. This exercise used no intercepted faults. The race and recovery cases above use direct application calls with controlled binding interleavings. Remote release checks remain separate.
+
+A second HTTPS exercise reached 1,500 entities with two real categories and 1,498 products. Of those products, 1,497 had 100-character names, 150-character subtitles and 1,000-character descriptions using three-byte UTF-8 characters, maximum-safe tied positions and versions one below the ceiling. The admin and public responses measured 6,399,205 and 5,873,124 bytes respectively. A combined reversal and same-key replay both returned 200. A fresh admin read verified every reversed ID, preserved long text and the maximum safe resulting version.
+
+### BE-06 local gate
+
+On 2027-01-02 the focused run passed 197 tests in 17 files. The full default-parallel coverage run passed 469 of 471, with PROD-16 rollback and MEDIA-02 unsupported formats exceeding five seconds. These cases passed separately with one worker in 1,463 ms and 217 ms respectively. The full `pnpm coverage --maxWorkers=4` rerun passed **471 tests in 43 files** with unchanged timeouts and thresholds.
+
+| V8 measure | Covered / total | Coverage |
+| ---------- | --------------: | -------: |
+| Statements |   1,925 / 1,973 |   97.56% |
+| Branches   |   1,304 / 1,365 |   95.53% |
+| Functions  |       421 / 422 |   99.76% |
+| Lines      |   1,726 / 1,753 |   98.45% |
+
+Static checks, OpenAPI 3.1 generation with 22 unique operations, Worker dry-run bundling (395.21 KiB gzip) and credential-free example staging dry-run (395.29 KiB gzip API, 13 Manager asset files) passed. This used the same Node, pnpm and Wrangler versions as the capacity run. No CI changes, remote checks, migrations or deployments were part of the gate.

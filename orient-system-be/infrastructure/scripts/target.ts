@@ -1,6 +1,7 @@
 import { readdirSync } from "node:fs";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import { z } from "zod";
+import { currencies } from "../../packages/catalog/values.ts";
 
 const options = z.strictObject({
   instance: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
@@ -31,6 +32,7 @@ export function checkTarget(
     .object({
       vars: z.object({
         INSTANCE: z.literal(target.instance),
+        CURRENCY: z.enum(currencies),
         ENVIRONMENT: z.literal(target.env),
       }),
       account_id: z

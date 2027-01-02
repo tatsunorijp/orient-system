@@ -222,7 +222,7 @@ test("CAT-08 separate installation and no unrelated catalog endpoints", async ()
   for (const path of [
     "/api/v1/public/categories",
     "/api/v1/public/products",
-    "/api/v1/admin/menu",
+    "/api/v1/admin/menu/other",
     "/api/v1/admin/media",
     "/api/v1/admin/test-only",
   ])

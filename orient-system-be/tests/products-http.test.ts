@@ -167,7 +167,7 @@ test("PROD-02 keyed preflight is scoped to the exact method and resource", async
     ["DELETE", collection],
     ["GET", path + "/image"],
     ["GET", "/api/v1/public/products"],
-    ["GET", "/api/v1/admin/menu"],
+    ["GET", "/api/v1/admin/menu/other"],
   ])
     await failure(await send(method, url), 404, "NOT_FOUND");
 });

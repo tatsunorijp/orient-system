@@ -10,6 +10,7 @@
   "triggers": { "crons": ["17 * * * *"] },
   "vars": {
     "INSTANCE": "demo",
+    "CURRENCY": "PYG",
     "ENVIRONMENT": "local",
     "API_ORIGIN": "https://localhost:8787",
     "MANAGER_ORIGIN": "https://localhost:5173"

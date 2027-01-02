@@ -62,6 +62,25 @@ The [merge and ordering policy](../apps/api/src/modules/catalog/domain/product-c
 
 On creation or a category move, append a menu-enabled product after the active enabled tail. For a disabled or unconfigured destination member, use all active products in that group. First enable and re-enable append to the enabled sequence. Start at 100, advance by 100 and break ties by ID. Disabling alone preserves position. The singleton advances once when enabled membership changes or an enabled member changes group, including combined moves and toggles. Manual availability, stock, prices and display edits leave it alone. [Guarded writes](005-idempotency.md#production-product-adapter) verify the product, configurations, destination and revision in one transaction.
 
+## Menu snapshots and query plans
+
+The [menu adapter](../apps/api/src/modules/catalog/infrastructure/menu-reads.ts) reuses category counts and the full joined product projection, including SQL aliases for overlapping D1 batch columns. Admin uses one three-statement D1 read batch for the singleton, active categories and enabled active products. Planning uses a second form of this batch with only position, identity, group, availability, version and time dependencies. A missing singleton or a member pointing at a missing or deleted category fails closed. No migration or extra index is needed.
+
+Public uses one ordered result set. The selected columns are restricted to public product fields and category display data. The adapter builds groups in encounter order, fails on a broken assignment and verifies the installation-specific image URL against its key inside SQL. The [visibility predicate](../apps/api/src/modules/catalog/infrastructure/publication.ts) is shared with public media and tested against `publiclyVisible`. Public reads skip staff lookup. Neither menu read consults R2.
+
+Both lists in each administrative batch use a 1,501-row sentinel limit. Public selects at most 1,501 joined rows. Check the combined count against 1,500 before returning a complete response. This bounds DTO construction and the memory for product and category text under the Catalog field limits. Admin and reorder share the same envelope. Public counts only returned groups and members and can still fit when admin is oversized. The limit does not cap total stored products or scans. Check counts before imports or bulk enablement. For persistent 503s inspect configuration, integrity and capacity, then plan a reviewed capacity change or an authorized membership correction through existing CRUD. Do not page, drop IDs or split a reorder.
+
+[EXPLAIN QUERY PLAN on bound local D1 statements](../tests/menu-plans.test.ts) with 60 categories and 300 members showed the following.
+
+| Operation                    | Observed path                                                                                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Singleton and categories     | Integer primary key for the revision, ordered `active_category_order` scan and covering `products_by_category` lookups for counts                       |
+| Admin products and planning  | Scan `product_menu`, probe product primary keys and sort with a temporary B-tree. Admin also probes category and inventory indexes.                     |
+| Public products              | Scan `active_product_name`, probe menu, inventory and category primary keys and use a temporary B-tree for cross-group order                            |
+| Membership and update chunks | Scan `json_each`, probe category and product primary keys and the menu primary key. Category updates used `active_category_order` with position and ID. |
+
+An ordered join spans two tables. No single additional sort index removes this work. Measure scanned rows and sort costs on the target installation before release. See [ordering proofs](005-idempotency.md#production-menu-adapter) and [capacity measurements](testing.md#menu-capacity).
+
 ## Image references
 
 Migration `0007_media_intents` preserves all prior tables, keys, historical references, assertions and replay records. [Decision 006](006-media-recovery.md) describes the independent reservation, provider proof and retirement lifecycle. A usable asset has a matching ready generation and metadata with the same creator, size and type. An unverified legacy pair remains readable as product data and can be cleared, but cannot establish ownership of arbitrary bucket contents.
@@ -72,7 +91,7 @@ The [local plan tests](../tests/media-maintenance.test.ts) show a primary-key se
 
 ## Contract boundaries
 
-Convert [Zod contracts](../packages/contracts/catalog.ts) with input mode for requests and output mode for responses. The [category](API-Contract.md#categories), [product](API-Contract.md#products) and [media](API-Contract.md#media) operations share the Access OpenAPI document. The contract explains server-side refinements.
+Convert [Zod contracts](../packages/contracts/catalog.ts) with input mode for requests and output mode for responses. The [category](API-Contract.md#categories), [product](API-Contract.md#products), [menu](API-Contract.md#menu) and [media](API-Contract.md#media) operations share the Access OpenAPI document. The contract explains server-side refinements.
 
 - Trim before measuring UTF-16 code units. The current limits are 100 for names, 150 for subtitles and 1000 for descriptions. Blank optional text becomes null. Product and category searches use the name and description limits respectively. Preserve repeated query values for rejection before parsing. Numeric strings are allowed only for canonical query integers.
 - Apply defaults only on creation. Require a nonempty patch and nonempty nested changes. Omission preserves saved values. Null clears nullable scalars and can only leave a configuration absent. Validate the merged configuration, including sale price, precision and unit changes. A new unit on an existing configuration needs explicit stock and minimum, plus explicit purchase price if one was set. Zero is a price.
@@ -89,4 +108,4 @@ Use [the BE-02 write port](005-idempotency.md) for **every catalog mutation**, i
 Row checks cannot enforce final state across tables. Immediate triggers for price and membership could reject valid intermediate states. Each write guards its dependencies in the atomic batch.
 
 - Product mutations check active references and the expected entity version, generate normalized keys and validate the merged state with [catalog policy](../apps/api/src/modules/catalog/domain/product.ts). An enabled menu requires a sale price even when unavailable.
-- BE-03 through BE-06 must advance each affected entity version and timestamp on effective changes only. Guard safe integer overflow. Advance the singleton once for category creation or deletion, menu membership or group changes, or reordering. Renaming, prices, stock and availability alone leave it unchanged. BE-06 must guard the expected order revision and complete membership, including empty categories, before saving order. No reorder may move a product across groups.
+- Catalog mutations advance each affected entity version and timestamp on effective changes only. Guard safe integer overflow. Advance the singleton once for category creation or deletion, menu membership or group changes, or reordering. Renaming, prices, stock and availability alone leave it unchanged. Reorder guards the expected order revision and complete membership, including empty categories, before saving order. No reorder may move a product across groups.

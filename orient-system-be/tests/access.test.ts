@@ -138,7 +138,7 @@ describe("operator safeguards", () => {
     database_id: crypto.randomUUID(),
   };
   const config = {
-    vars: { INSTANCE: "demo", ENVIRONMENT: "local" },
+    vars: { INSTANCE: "demo", ENVIRONMENT: "local", CURRENCY: "PYG" },
     r2_buckets: [{ binding: "MEDIA", bucket_name: "orient-demo-local-media" }],
     d1_databases: [db],
   };

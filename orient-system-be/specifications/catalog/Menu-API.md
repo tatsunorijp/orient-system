@@ -1,6 +1,6 @@
 # BE-06 — Administrative and public menu API
 
-Active implementation context, not implemented. Baseline develop `a7ab60d043bcea6b927c3333ec272426e94e33ee`. Read [ordering](Menu-Ordering.md), [acceptance](Testing-BE-06.md), [Models](Models.md), [Contracts](Contracts.md) and the permanent [API contract](../../documents/API-Contract.md). BE-04, BE-05 and FE-05 are merged. Reuse the existing Catalog module and actual Zod contracts. No storefront or Manager source changes in this phase.
+Active implementation context retained for independent review. Baseline develop `a7ab60d043bcea6b927c3333ec272426e94e33ee`. Read [ordering](Menu-Ordering.md), [acceptance](Testing-BE-06.md), [Models](Models.md), [Contracts](Contracts.md) and the permanent [API contract](../../documents/API-Contract.md). BE-04, BE-05 and FE-05 are merged. Reuse the existing Catalog module and actual Zod contracts. No storefront or Manager source changes in this phase.
 
 ## HTTP operations
 

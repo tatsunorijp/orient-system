@@ -64,11 +64,12 @@ function configure(setup: boolean) {
   const vars = parseEnv(readFileSync(".dev.vars", "utf8"));
   if (
     (vars.BETTER_AUTH_SECRET?.length ?? 0) < 32 ||
+    vars.CURRENCY !== undefined ||
     vars.API_ORIGIN ||
     vars.MANAGER_ORIGIN
   )
     throw new Error(
-      "Check .dev.vars. Set a local BETTER_AUTH_SECRET of at least 32 characters and leave origins in wrangler.json.",
+      "Check .dev.vars. Set a local BETTER_AUTH_SECRET of at least 32 characters and leave CURRENCY and origins in wrangler.json.",
     );
 }
 

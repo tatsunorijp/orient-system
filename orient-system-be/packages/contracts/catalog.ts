@@ -244,6 +244,7 @@ export const reorderMenuInput = z
     const products = new Set<string>();
     for (const group of categories) {
       if (groups.has(null) || groups.has(group.categoryId)) return false;
+      if (group.categoryId === null && !group.productIds.length) return false;
       groups.add(group.categoryId);
       for (const id of group.productIds) {
         if (products.has(id)) return false;

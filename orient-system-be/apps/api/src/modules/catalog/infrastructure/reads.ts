@@ -4,7 +4,7 @@ import { categories as c } from "../../../../../../packages/database/schema.ts";
 import { runOperation } from "../../../shared/failure.ts";
 import type { CategoryReads } from "../application/categories.ts";
 
-const projection = {
+export const categoryProjection = {
   id: c.id,
   name: c.name,
   description: c.description,
@@ -30,7 +30,7 @@ export function categoryReads(db: D1Database): CategoryReads {
       return runOperation("database", async () => {
         const [categories, [summary]] = await store.batch([
           store
-            .select(projection)
+            .select(categoryProjection)
             .from(c)
             .where(filter)
             .orderBy(c.normalizedName, c.id)
@@ -46,7 +46,7 @@ export function categoryReads(db: D1Database): CategoryReads {
         "database",
         async () =>
           (await store
-            .select(projection)
+            .select(categoryProjection)
             .from(c)
             .where(and(eq(c.id, id), isNull(c.deletedAt)))
             .get()) ?? null,

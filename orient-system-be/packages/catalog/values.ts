@@ -6,6 +6,10 @@ export const textLimits = {
   description: 1000,
 } as const;
 export const mediaTypes = ["image/jpeg", "image/png", "image/webp"] as const;
+// Supported installation currencies. Prices always remain in minor units.
+export const currencies = ["PYG", "USD"] as const;
+export const maxReorderBytes = 128 * 1024;
+export const maxMenuEntities = 1500;
 export const maxMediaBytes = 2 * 1024 * 1024;
 export const maxImageSide = 4096;
 export const maxImagePixels = 12_000_000;
