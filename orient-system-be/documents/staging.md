@@ -1,6 +1,42 @@
 # Isolated Cloudflare staging
 
-Use the [staging command](../infrastructure/scripts/staging.ts) for one installation at a time. Every remote action is manual. CI has no deployment credentials. The wrapper refuses production, CI remote operations and non-interactive remote use.
+Use the [staging command](../infrastructure/scripts/staging.ts) for one installation at a time. Operators initiate releases manually through GitHub. PR validation has no deployment credentials. The wrapper refuses production, CI remote operations and non-interactive remote use.
+
+## Publish a GitHub Release to staging
+
+Use [Deploy staging](../../.github/workflows/deploy-staging.yml) for a reviewed pair of existing Workers. The operator CLI still rejects remote CI use. PR validation has no deployment credentials. This separate job never creates accounts, runs Playwright, applies migrations, sets secrets, provisions resources or changes routes. It stages both uploads, then activates and checks the API before activating the Manager. The two activations are **not atomic**.
+
+### One-time setup and infrastructure changes
+
+1. Follow the isolation gate and verify the existing hosts, Access policy, alternate URLs, Worker IDs, secret name and schedule. Reuse the current D1 and accounts. Check the migration ledger and backup before applying only pending migrations with the operator procedure. For the media upgrade verify the private R2 bucket and migrations through 0008, and update the ignored manifest with MEDIA and CURRENCY. Verify the bucket creation timestamp directly in Cloudflare. Keep privileged provisioning separate from release automation. A temporary operator token can be revoked immediately after that work.
+2. In GitHub Settings → Rules → Rulesets, restrict creation, updates and deletions of v* tags to trusted releasers. Review workflow and script changes before merging. Under Settings → Environments create staging. Select only **tags** matching v*, with no branches. Only trusted operators may create those tags. The workflow itself runs from the tag, so an in-file check alone cannot protect a secret. If the tag issuer is not trusted, require independent environment review. Keep deployment secrets out of repository-wide secrets.
+3. In Cloudflare create **one account API token** with Specified Workers → Editor for exactly the two existing staging Worker IDs. Set a rotation date. Save it directly in the staging environment secret ORIENT_STAGING_API_TOKEN. Prefer an expiry within the authorization period. Keep it for subsequent releases, or replace it before the next release if revoked. No application passwords, signing key, service token, DNS, Access admin, D1 or R2 management grants belong in this job. The token can change code with access to Worker bindings. Protect it accordingly.
+4. From the reviewed checkout, load the seven private inventory fields described under Private target and the two Worker IDs (ORIENT_STAGING_API_ID and ORIENT_STAGING_MANAGER_ID). Set ORIENT_STAGING_REVIEW_UNTIL to the approved UTC expiry in ISO format, no later than the applicable isolation review deadline. For the current shared-zone exception this is 2027-01-29T00:00:00Z. Generate the private snapshot locally without any API token.
+
+```sh
+cd orient-system-be
+node infrastructure/scripts/deploy-staging.ts --prepare --instance "$instance" --env staging
+gh secret set ORIENT_STAGING_TARGET --env staging < release.private.json
+```
+
+Inspect the ignored file privately before the second command. It contains deployment settings, no credential. The generator refuses to overwrite an existing file. Safely remove the local copy after installation. Review and regenerate on expiry or when migrations, templates, headers or inventory change. The fingerprint detects changed release inputs. It cannot confirm live SQL history, R2 creation date or continued isolation. Invalidate the snapshot before resource replacement or manual infrastructure changes and recheck the live inventory before regenerating. The initial media upgrade may add a missing MEDIA binding. A mismatched existing binding blocks deployment.
+
+### Each release
+
+Merge the reviewed changes through develop into main. In Releases → Draft a new release, create a new tag such as `v0.1.0-rc.1` on **main**, mark it as a pre-release and choose Publish release. Stable `vX.Y.Z` releases also target staging only. No deployment occurs on merge, tag push, draft save or release edit. Use a new tag for a new revision. The release commit must match the current main head at job validation. The checkout uses the event SHA. The default branch and the tagged revision must include this workflow.
+
+In Actions, check the commit and both confirmation messages. Save the previous and new Worker versions privately. A green job confirms the deployment metadata and the expected unauthenticated Access redirects. It does not prove application health. Record manual results against the tag. If anything fails, check both active versions before retrying. For partial activation use the compatible rollback procedure below. Never reset D1 or recreate accounts as part of a retry.
+
+| When | Steps on staging | Expected outcome |
+| --- | --- | --- |
+| Every release | In a private window open the API session URL before signing in. Complete Access, then open the Manager and sign in with an existing account if needed. | Access challenges the anonymous browser. The API returns 401 UNAUTHENTICATED without an app session. The Manager opens without a redirect loop. |
+| Every release | Open Productos, reload the page and inspect a known entry. Exercise the change listed in the release notes. | The session survives reload. Data and the released behavior match the expected state. |
+| First media release or storage change | Use a disposable product, attach a small static JPEG, save, reopen, remove the image, save and refresh. | The preview survives reload, then disappears. The bucket stays private. This does not verify scheduled removal. |
+| Menu or stock change | On a disposable item toggle availability, save, reopen and restore it. If testing stock, enable tracking and set quantity to zero. | Availability persists. The unavailable or depleted item is excluded from the customer projection behind Access. Restore test data. |
+| Authentication or edge change | Use a test account with no previous failures. Try one incorrect password, then the correct one, reload and sign out. Check a protected page again. | A generic failure precedes a successful session. After logout the page requires authentication. Never test lockout on the owner. |
+| Authorization change | Sign in as an existing user, then an admin, and inspect product editing. | Only authorized roles can save. UI checks alone do not establish API enforcement. |
+
+Retain the detailed qualification and recovery checks below for first use, affected infrastructure or feature changes, incident investigation and production readiness. Do not repeat the entire checklist for an unrelated staging release.
 
 ## Local preparation
 
@@ -20,7 +56,7 @@ The example uses an invalid DNS suffix, a zero account, a fictional D1 UUID and 
 
 Keep local emulation, staging and production separate. Use [wrangler.json](../wrangler.json) only for the fictional local demo. Each installation and environment needs its own Worker pair, hostnames, D1, private R2 bucket, bindings, secrets, configuration, operational credentials and data. Never use production data or share runtime resources across restaurants. [Architecture §5](../../specifications/all/Architecture.md#5-cloudflare-and-environments) calls for a dedicated zone and identifies the risks of centralized accounts. Prefer a dedicated staging account, especially if grants can reach public workloads.
 
-**First deployment remains on hold until the checks pass.** The [MVP exception](../../specifications/all/Architecture.md#51-temporary-mvp-exception-inf-013) permits the first staging installation to share the administrative account and public site zone under the safeguards below. The wrapper verifies target identifiers but cannot prove isolation, effective token scope or Access policy. Verify each reported resource independently.
+**Verify these safeguards before initial provisioning and whenever the scope changes.** The [MVP exception](../../specifications/all/Architecture.md#51-temporary-mvp-exception-inf-013) permits the first staging installation to share the administrative account and public site zone under the safeguards below. The wrapper verifies target identifiers but cannot prove isolation, effective token scope or Access policy. Verify each reported resource independently.
 
 Obtain a dedicated zone and isolate account-wide privileges, or obtain an explicit, time-limited exception from the architecture and site owners before any further remote action on the shared target. Record the affected resources, approved operations, owner, residual risk, expiry, rollback and exit plan privately. An exception cannot authorize sharing application resources, production data or secrets. Stop if any safeguard below cannot be demonstrated.
 
@@ -46,7 +82,7 @@ Follow [Cloudflare Workers roles and permissions](https://developers.cloudflare.
 | Phase                     | Required access and limits                                                                                                                                                                                                                                                                                                                                      |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Initial provisioning      | A trusted provisioner uses temporary **Workers Admin at Workers product scope** to create both missing Workers. Per-Worker roles require an existing Worker. This also matters if `secret put` or the first Manager deployment would create one. Prefer pre-creation, verify both names and revoke Admin immediately. The reported 30-day expiry is a backstop. |
-| Subsequent deployments    | Use a separate short-lived staging token with **Workers Editor scoped only to the two existing Workers** for versions, assets, schedules and existing Worker secrets. Stop on a creation prompt. Never keep Admin as the fallback for failed deployments.                                                                                                       |
+| Subsequent deployments    | Use **Workers Editor scoped only to the two existing Workers** for versions, assets, schedules and existing Worker secrets. Stop on a creation prompt. Never keep Admin as the fallback for failed deployments.                                                                                                       |
 | D1 operations             | Grant D1 read/write for identity, bookmarks, migrations, queries and operator writes at the narrowest available scope. Verify permissions for Wrangler's remote binding proxy before operator use. Keep database administration separate where possible.                                                                                                        |
 | R2 identity               | Verify the [bucket metadata endpoint](https://developers.cloudflare.com/api/r2/buckets/methods/get/) with the narrowest approved scope. The wrapper only reads metadata. If the account requires broader write or account-wide privileges, stop for review and isolation. Never issue object credentials to the Worker or Manager. Use the private binding.     |
 | Custom Domains            | Scope Zone Read and Workers Routes Write to the selected zone for connection changes, alongside Worker Editor. Remove route write when no connection changes are needed. Review any unexpected route reconciliation before granting access.                                                                                                                     |
@@ -54,15 +90,9 @@ Follow [Cloudflare Workers roles and permissions](https://developers.cloudflare.
 
 **Authentication capacity.** [Workers Free allows 10 ms of CPU per HTTP request](https://developers.cloudflare.com/workers/platform/limits/#cpu-time). Local password verification used roughly 48 ms of Node process CPU in the readiness review. Edge consumption remains unverified. We recommend Workers Paid for staging. Verify the effective limit on the serving version and deploy a new version after a plan upgrade. Preserve Better Auth's existing scrypt configuration. Require the [edge login checks](#authentication-and-edge-cpu) before opening access.
 
-### Future account-owned deployment token
+### Operator credentials and release credentials
 
-These are setup instructions only. CI remains credential-free and the manual wrapper continues to reject remote CI and non-interactive execution.
-
-1. Wait for both Worker IDs to exist. An authorized account administrator opens **Manage account → Settings → Access management → Account API tokens → Create token**. [Start from scratch](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/), use a unique staging deployment name and select **1 year** under Token expiration. Record the UTC expiry and rotation owner privately.
-2. Select **Specified Workers → Editor** for exactly the two verified staging Worker IDs. Exclude product-wide roles, Admin, the storefront, other installations and production. Stop if individual Worker selection is unavailable.
-3. For the wrapper's [D1 identity check](https://developers.cloudflare.com/api/d1/methods/get/), add **Entire Account → D1 Metadata Read** if offered. Use D1 Read only if metadata-only access is unavailable and wider access has been reviewed. **D1 privileges apply across the account, including unrelated databases.** Selecting Workers or pinning a UUID in the wrapper cannot narrow these privileges. Keep D1 Edit/Write for migrations and database writes on a separate, short-lived operator credential. Review access through the Worker's own bindings as well.
-4. For unchanged connections, start without zone grants. If verified lookup needs Zone Read, scope it to **Specified Domains** and the exact approved zone. Only a separately authorized connection change warrants Workers Routes Write on that zone. It can affect public traffic. Wrangler 4.177.0 submits Custom Domain reconciliation even with configured hosts. Stop on a denied reconciliation or unexpected diff and review the connection separately. Never grant broad DNS, Access, billing or token administration to resolve a deploy error.
-5. Review the complete policy summary and JSON, including any retained permissions. Reject wildcards for Worker or zone selection. When issuance is authorized, store the value directly in the designated secret manager. Verify active status using the account token verification endpoint and independently verify the two resource IDs, grants and expiry. Never test isolation by changing an unrelated Worker. Keep the token out of Git, application bindings and the current workflows.
+Use the [release procedure](#publish-a-github-release-to-staging) for routine version changes. The interactive operator commands above also call D1 and R2 metadata endpoints and can reconcile Custom Domains. They require separate review of the applicable grants. Never expand the GitHub token to make an operator command work.
 
 ### Revoke the temporary provisioning token
 
