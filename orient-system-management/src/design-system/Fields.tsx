@@ -227,6 +227,7 @@ interface ImageUploadFieldProps extends FieldProps {
   removeLabel: string;
   accept?: string;
   disabled?: boolean;
+  hasImage?: boolean;
   preview?: { src: string; alt: string };
   onSelect: (file: File) => void;
   onRemove: () => void;
@@ -237,6 +238,7 @@ export function ImageUploadField({
   removeLabel,
   accept,
   disabled,
+  hasImage,
   preview,
   onSelect,
   onRemove,
@@ -283,7 +285,7 @@ export function ImageUploadField({
                 }}
               />
             </label>
-            {preview && (
+            {(preview || hasImage) && (
               <IconButton
                 aria-label={removeLabel}
                 size="small"

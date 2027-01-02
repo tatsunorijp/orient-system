@@ -6,8 +6,8 @@ import {
   getCategory,
   listCategories,
   type CategoryDTO,
-  type CategoryListQuery,
 } from "./categories";
+import type { ListQuery } from "./fields";
 
 const category: CategoryDTO = {
   id: "715aa502-3805-4b2b-9acd-53ec251462d1",
@@ -293,7 +293,7 @@ test.each([
 });
 
 test("checks the page requested before the caller changed its filters", async () => {
-  const filters: CategoryListQuery = { offset: 50, limit: 50 };
+  const filters: ListQuery = { offset: 50, limit: 50 };
   const page = { data: [], pagination: { ...filters, total: 1 } };
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(page)));
 

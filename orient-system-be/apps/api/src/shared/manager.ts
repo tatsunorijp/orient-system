@@ -6,9 +6,11 @@ import { HttpError, type AppEnv } from "./http.ts";
 import type { Bindings } from "../env.ts";
 import type { ActorContext } from "../modules/access/index.ts";
 
+export const maxManagerBodyBytes = 8192;
+
 export function managerPolicy(
   keyed?: (path: string, method: string) => boolean,
-  multipartPath?: string,
+  mediaPath?: string,
 ) {
   const managerOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
     c.header("Cache-Control", "no-store");
@@ -51,15 +53,34 @@ export function managerPolicy(
   };
 
   const limit = bodyLimit({
-    maxSize: 8192,
+    maxSize: maxManagerBodyBytes,
     onError: () => {
       throw new HttpError("FILE_TOO_LARGE");
     },
   });
-  const bounded: MiddlewareHandler<AppEnv> = (c, next) =>
-    c.req.method === "POST" && multipartPath === c.req.path
-      ? next()
-      : limit(c, next);
+  const bounded: MiddlewareHandler<AppEnv> = async (c, next) => {
+    const { method, path, raw } = c.req;
+    if (method === "POST" && mediaPath === path) return next();
+    // Hono buffers unknown-length streams and rebuilds the Request. Media
+    // detail routes enforce a zero-byte limit without rebuilding the body.
+    if (
+      mediaPath &&
+      (method === "DELETE" || method === "GET") &&
+      path.slice(0, path.lastIndexOf("/")) === mediaPath &&
+      raw.body
+    ) {
+      try {
+        if (Number(c.req.header("Content-Length")) > maxManagerBodyBytes)
+          throw new HttpError("FILE_TOO_LARGE");
+        await next();
+      } finally {
+        // A policy or query rejection can precede the route's reader.
+        if (!raw.bodyUsed) void raw.body.cancel().catch(() => {});
+      }
+      return;
+    }
+    return limit(c, next);
+  };
   return [managerOrigin, bounded] as const;
 }
 

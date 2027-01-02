@@ -11,13 +11,13 @@ import {
 } from "../../../design-system";
 import type { CategoryDTO } from "../api/categories";
 import { catalogCopy as copy } from "../copy";
-import type { CategoryWorkflow } from "../hooks/useCategoryWorkflow";
+import type { CatalogWorkflow } from "../hooks/useCatalogWorkflow";
 
 function ListResults({
   workflow,
   verified,
 }: {
-  workflow: CategoryWorkflow;
+  workflow: CatalogWorkflow;
   verified: boolean;
 }) {
   const { list } = workflow;
@@ -111,7 +111,7 @@ export function CategoriesPanel({
   workflow,
   canWrite,
 }: {
-  workflow: CategoryWorkflow;
+  workflow: CatalogWorkflow;
   canWrite: boolean;
 }) {
   const { list } = workflow;

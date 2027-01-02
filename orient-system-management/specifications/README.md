@@ -31,8 +31,8 @@ Historical references may be recovered from Git history or provided again when n
 
 ## Active Specifications
 
-None. FE-04 and FE-04.1 are merged. Their temporary category specifications have been retired after preserving the implemented contracts in the permanent [architecture](../documents/architecture.md#catalog), [state management](../documents/state-management.md), [blocking operations](../documents/blocking-operations.md), [Design System](../documents/design-system/README.md) and [testing](../documents/testing.md#catalog-categories) guides and regression tests. The [historical context](https://github.com/tatsunorijp/orient-system/tree/a6eba8f61dae5ea3bb9a56dffa5a82dbc722441e/orient-system-management/specifications/catalog) remains available at the completed baseline.
+[FE-05 — Products Management](catalog/phases/FE-05-Products-Management.md) is active after merged BE-05. Read [product interaction requirements](catalog/Products-Management.md), [image workflow](catalog/Product-Images.md) and [verification](catalog/Testing-FE-05.md). The permanent Manager guides and BE-04/05 API contract remain authoritative; FE-04.1 is the interaction baseline. Use the latest approved visual references as described in the phase. Menu stays disabled until FE-06.
 
 ## Planned Specifications
 
-BE-05 is the next backend phase. FE-05 Products Management will receive its own context after BE-05 review. Reuse the accepted Catalog workflow, loading, notification, form, read-only and session isolation conventions. See the [post-staging roadmap](../../specifications/Post-Staging-Roadmap.md). Release identification, platform owner provisioning and remaining remote qualification remain separate work.
+See the [post-staging roadmap](../../specifications/Post-Staging-Roadmap.md). BE-06 and FE-06 are separate phases. Release identification, platform owner provisioning and remaining remote qualification remain separate work.

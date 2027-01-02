@@ -1,60 +1,79 @@
-import { catalogId, categoriesPath as collection } from "./catalog";
+import {
+  catalogId,
+  categoriesPath,
+  productsPath,
+  mediaPath,
+  isMediaPath,
+  isMediaType,
+  maxMediaBytes,
+} from "./catalog";
 import { ApiError } from "./transport";
 
+type Collection = typeof categoriesPath | typeof productsPath;
+type ItemPath = `${Collection}/${string}`;
 function item(path: string) {
-  return (
-    path.startsWith(collection + "/") &&
-    catalogId.test(path.slice(collection.length + 1))
+  return [categoriesPath, productsPath].some(
+    (collection) =>
+      path.startsWith(collection + "/") &&
+      catalogId.test(path.slice(collection.length + 1)),
   );
 }
-type ItemPath = `${typeof collection}/${string}`;
-
 interface Options {
   timeoutMs?: number;
   headers?: never;
 }
-
 export type JsonWrite<T> = Options & {
   decode: (body: unknown) => T | undefined;
   query?: never;
+  file?: never;
 } & (
-    | { method: "POST"; path: typeof collection; json: Record<string, unknown> }
+    | { method: "POST"; path: Collection; json: Record<string, unknown> }
     | {
         method: "PATCH";
         path: ItemPath;
         json: Record<string, unknown> & { expectedVersion: number };
       }
   );
-
+export type UploadWrite<T> = Options & {
+  method: "POST";
+  path: typeof mediaPath;
+  file: Blob;
+  json?: never;
+  query?: never;
+  decode: (body: unknown) => T | undefined;
+};
 export type DeleteWrite = Options & {
   method: "DELETE";
-  path: ItemPath;
-  query: { expectedVersion: number | readonly [number] };
   json?: never;
+  file?: never;
   decode: "empty";
-};
-
-export type KeyedWrite<T> = JsonWrite<T> | DeleteWrite;
-
+} & (
+    | { path: ItemPath; query: { expectedVersion: number | readonly [number] } }
+    | { path: `${typeof mediaPath}/${string}`; query?: never }
+  );
+export type KeyedWrite<T> = JsonWrite<T> | UploadWrite<T> | DeleteWrite;
 export interface PreparedWrite<T> {
   readonly method: KeyedWrite<T>["method"];
+  readonly resource: "category" | "product" | "media";
   readonly send: (signal: AbortSignal) => Promise<T>;
 }
 
-// Only these versioned HTTP contracts support keyed delivery. The feature
-// owns draft validation and the strict decoder for the success document.
 export function successStatus<T>(write: KeyedWrite<T>) {
-  const { method, path, query, json, decode } = write;
-  if ("headers" in write || typeof path !== "string")
+  const { method, path, query, json, decode, file } = write;
+  if ("headers" in write || typeof path !== "string" || "body" in write)
     throw new ApiError("request");
-  if (method === "DELETE") {
+  if (
+    method === "DELETE" &&
+    json === undefined &&
+    file === undefined &&
+    decode === "empty"
+  ) {
+    if (isMediaPath(path) && query === undefined) return 204;
     const value = query?.expectedVersion;
     const version =
       Array.isArray(value) && value.length === 1 ? value[0] : value;
     if (
       item(path) &&
-      json === undefined &&
-      decode === "empty" &&
       query &&
       Object.keys(query).length === 1 &&
       Object.hasOwn(query, "expectedVersion") &&
@@ -62,15 +81,31 @@ export function successStatus<T>(write: KeyedWrite<T>) {
       version > 0
     )
       return 204;
-  } else if (query === undefined && json && typeof decode === "function") {
-    if (method === "POST" && path === collection) return 201;
+  } else if (query === undefined && typeof decode === "function") {
     if (
-      method === "PATCH" &&
-      item(path) &&
-      Number.isSafeInteger(json.expectedVersion) &&
-      json.expectedVersion > 0
+      method === "POST" &&
+      path === mediaPath &&
+      json === undefined &&
+      file instanceof Blob &&
+      file.size > 0 &&
+      file.size <= maxMediaBytes &&
+      isMediaType(file.type)
     )
-      return 200;
+      return 201;
+    if (file === undefined && json) {
+      if (
+        method === "POST" &&
+        (path === categoriesPath || path === productsPath)
+      )
+        return 201;
+      if (
+        method === "PATCH" &&
+        item(path) &&
+        Number.isSafeInteger(json.expectedVersion) &&
+        json.expectedVersion > 0
+      )
+        return 200;
+    }
   }
   throw new ApiError("request");
 }

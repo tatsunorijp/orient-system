@@ -243,6 +243,11 @@ test("emits only selected files, preserves the caller preview on cancel and allo
   rerender(<ImageUploadField {...props} preview={undefined} />);
   expect(screen.queryByRole("img")).toBeNull();
   expect(screen.queryByRole("button")).toBeNull();
+  rerender(<ImageUploadField {...props} preview={undefined} hasImage />);
+  expect(screen.queryByRole("img")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Remove picture" }));
+  expect(onRemove).toHaveBeenCalledTimes(2);
+  expect(input).toHaveFocus();
   rerender(<ImageUploadField {...props} disabled error="Invalid file." />);
   expect(input).toBeDisabled();
   expect(input).toBeInvalid();

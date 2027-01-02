@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Toast } from "../../../design-system";
 import { catalogCopy as copy } from "../copy";
 
-export function CategoryToast({
+export function CatalogToast({
   title,
   covered,
   dismiss,

@@ -10,18 +10,31 @@ import { useApiClient } from "../../../shared/api/context";
 import { ApiError, type ApiClient } from "../../../shared/api/client";
 import { privateQuery } from "../../auth";
 import {
-  validSearch,
+  categoryOptions,
+  type CategoryDTO,
   getCategory,
   listCategories,
-  type CategoryListQuery,
-  type Limit,
 } from "../api/categories";
+import {
+  validCategorySearch,
+  validName,
+  type ListQuery,
+  type Limit,
+} from "../api/fields";
+import {
+  getProduct,
+  listProducts,
+  type ProductQuery,
+  type ProductDTO,
+} from "../api/products";
+import { withRequestTimeout } from "../../../shared/api/transport";
+
 import { catalogKeys } from "./keys";
 
 export function categoryList(
   client: QueryClient,
   api: ApiClient,
-  filters: CategoryListQuery,
+  filters: ListQuery,
 ) {
   const key = catalogKeys.categoryList(filters);
   return privateQuery(client, key, (signal) =>
@@ -38,6 +51,46 @@ export function categoryDetail(
   return privateQuery(client, key, (signal) =>
     getCategory(api, key[3], signal),
   );
+}
+
+export function productDetail(client: QueryClient, api: ApiClient, id: string) {
+  const key = catalogKeys.productDetail(id);
+  return privateQuery(client, key, (signal) => getProduct(api, key[3], signal));
+}
+export function productList(
+  client: QueryClient,
+  api: ApiClient,
+  filters: ProductQuery,
+) {
+  const key = catalogKeys.productList(filters);
+  return privateQuery(client, key, (signal) =>
+    listProducts(api, key[3], signal),
+  );
+}
+export function useOptions(active: boolean) {
+  const client = useQueryClient(),
+    api = useApiClient();
+  const options = privateQuery(client, catalogKeys.options, (signal) =>
+    withRequestTimeout(signal, (s) => categoryOptions(api, s), 30000),
+  );
+  const query = useQuery({
+    ...options,
+    enabled: active,
+    subscribed: active,
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+  const invalidated = useInvalidated(
+    client,
+    active ? options.queryKey : undefined,
+  );
+  return {
+    query,
+    current:
+      active && !invalidated && query.isSuccess && query.fetchStatus === "idle"
+        ? query.data
+        : undefined,
+  };
 }
 
 // At staleTime zero the observer's isStale flag is always true. Observe
@@ -57,10 +110,17 @@ function useInvalidated(client: QueryClient, key?: QueryKey) {
   );
 }
 
-export function useDetail(id?: string) {
+export function useDetail<T>(
+  load: (
+    client: QueryClient,
+    api: ApiClient,
+    id: string,
+  ) => ReturnType<typeof privateQuery<T>>,
+  id?: string,
+) {
   const client = useQueryClient();
   const api = useApiClient();
-  const options = id ? categoryDetail(client, api, id) : undefined;
+  const options = id ? load(client, api, id) : undefined;
   // Remove the observer between edits, even when the next ID is identical.
   const queries = options
     ? [
@@ -112,19 +172,45 @@ export function pageOffset(page: number, limit: Limit) {
   return offset;
 }
 
+type Page<T> = {
+  data: T[];
+  pagination: { offset: number; limit: Limit; total: number };
+};
 export function useCategoryList(active: boolean) {
+  return useList<CategoryDTO>(active, categoryList, validCategorySearch);
+}
+export function useProductList(active: boolean) {
+  return useList<ProductDTO>(
+    active,
+    productList,
+    (text) => !text.trim() || validName(text.trim()),
+  );
+}
+function useList<T>(
+  active: boolean,
+  load: (
+    client: QueryClient,
+    api: ApiClient,
+    filters: ProductQuery,
+  ) => ReturnType<typeof privateQuery<Page<T>>>,
+  validate: (text: string) => boolean,
+) {
   const [input, setInput] = useState("");
-  const invalid = !validSearch(input);
+  const invalid = !validate(input);
   const enabled = active && !invalid;
-  const [filters, setFilters] = useState<{
-    q: string;
-    page: number;
-    limit: Limit;
-  }>({ q: "", page: 1, limit: 25 });
-  const { q, page, limit } = filters;
+  const [filters, setFilters] = useState<
+    Pick<ProductQuery, "categoryId" | "status"> & {
+      q: string;
+      page: number;
+      limit: Limit;
+    }
+  >({ q: "", page: 1, limit: 25 });
+  const { q, limit } = filters;
+  const { page, ...params } = filters;
   const offset = pageOffset(page, limit);
   const client = useQueryClient();
-  const options = categoryList(client, useApiClient(), { q, limit, offset });
+
+  const options = load(client, useApiClient(), { ...params, offset });
   const search = useCallback((value: string) => {
     setFilters((previous) => ({ ...previous, q: value, page: 1 }));
   }, []);
@@ -139,11 +225,15 @@ export function useCategoryList(active: boolean) {
     staleTime: 0,
     refetchOnMount: "always",
     enabled,
+    subscribed: active,
     // Preserve pagination controls and focus, never rows from another page.
     placeholderData: (previous) =>
       previous && { data: [], pagination: previous.pagination },
   });
-  const invalidated = useInvalidated(client, options.queryKey);
+  const invalidated = useInvalidated(
+    client,
+    active ? options.queryKey : undefined,
+  );
   const total = query.data?.pagination.total;
   const last = Math.max(1, Math.ceil((total ?? 0) / limit));
   const current =
@@ -157,6 +247,11 @@ export function useCategoryList(active: boolean) {
   if (current && page > last) setFilters({ ...filters, page: last });
   return {
     query,
+    key: options.queryKey,
+    filters,
+    filter(next: Pick<ProductQuery, "categoryId" | "status">) {
+      setFilters((previous) => ({ ...previous, ...next, page: 1 }));
+    },
     q,
     current,
     rows: query.isPlaceholderData ? undefined : query.data?.data,

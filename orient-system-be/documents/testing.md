@@ -93,6 +93,12 @@ Run `pnpm test tests/media- tests/catalog-migrations.test.ts tests/staging.test.
 
 These tests verify local behavior, including R2 conditional creation and provider checksums in the emulator. They cannot establish remote timing, retention cost, effective Access policies, bucket privacy or production capacity. Repeat the [release checks](staging.md) under separate authorization.
 
+### Bodyless media requests over HTTPS
+
+Run `pnpm test tests/media-http.test.ts tests/media-products.test.ts` for the direct regression. The shared GET and DELETE validator accepts a missing stream or EOF after zero bytes, including empty chunks. A zero length header does not prove emptiness. Check cancellation on the first nonempty chunk, interrupted input, the 8192-byte Manager limit, strict keys and queries, and identical authorization on replay. The direct D1/R2 tests check historical references, one deletion audit and empty completion, zero storage access on DELETE and replay, and separate scheduled removal.
+
+Also repeat the [Manager HTTPS exercise](../../orient-system-management/documents/testing.md#local-product-acceptance) with `./dev --servers` in an isolated checkout. Direct Worker calls can omit the empty stream supplied by Wrangler's HTTP transport. On the FE-05 correction to `97e694b`, a referenced DELETE returned 409 and unreferenced requests and matching replays returned 204. Across two HTTP client runs and two Chromium runs, disposable D1 held 12 distinct retirements, 12 deletion audits and 12 empty 204 completions. Six matching HTTP client replays added no audits or completions. This is local transport evidence only.
+
 ### BE-05 local verification
 
 On 2027-01-01 the final focused run passed **106 tests in nine files**. The first default-parallel coverage run timed out in a combined MIME case and the existing PROD-16 rollback case. After separating unsupported bytes from misleading MIME, `pnpm coverage` passed 402 of 403 tests with only PROD-16 timing out at five seconds. The full `pnpm coverage --maxWorkers=4` run passed **403 tests in 37 files** with the original timeouts and coverage floors.
@@ -111,3 +117,7 @@ Local D1 and R2 evidence included the following results.
 - The exact 2 MiB PNG round-tripped unchanged. Synthetic 4096 × 1, 1 × 4096 and 4000 × 3000 headers passed. Out-of-range headers, APNG and animated WebP left no reservation or business effects. All nine migrations applied to a fresh installation. A populated upgrade preserved pending, ready and retired rows, due dates, historical references and prior replay data. Foreign key checks were clean.
 
 Static checks, OpenAPI 3.1 generation (19 operations, four media operations), Worker bundling and the credential-free example staging dry-run passed under Node 26.13.0, pnpm 10.34.10 and Wrangler 4.177.0. The staging example resolved the fictional private `MEDIA` binding and verified local SPA routes, MIME, headers and caching. Wrangler requires local loopback access. This evidence does not cover the CI Node runtime or any remote operation.
+
+### BE-05 final remote CI evidence
+
+The reviewed revision `e4865259e81d6caa1f1f2fe2b4897aef1fd6fd67` merged in PR #19 at `9f26a772140e40b6d677f94d0adf854a44a70687`. [Backend CI](https://github.com/tatsunorijp/orient-system/actions/runs/53174285668) passed 403 tests in 37 files in 123.90 seconds, with 97.43% statements, 95.49% branches, 99.73% functions and 98.40% lines. Static checks, OpenAPI generation and Worker bundling passed. [Manager CI](https://github.com/tatsunorijp/orient-system/actions/runs/53174285722) passed 355 Vitest and 86 Chromium tests and both builds; [staging configuration dry-run](https://github.com/tatsunorijp/orient-system/actions/runs/53174285671) passed. These published logs were independently inspected; no independent local rerun or remote deployment was performed. All nine migrations and the private R2 binding still require appropriate remote qualification. The historical [acceptance matrix](https://github.com/tatsunorijp/orient-system/blob/9f26a772140e40b6d677f94d0adf854a44a70687/orient-system-be/specifications/catalog/Testing-BE-05.md) is retained in Git history.

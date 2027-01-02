@@ -430,7 +430,7 @@ After a 503 or lost response, deliberately retry the same file bytes and type wi
 
 Both GETs stream the full image with trusted MIME, length, ETag, nosniff, request ID and no-store. Recheck every request to avoid cache invalidation races. No HEAD, range or conditional GET contract. Missing and retired assets and unavailable public images return the same 404. Missing or contradictory bytes for active metadata give 503 to administrators and 404 to public readers. Provider outages give sanitized 503 responses.
 
-`DELETE /api/v1/admin/media/{key}` · `deleteMedia` · Any product reference, including historical rows, returns 409 `MEDIA_IN_USE`. Clear active references before deletion. **204 acknowledges logical retirement.** Reads and new associations stop immediately. The original 204 and authorized matching replay require no R2 access. A new delete of a retired key returns 404. Only [scheduled maintenance](006-media-recovery.md#ownership-and-maintenance) removes private bytes. There is no physical-erasure deadline. Unattached ready images are never automatically discarded.
+`DELETE /api/v1/admin/media/{key}` · `deleteMedia` · Send no query or body. No explicit length header is required. Any product reference, including historical rows, returns 409 `MEDIA_IN_USE`. Clear active references before deletion. **204 acknowledges logical retirement.** Reads and new associations stop immediately. The original 204 and authorized matching replay require no R2 access. A new delete of a retired key returns 404. Only [scheduled maintenance](006-media-recovery.md#ownership-and-maintenance) removes private bytes. There is no physical-erasure deadline. Unattached ready images are never automatically discarded.
 
 ### FE-05 handoff
 

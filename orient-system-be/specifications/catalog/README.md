@@ -6,21 +6,17 @@ Catalog supports independent restaurant installations: one product can be a menu
 
 ## Read by task
 
-| File                                          | Use                                                     |
-| --------------------------------------------- | ------------------------------------------------------- |
-| [BE-05 — Media and R2](phases/BE-05-Media.md) | Active phase, implementation order and gate             |
-| [Media API](Media-API.md)                     | Upload/read/delete, publication and product association |
-| [Media recovery](Media-Recovery.md)           | Durable D1/R2 recovery and failure boundaries           |
-| [BE-05 tests](Testing-BE-05.md)               | Media acceptance matrix                                 |
-| [Models](Models.md)                           | Shared domain objects, persistence and invariants       |
-| [Contracts](Contracts.md)                     | Shared boundary contracts and planned endpoint map      |
-| [Testing](Testing.md)                         | Catalog regression index                                |
+| File                      | Use                                                |
+| ------------------------- | -------------------------------------------------- |
+| [Models](Models.md)       | Shared domain objects, persistence and invariants  |
+| [Contracts](Contracts.md) | Shared boundary contracts and planned endpoint map |
+| [Testing](Testing.md)     | Catalog regression index                           |
 
 Read the root and backend AGENTS.md first. Consult the backend README and permanent documents only as relevant. Use [decision 004](../../documents/004-catalog-persistence.md) for persistence, [decision 005](../../documents/005-idempotency.md) for durable idempotency, the [API contract](../../documents/API-Contract.md) for exposed operations and the [testing guide](../../documents/testing.md) for verification. Do not expand AGENTS.md into a second feature specification or inspect unrelated Manager references.
 
 ## Roadmap
 
-BE-01 and BE-02 are complete. The five [BE-03 operations](../../documents/API-Contract.md#categories) are complete and integrated with the Manager. The five [BE-04 operations](../../documents/API-Contract.md#products) are complete. The FE-04.1 interaction refinements are merged. BE-05 media operations and product image association are implemented and remain under independent review.
+BE-01 and BE-02 are complete. The five [BE-03 operations](../../documents/API-Contract.md#categories) are complete and integrated with the Manager. The five [BE-04 operations](../../documents/API-Contract.md#products) are complete. The FE-04.1 interaction refinements are merged. BE-05 media operations and product image association are complete and merged. FE-05 is the active Manager slice.
 
 | Phase | Status   | Scope                                                                                     |
 | ----- | -------- | ----------------------------------------------------------------------------------------- |
@@ -28,7 +24,7 @@ BE-01 and BE-02 are complete. The five [BE-03 operations](../../documents/API-Co
 | BE-02 | Complete | Durable idempotency, guarded atomic writes, replay and 24-hour default retention          |
 | BE-03 | Complete | Categories API, counts, normalized name-only search, nullable unlinking and soft deletion |
 | BE-04 | Complete | Products API, full administrative DTOs, filters, offset pagination, versioning            |
-| BE-05 | Active   | Media operations, R2 bindings and recovery, product image association                     |
+| BE-05 | Complete | Media operations, R2 bindings and recovery, product image association                     |
 | BE-06 | Planned  | Administrative/public menu, atomic ordering and backend quality review                    |
 
 Frontend phases proceed separately. Orders, inventory movements, purchasing, financial history, recipe costing, offline storage and dedicated caching are out of scope. Future orders must validate current prices and stock and perform atomic, idempotent decrements.
@@ -50,3 +46,5 @@ Use explicit project decisions and this feature specification before older gener
 Retire completed phase-specific specifications only after their lasting decisions and test requirements are preserved in permanent documentation and tests. Keep current models, contracts and the regression index while Catalog development continues.
 
 The temporary BE-03 and BE-04 implementation and acceptance files were retired after merge. Their historical versions remain at the [completed Catalog baseline](https://github.com/tatsunorijp/orient-system/tree/a6eba8f61dae5ea3bb9a56dffa5a82dbc722441e/orient-system-be/specifications/catalog). Use the permanent API, persistence, idempotency and testing guides and the production regression suites for implemented behavior. Preserve this shared context for the remaining Catalog phases.
+
+The BE-05 temporary implementation and acceptance files were retired after PR #19 merged. Historical context is available at [the merged baseline](https://github.com/tatsunorijp/orient-system/tree/9f26a772140e40b6d677f94d0adf854a44a70687/orient-system-be/specifications/catalog). Use [Media and FE-05 handoff](../../documents/API-Contract.md#media), [decision 006](../../documents/006-media-recovery.md) and [production media tests](../../documents/testing.md#production-media-and-recovery) for the implemented contract. Remote qualification remains pending.

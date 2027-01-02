@@ -4,7 +4,19 @@ import { apiBaseUrl, sessionUrl, reply, sessionDocument } from "./api";
 
 const categoryListUrl =
   apiBaseUrl + "/api/v1/admin/categories?offset=0&limit=25";
-async function emptyCategories(page: Page) {
+const productListUrl = apiBaseUrl + "/api/v1/admin/products?offset=0&limit=25";
+const optionsUrl = apiBaseUrl + "/api/v1/admin/categories?offset=0&limit=50";
+async function emptyCatalog(page: Page) {
+  for (const [url, limit] of [
+    [productListUrl, 25],
+    [optionsUrl, 50],
+  ] as const)
+    await page.route(url, (route) =>
+      reply(route, 200, {
+        data: [],
+        pagination: { offset: 0, limit, total: 0 },
+      }),
+    );
   await page.route(categoryListUrl, (route) =>
     reply(route, 200, {
       data: [],
@@ -70,7 +82,7 @@ test("loads Access-protected configuration with the Manager cookie before checki
     requests.push("session");
     return verified(route);
   });
-  await emptyCategories(page);
+  await emptyCatalog(page);
 
   expect((await page.goto("/config.json"))?.status()).toBe(403);
   await page.context().addCookies([
@@ -203,7 +215,7 @@ for (const theme of ["light", "dark"] as const) {
     async ({ page }) => {
       await page.emulateMedia({ colorScheme: theme });
       await mockSession(page, verified);
-      await emptyCategories(page);
+      await emptyCatalog(page);
       await page.goto("/dashboard#start");
       const nav = page.getByRole("navigation", {
         name: "Navegación principal",
@@ -318,7 +330,8 @@ for (const theme of ["light", "dark"] as const) {
 
 for (const theme of ["light", "dark"] as const) {
   test(
-    "keeps only Categories available on the Products route in " + theme,
+    "opens all products with Categories available and Menu disabled in " +
+      theme,
     async ({ page }) => {
       const requests: string[] = [];
       page.on("request", (request) => {
@@ -327,7 +340,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: theme });
       await page.setViewportSize({ width: 1440, height: 900 });
       await mockSession(page, verified);
-      await emptyCategories(page);
+      await emptyCatalog(page);
       await page.goto("/products");
       const heading = page.getByRole("heading", {
         level: 1,
@@ -360,7 +373,7 @@ for (const theme of ["light", "dark"] as const) {
       for (const [index, width] of [116, 184, 132].entries())
         await expect(tabs.nth(index)).toHaveCSS("width", width + "px");
       const selected = list.getByRole("tab", {
-        name: "Categorías",
+        name: "Todos los productos",
         selected: true,
       });
       await expect(selected).toBeEnabled();
@@ -369,14 +382,14 @@ for (const theme of ["light", "dark"] as const) {
         theme === "light" ? "rgb(0, 123, 126)" : "rgb(97, 214, 209)",
       );
       await expect(selected).toHaveCSS("font-weight", "600");
-      const panel = page.getByRole("tabpanel", { name: "Categorías" });
+      const panel = page.getByRole("tabpanel", { name: "Todos los productos" });
       await expect(panel.getByRole("status")).toHaveText(
-        "Todavía no hay categorías.",
+        "Todavía no hay productos.",
       );
       expect(await selected.getAttribute("aria-controls")).toBe(
         await panel.getAttribute("id"),
       );
-      for (const tab of [tabs.first(), tabs.nth(1)]) {
+      for (const tab of [tabs.first()]) {
         await expect(tab).toBeDisabled();
         await tab.click({ force: true });
         await expect(tab).toHaveAttribute("aria-selected", "false");
@@ -399,16 +412,18 @@ for (const theme of ["light", "dark"] as const) {
       await page.keyboard.press("Tab");
       await expect(selected).toBeFocused();
       await expect(selected).toHaveCSS("outline-style", "solid");
-      for (const key of [
-        "ArrowLeft",
-        "ArrowRight",
-        "Home",
-        "End",
-        "Enter",
-        "Space",
-      ]) {
+      for (const [key, index] of [
+        ["ArrowLeft", 2],
+        ["ArrowRight", 1],
+        ["End", 2],
+        ["Home", 1],
+        ["Enter", 1],
+        ["Space", 1],
+      ] as const) {
         await page.keyboard.press(key);
-        await expect(selected).toBeFocused();
+        await expect(tabs.nth(index)).toHaveAttribute("aria-selected", "true");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        await expect(tabs.nth(index)).toBeFocused();
       }
       await page.keyboard.press("Tab");
       await expect(panel).toBeFocused();
@@ -426,12 +441,11 @@ for (const theme of ["light", "dark"] as const) {
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBe(320);
-      expect(requests).toEqual([
-        sessionUrl,
-        categoryListUrl,
-        categoryListUrl,
-        categoryListUrl,
-      ]);
+      expect(requests.filter((url) => url === sessionUrl)).toHaveLength(1);
+      expect(requests.filter((url) => url === categoryListUrl)).toHaveLength(2);
+      expect(requests.filter((url) => url === productListUrl)).toHaveLength(5);
+      expect(requests.filter((url) => url === optionsUrl)).toHaveLength(5);
+      expect(requests).toHaveLength(13);
     },
   );
 

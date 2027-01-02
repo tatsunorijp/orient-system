@@ -54,6 +54,8 @@ features/catalog/
 ├── hooks/
 ├── pages/
 ├── queries/
+├── images.ts
+├── productCopy.ts
 ├── copy.ts
 └── index.ts
 ```
@@ -90,9 +92,9 @@ Shared code cannot depend on features, app or design-system. Design system canno
 
 ### Catalog
 
-The [Catalog entry point](../src/features/catalog/index.ts) exposes the page and localized copy. The protected shell owns the single **Productos** link with the Package icon between Inicio and Mi cuenta in expanded, collapsed and mobile navigation. Verified owners, admins and users can open `/products` and have read access under the [category contract](../../orient-system-be/documents/API-Contract.md#categories). Only owners and admins may write. The server enforces permissions.
+The [Catalog entry point](../src/features/catalog/index.ts) exposes the page and localized copy. The protected shell owns the single **Productos** link with the Package icon between Inicio and Mi cuenta in expanded, collapsed and mobile navigation. Verified owners, admins and users can open `/products` and have read access under the [category](../../orient-system-be/documents/API-Contract.md#categories) and [product](../../orient-system-be/documents/API-Contract.md#products) contracts. Only owners and admins may write. The server enforces permissions.
 
-The [page](../src/features/catalog/pages/CatalogPage.tsx) owns local selection in the controlled Tabs component. Keep the order **Menú → Todos los productos → Categorías**. During category-first delivery only Categorías is enabled and selected. [CatalogRoute](../src/app/router/SessionGuard.tsx) passes the verified role from the existing outlet. The Pencil action opens an editor for owners and admins. The Eye action opens a fresh authorized detail for read-only users. It shows the name, description and product count without a form, footer actions or internal metadata. Escape and Close dismiss it. The same inspection path remains available when the workflow blocks changes. The workflow also verifies the current Auth scope and role at write admission. Enable each remaining tab with its integration and restore Menú as the default when ready. Back and Forward navigate between routes.
+The [page](../src/features/catalog/pages/CatalogPage.tsx) owns local selection in the controlled Tabs component. Keep the order **Menú → Todos los productos → Categorías**. Open Todos los productos initially. Categorías is available alongside it. Menú stays disabled until its integration. [CatalogRoute](../src/app/router/SessionGuard.tsx) passes the verified role from the existing outlet. The Pencil action opens an editor for owners and admins. The Eye action opens a fresh authorized detail for read-only users. Show category details and product counts or the complete product including purchase cost, private photo and preserved settings. Omit the form, footer actions and internal metadata. Escape and Close dismiss it. The same inspection path remains available when the workflow blocks changes. The workflow also verifies the current Auth scope and role at write admission. Back and Forward navigate between routes.
 
 The paired Categorías frames (61:49658 and 61:50351) set the heading, tab widths of 116, 184 and 132 px and the 20 px gap before content. The [page styles](../src/features/catalog/pages/catalog.css) let labels wrap within the tablist on narrow screens. Keep the shared shell, inherited colors and component focus and disabled states.
 
@@ -100,9 +102,28 @@ The list instances (61:49714 and 61:50407) use a 320 px search control, 194 px a
 
 #### Catalog workflow
 
-[CatalogPage](../src/features/catalog/pages/CatalogPage.tsx) mounts [useCategoryWorkflow](../src/features/catalog/hooks/useCategoryWorkflow.ts) above the tab panels, editor and confirmation. The workflow combines its own transitions with [visible queries](state-management.md#catalog-observers) and the keyed write state. It passes one blocking decision to [OperationFeedback](blocking-operations.md#feature-owned-blocking). A global fetch count cannot tell which requests affect this screen.
+[CatalogPage](../src/features/catalog/pages/CatalogPage.tsx) mounts [useCatalogWorkflow](../src/features/catalog/hooks/useCatalogWorkflow.ts) above the tab panels, editor and confirmation. The workflow combines its own transitions with [visible queries](state-management.md#catalog-observers) and the keyed write state. It passes one blocking decision to [OperationFeedback](blocking-operations.md#feature-owned-blocking). A global fetch count cannot tell which requests affect this screen.
 
-FE-05 (Products) and FE-06 (Menu) should follow the same division of responsibilities. Keep the owner alive across transient views, scope reads to the active work, and extend the [resource dependencies](state-management.md#resource-keys-and-dependencies) as each integration ships. Reuse the dialog, notification and verification conventions. Define payloads, permissions, concurrency and recovery against each endpoint's own contract. Categories remains the only integrated tab.
+Both tabs share [catalog field validation](../src/features/catalog/api/fields.ts), [snapshot handling](../src/features/catalog/hooks/useEditorSnapshot.ts), [the native editor shell and confirmation](../src/features/catalog/components/EditorFeedback.tsx), sticky notices, success feedback and one mutation gate. The workflow survives panel changes. Each request captures its [dependencies](state-management.md#resource-keys-and-dependencies) under the current verified generation. See [product and media outcomes](blocking-operations.md#product-and-media-outcomes) for the handoff between stages.
+
+#### Products
+
+The paired Todos frames (61:46534 and 61:48089) and their tables (61:46590 and 61:48145) establish the desktop layout. The [table](../src/features/catalog/components/ProductList.tsx) follows the V14 column order, with centered tracked amounts and text warnings. Keep images and purchase cost out of the list. Manual availability remains visible when stock is zero. A disabled menu shows no switch. Narrow screens wrap the toolbar, contain horizontal overflow in the named table and let the page scroll vertically.
+
+[Product adapters](../src/features/catalog/api/products.ts) require 200 reads and closed envelopes. Check canonical IDs, timestamps, versions, pagination windows, active category and image pairs, inventory precision and derived status. Accept historical opaque keys only with the canonical public URL on the configured API origin. The detail and PATCH response must match the requested ID. The list uses the returned row version to change only manual availability after verifying the current query again. No per-row requests are needed.
+
+The [editor](../src/features/catalog/components/ProductEditor.tsx) follows the 600 px product dialogs (65:53187 and 65:53333) with principal, menu and stock sections. Use [the canonical draft](../src/features/catalog/api/productWrites.ts) for input, blur and direct-submit validation. A name can repeat. A subtitle allows 150 single-line UTF-16 units. Blank optional values normalize to null. Only send changed writable fields, with the original expected version on edit. Trim before comparing and bound the serialized JSON to 8192 UTF-8 bytes. Never send an image URL, derived status or server metadata.
+
+- Purchase and sale prices are nullable nonnegative safe integers in guaraníes. Zero is a price. An enabled menu always requires a sale price.
+- Menu and inventory start independently unconfigured. First activation defaults to manual availability on, or zero units with no minimum. Disabling sends only the enable flag for that configuration. Retain stored values on reactivation.
+- Parse whole units and pairs or up to three fractional digits for kg, g, l and ml. Accept a comma or dot, convert the digits to exact thousandths and check the maximum of 8,796,093,022,208 whole units before producing the JSON number. Changing an existing unit requires confirmation of the amount, explicit minimum or null, and any stored purchase price. Never convert implicitly.
+- The server supplies stock status. In a valid draft, tracked zero takes precedence over a low warning at or below the minimum. Zero can hide an otherwise available menu product without changing manual availability.
+
+#### Product images
+
+[Image preparation](../src/features/catalog/images.ts) inspects static JPEG, PNG and WebP headers and animation markers before native decoding. The browser safety limits for originals are 20 MiB, 8192 pixels per side and 32 million pixels. Use the oriented bitmap once, preserve proportions and avoid upscaling. Re-encode on a canvas for a preview of the final bytes. Try WebP first, then JPEG for opaque pixels or PNG for transparency when WebP encoding is unavailable. Check the actual format. The soft targets are 1200–1600 pixels and roughly 100–300 KB. Small images may stay smaller. Bounded quality steps and smaller dimensions down to 680 pixels allow the hard ceiling to take priority. Verify the encoded result against the server limits of 2 MiB, 4096 pixels per side and 12 million pixels.
+
+[Private previews](../src/features/catalog/components/ProductImage.tsx) use the configured authenticated admin media GET with an unescaped validated key, never the public URL. Restrict keys to 1–1024 ASCII letters, digits, dots, underscores, hyphens and tildes, excluding the two dot segments. Require 200, supported MIME, bounded streamed bytes and successful decoding within the deadline. A preview error leaves the association intact and offers GET retry. Keep the picker presentational. Close bitmaps, release canvases and revoke replaced or unmounted blob URLs. Ignore late preparation after cancellation. Keep original files, optimized bytes and drafts out of persistent storage.
 
 #### Category HTTP boundary
 
@@ -112,7 +133,7 @@ The [GET adapters](../src/features/catalog/api/categories.ts) take the configure
 
 Each adapter then checks that the decoded response matches its request. `getCategory` validates and lowercases the ID once for both the `/api/v1/admin/categories/{id}` path and the comparison with `data.id`. `listCategories` captures `categoryListParams(query)` once for the collection GET and requires the same `offset` and `limit` in the response. A mismatch returns `undefined` from the request-specific decoder, so the client rejects with an `ApiError` of kind `response`. Preserve server order and pagination, including a nonzero total on an empty page.
 
-The [category queries](../src/features/catalog/queries/categories.ts) capture the [normalized inputs](state-management.md#resource-keys-and-dependencies) once for both the Catalog key and its `privateQuery` function. Never read mutable form or filter values when the function runs or refetches.
+The [category queries](../src/features/catalog/queries/catalog.ts) capture the [normalized inputs](state-management.md#resource-keys-and-dependencies) once for both the Catalog key and its `privateQuery` function. Never read mutable form or filter values when the function runs or refetches.
 
 The [category actions](../src/features/catalog/api/categoryWrites.ts) use [blocking operations](blocking-operations.md#transport-and-lifetime) for the following writes. Keep the draft and original version pinned through conflicts.
 

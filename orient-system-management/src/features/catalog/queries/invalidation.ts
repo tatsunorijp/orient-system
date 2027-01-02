@@ -3,6 +3,7 @@ import {
   useQueryClient,
   type QueryClient,
   type QueryFilters,
+  type QueryKey,
 } from "@tanstack/react-query";
 import { withRequestTimeout } from "../../../shared/api/transport";
 import { capturePrivateScope, privateKey } from "../../auth";
@@ -21,22 +22,32 @@ export function cancelReads(
 
 // Capture both before dispatch. A later continuation must never acquire a
 // replacement generation, even for a new login by the same staff member.
-export function categoryImpact(
+export function catalogImpact(
   client: QueryClient,
-  prefix:
-    | typeof catalogKeys.categoryLists
-    | typeof catalogKeys.categories = catalogKeys.categories,
+  change: "categories" | "products" | "availability" | QueryKey,
 ) {
   const scope = capturePrivateScope(client);
-  const queryKey = privateKey(client, prefix);
-  const cancel = () =>
-    scope.isCurrent()
-      ? cancelReads(client, { queryKey }, scope.signal)
-      : Promise.resolve();
+  const prefixes =
+    change === "categories"
+      ? [catalogKeys.categories, catalogKeys.options, catalogKeys.products]
+      : change === "products"
+        ? [catalogKeys.products, catalogKeys.categories]
+        : change === "availability"
+          ? [catalogKeys.products]
+          : [change];
+  const targets = prefixes.map((prefix) => ({
+    queryKey: privateKey(client, prefix),
+  }));
+  function cancel() {
+    if (!scope.isCurrent()) return Promise.resolve();
+    return Promise.all(
+      targets.map((target) => cancelReads(client, target, scope.signal)),
+    ).then(() => undefined);
+  }
   function invalidate() {
     if (!scope.isCurrent()) return;
-    // The visible observers own completion, errors and offline pauses.
-    void client.invalidateQueries({ queryKey, refetchType: "active" });
+    for (const target of targets)
+      void client.invalidateQueries({ ...target, refetchType: "active" });
   }
   return {
     scope,
@@ -55,23 +66,29 @@ export function categoryImpact(
 
 // A trusted missing detail also requires a list refresh. Keep the current
 // blocker through cancellation, even if the editor sets its sticky warning.
-export function useMissingRefresh(missing: boolean, enabled: boolean) {
+export function useMissingRefresh(
+  missing: boolean,
+  enabled: boolean,
+  products: boolean,
+) {
   const client = useQueryClient();
-  const [lists] = useState(() =>
-    categoryImpact(client, catalogKeys.categoryLists),
-  );
+
   const [handoff, setHandoff] = useState<"starting" | "started">();
   if (missing && enabled && !handoff) setHandoff("starting");
   if (!missing && handoff) setHandoff(undefined);
   useEffect(() => {
     if (handoff !== "starting") return;
     let disposed = false;
+    const lists = catalogImpact(
+      client,
+      products ? catalogKeys.productLists : catalogKeys.categoryLists,
+    );
     void lists.refresh().then(() => {
       if (!disposed && lists.scope.isCurrent()) setHandoff("started");
     });
     return () => {
       disposed = true;
     };
-  }, [handoff, lists]);
+  }, [handoff, products, client]);
   return handoff === "starting";
 }

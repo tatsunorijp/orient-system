@@ -39,6 +39,8 @@ import {
   intent,
   upload,
   effects,
+  once,
+  retired,
   none,
   withPut,
   unavailable,
@@ -273,6 +275,141 @@ test("MEDIA-01 exact routes, roles, origin, idempotency and key preflights", asy
   expect(
     (await call("DELETE", path, undefined, { cookie: owner.cookie })).status,
   ).toBe(204);
+});
+
+function mediaDelete(
+  path: string,
+  key: string,
+  body?: ReadableStream<Uint8Array>,
+  length?: string,
+) {
+  const request = new Request(api + path, {
+    method: "DELETE",
+    headers: {
+      cookie: admin.cookie,
+      origin,
+      "Idempotency-Key": key,
+      ...(length !== undefined && { "Content-Length": length }),
+    },
+    body,
+    duplex: "half",
+  } as RequestInit);
+  return createApp().request(request, undefined, env);
+}
+
+test("MEDIA-01 bodyless DELETE and replay accept null streams, EOF and empty chunks with or without a length", async () => {
+  const image = await asset(await upload());
+  const path = item(image.key);
+  const key = uuid();
+  for (const length of ["0", undefined]) {
+    for (const chunks of [0, 2]) {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (let i = 0; i < chunks; i++) controller.enqueue(new Uint8Array());
+          controller.close();
+        },
+      });
+      const result = await mediaDelete(path, key, body, length);
+      expect(result.status).toBe(204);
+      expect(await result.text()).toBe("");
+      expect(body.locked).toBe(false);
+    }
+    expect((await mediaDelete(path, key, undefined, length)).status).toBe(204);
+  }
+  expect(await effects()).toEqual(retired);
+  await failure(await call("GET", path), 404, "NOT_FOUND");
+});
+
+test("MEDIA-01 rejects nonempty, interrupted or oversized DELETE streams before retirement or replay", async () => {
+  const image = await asset(await upload());
+  const path = item(image.key);
+  const key = uuid();
+  for (const [length, size, status] of [
+    [undefined, 1, 422],
+    ["0", 1, 422],
+    ["1", 1, 422],
+    [undefined, 8192, 422],
+    [undefined, 8193, 413],
+    ["0", 8193, 413],
+    ["8193", 0, 413],
+  ] as const) {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array());
+        controller.enqueue(new Uint8Array(size));
+        // No EOF. A rejected stream must not be drained.
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    await failure(
+      await mediaDelete(path, key, body, length),
+      status,
+      status === 413 ? "FILE_TOO_LARGE" : "VALIDATION_ERROR",
+    );
+    expect(cancelled).toBe(true);
+    expect(body.locked).toBe(false);
+  }
+  const interrupted = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      controller.error(new Error("interrupted"));
+    },
+  });
+  await failure(
+    await mediaDelete(path, key, interrupted),
+    422,
+    "VALIDATION_ERROR",
+  );
+  expect(interrupted.locked).toBe(false);
+  let cancelled = false;
+  const unread = new ReadableStream<Uint8Array>({
+    cancel() {
+      cancelled = true;
+    },
+  });
+  await failure(
+    await mediaDelete(path + "?unexpected=1", key, unread),
+    422,
+    "VALIDATION_ERROR",
+  );
+  expect(cancelled).toBe(true);
+  expect(await effects()).toEqual(once);
+  expect((await mediaDelete(path, key)).status).toBe(204);
+  await failure(
+    await call("DELETE", path, "x", { key }),
+    422,
+    "VALIDATION_ERROR",
+  );
+  expect(await effects()).toEqual(retired);
+});
+
+test("MEDIA-01 private and public reads also require an empty stream", async () => {
+  const image = await asset(await upload());
+  for (const path of [item(image.key), published(image.key)]) {
+    const read = (size: number) => {
+      const request = new Request(api + path, {
+        headers: { cookie: admin.cookie, origin, "Content-Length": "0" },
+      });
+      // Node's Request constructor forbids GET bodies. Model a runtime that
+      // supplies a stream without changing the actual HTTP method.
+      Object.defineProperty(request, "body", {
+        value: new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array(size));
+            controller.close();
+          },
+        }),
+      });
+      return createApp().request(request, undefined, env);
+    };
+    await failure(await read(1), 422, "VALIDATION_ERROR");
+    const empty = await read(0);
+    if (path === item(image.key))
+      expect(new Uint8Array(await empty.arrayBuffer())).toEqual(png);
+    else await failure(empty, 404, "NOT_FOUND");
+  }
 });
 
 test("MEDIA-01/05 session expiry, revocation and changed role deny access and replay", async () => {
